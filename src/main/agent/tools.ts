@@ -1,5 +1,6 @@
 import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
+import type { Reply } from '../../shared/types'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, typeRef } from './cdp'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
@@ -38,6 +39,12 @@ export function webUrl(input: string): string {
 /** Called before a click or type. It resolves when the user allows, and throws when not. */
 export type RequireWrite = (describe: () => Promise<string>) => Promise<void>
 
+/** What a tool call may ask of the app: the user's permission to write, and the user's answer to a question. */
+export type Hooks = {
+  requireWrite: RequireWrite
+  askUser: (question: string, options: string[]) => Promise<Reply>
+}
+
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
 
 /** One line for the approval card, for example: Click "Learn more" on example.com */
@@ -59,7 +66,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  requireWrite: RequireWrite
+  { requireWrite, askUser }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -121,6 +128,10 @@ export async function callTool(
       await requireWrite(() => describeWrite(tool, wc, args))
       await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client)
       return pageState(wc)
+    }
+    case 'ask_user': {
+      const options = Array.isArray(args['options']) ? args['options'].map(String) : []
+      return askUser(String(args['question']), options)
     }
     case 'action_status': {
       const found = results.get(String(args['actionId']))

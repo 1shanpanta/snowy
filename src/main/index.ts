@@ -39,33 +39,52 @@ const lastActive = new Map<string, number>()
 let shownId: string | null = null
 
 let agentsStopped = false
+let homeOpen = false
+let agentServer: AgentServer | undefined
 
-const appState = (): AppState => ({ ...store.snapshot(), agentsStopped })
+const appState = (): AppState => ({
+  ...store.snapshot(),
+  agentsStopped,
+  home: homeOpen,
+  agents: agentServer?.agents() ?? [],
+  questions: agentServer?.questions() ?? []
+})
 
 function emit(): void {
   if (!win.isDestroyed()) win.webContents.send('state', appState())
 }
 
 /**
- * The active tab fills the page area. An agent tab stays visible but sits left of the window,
- * because Chromium drops mouse input for a hidden view. Other tabs are hidden.
+ * The active tab fills the page area, unless Home is open. An agent tab stays visible but sits
+ * left of the window, because Chromium drops mouse input for a hidden view. Other tabs are hidden.
  */
 function layout(): void {
   const { width, height } = win.getContentBounds()
   const shown = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
   const parked = { ...shown, x: -shown.width - 200 }
   for (const [id, view] of views) {
-    const active = id === store.activeId
+    const front = id === store.activeId && !homeOpen
     const agent = store.get(id)?.owner != null
-    view.setVisible(active || agent)
-    view.setBounds(active ? shown : parked)
+    view.setVisible(front || agent)
+    view.setBounds(front ? shown : parked)
   }
   placeOverlay()
 }
 
 const watchedAgentTab = (): WebContentsView | undefined => {
   const active = store.activeId ? store.get(store.activeId) : undefined
-  return active && active.owner !== null ? views.get(active.id) : undefined
+  return !homeOpen && active && active.owner !== null ? views.get(active.id) : undefined
+}
+
+let seenQuestions = 0
+
+/** A new question bounces the Dock icon and the badge counts open ones. Neither takes focus. */
+function onAgentsChanged(): void {
+  const count = agentServer?.questions().length ?? 0
+  app.dock?.setBadge(count > 0 ? String(count) : '')
+  if (count > seenQuestions) app.dock?.bounce('informational')
+  seenQuestions = count
+  emit()
 }
 
 /** The pointer overlay covers the page area while the user looks at an agent's tab. */
@@ -127,6 +146,7 @@ function destroyView(id: string): void {
 }
 
 function showActive(): void {
+  homeOpen = false
   const id = store.activeId
   if (shownId && shownId !== id) lastActive.set(shownId, Date.now())
   shownId = id
@@ -244,6 +264,20 @@ function wireIpc(): void {
   ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
   ipcMain.on('resume-agents', (e) => {
     if (fromChrome(e)) setAgentsStopped(false)
+  })
+  ipcMain.on('home', (e, open) => {
+    if (!fromChrome(e) || typeof open !== 'boolean') return
+    homeOpen = open
+    layout()
+    emit()
+  })
+  ipcMain.on('answer-question', (e, id, reply) => {
+    if (!fromChrome(e) || !isStr(id) || typeof reply !== 'object' || reply === null) return
+    const { kind, text } = reply as { kind?: unknown; text?: unknown }
+    if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
+  })
+  ipcMain.on('agent-stop', (e, client, stop) => {
+    if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
   })
   ipcMain.on('open', (e, input, profileId, groupId, reuse) => {
     if (!fromChrome(e) || !isStr(input) || !isStr(profileId) || !isStr(groupId)) return
@@ -445,13 +479,11 @@ function confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean
   )
 }
 
-let agentServer: AgentServer | undefined
-
 async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
   const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
   agentServer = await startAgentServer(
-    { host, grants, saveGrants, confirmConnect, confirmWrite },
+    { host, grants, saveGrants, confirmConnect, confirmWrite, onChange: onAgentsChanged },
     socketPath()
   )
 }

@@ -7,6 +7,7 @@ import {
   Folder,
   FolderSearch,
   Globe,
+  House,
   Layers,
   Pause,
   Plus,
@@ -18,6 +19,7 @@ import {
 import type { AppState, Tab } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
 import FilesPanel from './FilesPanel'
+import Home from './Home'
 import { getSnapshot, subscribe } from './state'
 
 export default function App() {
@@ -32,6 +34,7 @@ function Shell({ state }: { state: AppState }) {
     <div className="app">
       <Sidebar state={state} />
       <Toolbar state={state} active={active} profileId={profileId} />
+      {state.home && <Home state={state} />}
     </div>
   )
 }
@@ -46,6 +49,11 @@ function Sidebar({ state }: { state: AppState }) {
         <FilesPanel />
       ) : (
       <nav className="tree">
+        <button className={`home-row${state.home ? ' active' : ''}`} onClick={() => window.snowy.setHome(!state.home)}>
+          <House size={14} />
+          Home
+          {state.questions.length > 0 && <span className="badge">{state.questions.length}</span>}
+        </button>
         {state.profiles.map((profile) => {
           const groups = state.groups.filter((g) => g.profileId === profile.id)
           const count = state.tabs.filter((t) => t.profileId === profile.id).length

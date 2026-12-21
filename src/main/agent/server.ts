@@ -5,12 +5,15 @@ import { dirname } from 'node:path'
 import { z } from 'zod'
 import { isTool, TOOLS, type WireRequest, type WireResponse } from '../../shared/tools'
 import { lineSplitter } from '../../shared/socket'
+import type { AgentInfo, Question, Reply } from '../../shared/types'
 import { WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
+import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
 import { callTool, ToolError, type Host, type RequireWrite } from './tools'
 
 const GRANT_TTL_MS = 12 * 3_600_000
+const CONNECT_COOLDOWN_MS = 10_000
 
 /** The sites the agent's tabs are on, so the card shows where a write window would reach. */
 function tabSites(tabs: { url: string }[]): string[] {
@@ -23,7 +26,19 @@ function tabSites(tabs: { url: string }[]): string[] {
   })
   return [...new Set(hosts.filter(Boolean))]
 }
-const CONNECT_COOLDOWN_MS = 10_000
+
+/** A short line for Home: what the agent is doing right now. */
+function stepText(tool: string, args: Record<string, unknown>): string {
+  if (tool === 'ask_user') return 'asking you a question'
+  if (tool === 'new_tab' || tool === 'navigate') {
+    try {
+      return `${tool} ${new URL(String(args['url'])).hostname}`
+    } catch {
+      return tool
+    }
+  }
+  return tool === 'find' ? `find "${String(args['query']).slice(0, 30)}"` : tool
+}
 
 export type ServerDeps = {
   host: Host
@@ -39,6 +54,8 @@ export type ServerDeps = {
   ): Promise<boolean>
   /** Asks the user to let one client click and type for a while. Resolves true only on an explicit hold. */
   confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean>
+  /** Called when anything Home shows has changed: agents, steps, questions. */
+  onChange(): void
 }
 
 export type WriteRequest = { client: string; what: string; sites: string[]; minutes: number }
@@ -61,6 +78,12 @@ export type AgentServer = {
   stop(): void
   /** True is the kill switch: cut every client, end every write window, refuse all until false. */
   setPaused(paused: boolean): void
+  /** Stops or resumes one agent. A stopped agent is cut now and refused until resumed. */
+  setClientStopped(client: string, stopped: boolean): void
+  /** Every agent that has access, for Home. */
+  agents(): AgentInfo[]
+  questions(): Question[]
+  answer(id: string, reply: Reply): boolean
 }
 
 export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentServer> {
@@ -68,6 +91,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   let confirming = false
   let lastDenied = 0
   let paused = false
+  const board = new QuestionBoard(() => deps.onChange())
+  const activity = new Map<string, { step: string | null; lastAt: number }>()
+  const stopped = new Set<string>()
+
+  const note = (client: string, step: string | null) => {
+    activity.set(client, { step, lastAt: Date.now() })
+    deps.onChange()
+  }
 
   const stateFor = (client: string): ClientState => {
     let state = clients.get(client)
@@ -84,6 +115,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       throw new ToolError('Client name must be 1 to 32 characters: a to z, 0 to 9 and hyphens.')
     }
     const { client } = parsed.data
+    if (stopped.has(client)) throw new ToolError('This agent was stopped by the user. The user can resume it in snowy.')
     const all = deps.host.profiles()
     const wanted = parsed.data.profiles ?? all.map((profile) => profile.id)
     const known = wanted.filter((id) => all.some((profile) => profile.id === id))
@@ -119,7 +151,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     const revoked = deps.grants.revoke(client)
     if (revoked) deps.saveGrants()
     clients.delete(client)
+    stopped.delete(client)
+    activity.delete(client)
+    board.drop(client)
     for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
+    deps.onChange()
     return { revoked }
   }
 
@@ -144,8 +180,10 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         const hello = helloShape.safeParse(request.args)
         const grant = hello.success ? deps.grants.verify(hello.data.client, hello.data.key) : null
         if (!hello.success || !grant) return fail('Not allowed. Run: snowy connect <client-name>')
+        if (stopped.has(grant.client)) return fail('This agent was stopped by the user. The user can resume it in snowy.')
         const state = stateFor(grant.client)
         session.current = new AgentSession(randomUUID(), grant.client, new Set(grant.profiles), state.scope)
+        note(grant.client, null)
         return { id: request.id, ok: true, result: { client: grant.client, profiles: grant.profiles } }
       }
       const current = session.current
@@ -166,7 +204,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
           return allowed
         })
-      const result = await callTool(deps.host, current, state.results, request.tool, args.data, requireWrite)
+      const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
+      note(current.client, stepText(request.tool, args.data))
+      let result: unknown
+      try {
+        result = await callTool(deps.host, current, state.results, request.tool, args.data, { requireWrite, askUser })
+      } finally {
+        note(current.client, null)
+      }
       if (request.tool !== 'action_status') state.results.put(actionId, result)
       return { id: request.id, ok: true, result, actionId }
     } catch (error) {
@@ -183,6 +228,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     conn.on('close', () => {
       open.delete(conn)
       gone.abort()
+      deps.onChange()
     })
     const feed = lineSplitter((line) => {
       void handle(line, session, gone.signal).then((response) => {
@@ -212,7 +258,39 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           if (!next) return
           for (const conn of open.keys()) conn.destroy()
           for (const state of clients.values()) state.gate = new WriteGate()
+          board.drop()
+          deps.onChange()
         },
+        setClientStopped(client, stop) {
+          if (!stop) {
+            stopped.delete(client)
+            deps.onChange()
+            return
+          }
+          stopped.add(client)
+          const state = clients.get(client)
+          if (state) state.gate = new WriteGate()
+          board.drop(client)
+          for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
+          deps.onChange()
+        },
+        agents() {
+          const live = new Set([...open.values()].map((session) => session.current?.client))
+          return deps.grants
+            .list()
+            .filter((grant) => grant.expiresAt > Date.now())
+            .map((grant) => ({
+              client: grant.client,
+              profiles: grant.profiles,
+              connected: live.has(grant.client),
+              step: activity.get(grant.client)?.step ?? null,
+              tabs: deps.host.tabs(clients.get(grant.client)?.scope ?? []).length,
+              lastAt: activity.get(grant.client)?.lastAt ?? 0,
+              stopped: stopped.has(grant.client)
+            }))
+        },
+        questions: () => board.list(),
+        answer: (id, reply) => board.answer(id, reply),
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {
           for (const conn of open.keys()) conn.destroy()

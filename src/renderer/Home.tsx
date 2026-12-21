@@ -1,0 +1,81 @@
+import { useState, type FormEvent } from 'react'
+import { Pause, Play } from 'lucide-react'
+import type { AgentInfo, AppState, Question } from '../shared/types'
+
+export default function Home({ state }: { state: AppState }) {
+  const names = Object.fromEntries(state.profiles.map((profile) => [profile.id, profile.name]))
+  return (
+    <main className="home">
+      <h1>Home</h1>
+      {state.questions.length > 0 && (
+        <section>
+          <h2>Needs you</h2>
+          {state.questions.map((question) => (
+            <QuestionCard key={question.id} question={question} />
+          ))}
+        </section>
+      )}
+      <section>
+        <h2>Agents</h2>
+        {state.agents.length === 0 ? (
+          <p className="dim">No agent has access. Run snowy connect claude-code in a terminal.</p>
+        ) : (
+          state.agents.map((agent) => <AgentRow key={agent.client} agent={agent} names={names} />)
+        )}
+      </section>
+    </main>
+  )
+}
+
+function QuestionCard({ question }: { question: Question }) {
+  const [text, setText] = useState('')
+  const send = (e: FormEvent) => {
+    e.preventDefault()
+    if (text.trim()) window.snowy.answerQuestion(question.id, { kind: 'typed', text: text.trim() })
+  }
+  return (
+    <div className="question">
+      <div className="who">{question.client} asks</div>
+      <p>{question.text}</p>
+      {question.options.length > 0 && (
+        <div className="options">
+          {question.options.map((option) => (
+            <button key={option} onClick={() => window.snowy.answerQuestion(question.id, { kind: 'choice', text: option })}>
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
+      <form onSubmit={send}>
+        <input value={text} placeholder="Or type an answer" onChange={(e) => setText(e.target.value)} />
+        <button type="submit" disabled={!text.trim()}>
+          Send
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function AgentRow({ agent, names }: { agent: AgentInfo; names: Record<string, string> }) {
+  const status = agent.stopped ? 'Stopped' : (agent.step ?? (agent.connected ? 'Idle' : 'Not connected'))
+  const tone = agent.stopped ? 'is-stopped' : agent.step ? 'is-working' : agent.connected ? 'is-idle' : 'is-away'
+  return (
+    <div className={`agent ${tone}`}>
+      <span className="dot" />
+      <div className="info">
+        <div className="name">{agent.client}</div>
+        <div className="dim">
+          {status} · {agent.profiles.map((id) => names[id] ?? id).join(', ')} · {agent.tabs} {agent.tabs === 1 ? 'tab' : 'tabs'}
+        </div>
+      </div>
+      <button
+        className="stop"
+        onClick={() => window.snowy.stopAgent(agent.client, !agent.stopped)}
+        aria-label={agent.stopped ? `Resume ${agent.client}` : `Stop ${agent.client}`}
+      >
+        {agent.stopped ? <Play size={13} /> : <Pause size={13} />}
+        {agent.stopped ? 'Resume' : 'Stop'}
+      </button>
+    </div>
+  )
+}

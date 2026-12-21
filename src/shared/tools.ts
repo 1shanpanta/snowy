@@ -56,6 +56,14 @@ export const TOOLS = {
     input: { tabId, ref, text: z.string(), submit: z.boolean().optional() },
     write: true
   },
+  ask_user: {
+    description:
+      'Ask the user a question. It appears on snowy Home and waits up to 30 minutes for the answer. Give 2 to 4 short options when you can. Returns { kind, text }.',
+    input: {
+      question: z.string().min(1).max(500),
+      options: z.array(z.string().min(1).max(80)).max(4).optional()
+    }
+  },
   action_status: {
     description: 'Result of an earlier call by its action ID. Use it after a dropped connection.',
     input: { actionId: z.string().min(1) }

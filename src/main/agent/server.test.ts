@@ -8,7 +8,7 @@ import { GrantStore } from './grants'
 import { startAgentServer, type AgentServer } from './server'
 import type { Host } from './tools'
 
-const host = { profiles: () => [{ id: 'a', name: 'A' }] } as unknown as Host
+const host = { profiles: () => [{ id: 'a', name: 'A' }], tabs: () => [] } as unknown as Host
 
 class Peer {
   closed = false
@@ -61,7 +61,8 @@ beforeEach(async () => {
       grants: new GrantStore(),
       saveGrants: () => saves++,
       confirmConnect: async () => true,
-      confirmWrite: async () => true
+      confirmWrite: async () => true,
+      onChange: () => undefined
     },
     path
   )
@@ -83,6 +84,70 @@ async function pair(client: string): Promise<{ key: string; live: Peer }> {
   expect((await live.send('hello', { client, key })).ok).toBe(true)
   return { key, live }
 }
+
+const tick = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms))
+
+describe('ask_user', () => {
+  it('shows the question to the app and returns the answer to the agent that asked', async () => {
+    const { live } = await pair('claude-code')
+    const asked = live.send('ask_user', { question: 'Deploy now?', options: ['Yes', 'No'] })
+    await tick()
+    const [question] = agents.questions()
+    expect(question).toMatchObject({ client: 'claude-code', text: 'Deploy now?', options: ['Yes', 'No'] })
+    expect(agents.answer(question!.id, { kind: 'choice', text: 'No' })).toBe(true)
+    expect(await asked).toMatchObject({ ok: true, result: { kind: 'choice', text: 'No' } })
+    expect(agents.questions()).toEqual([])
+  })
+
+  it('drops the question when the agent disconnects', async () => {
+    const { live } = await pair('claude-code')
+    void live.send('ask_user', { question: 'Still there?' })
+    await tick()
+    expect(agents.questions()).toHaveLength(1)
+    live.close()
+    await tick()
+    expect(agents.questions()).toEqual([])
+  })
+
+  it('rejects an empty question and more than 4 options', async () => {
+    const { live } = await pair('claude-code')
+    expect((await live.send('ask_user', { question: '' })).ok).toBe(false)
+    expect((await live.send('ask_user', { question: 'x', options: ['1', '2', '3', '4', '5'] })).ok).toBe(false)
+  })
+})
+
+describe('stopping one agent', () => {
+  it('cuts that agent, refuses its key, and leaves the others alone', async () => {
+    const first = await pair('first-agent')
+    const second = await pair('second-agent')
+    agents.setClientStopped('first-agent', true)
+    await tick()
+    expect(first.live.closed).toBe(true)
+    expect(second.live.closed).toBe(false)
+
+    const again = await Peer.open(path)
+    expect(await again.send('hello', { client: 'first-agent', key: first.key })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('stopped')
+    })
+    agents.setClientStopped('first-agent', false)
+    const resumed = await Peer.open(path)
+    expect((await resumed.send('hello', { client: 'first-agent', key: first.key })).ok).toBe(true)
+    again.close()
+    resumed.close()
+  })
+
+  it('lists every agent with access, whether it is connected and whether it is stopped', async () => {
+    const first = await pair('first-agent')
+    await pair('second-agent')
+    first.live.close()
+    agents.setClientStopped('second-agent', true)
+    await tick()
+    const list = Object.fromEntries(agents.agents().map((a) => [a.client, a]))
+    expect(list['first-agent']).toMatchObject({ connected: false, stopped: false })
+    expect(list['second-agent']).toMatchObject({ connected: false, stopped: true })
+  })
+})
 
 describe('kill switch', () => {
   it('cuts every live client and refuses a valid key until resumed', async () => {

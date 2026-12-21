@@ -25,8 +25,30 @@ export type TabState = {
 
 export type FileEntry = { name: string; path: string; dir: boolean }
 
-/** The tabs, plus whether the user has stopped every agent. */
-export type AppState = TabState & { agentsStopped: boolean }
+/** A question an agent asked. The text and options are the agent's own words. */
+export type Question = { id: string; client: string; text: string; options: string[]; askedAt: number }
+
+/** The user's answer: one of the options, free text, or none when it timed out or the agent left. */
+export type Reply = { kind: 'choice' | 'typed' | 'none'; text: string }
+
+/** One agent that has access. `step` is what it is doing now, or null when idle. */
+export type AgentInfo = {
+  client: string
+  profiles: string[]
+  connected: boolean
+  step: string | null
+  tabs: number
+  lastAt: number
+  stopped: boolean
+}
+
+/** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */
+export type AppState = TabState & {
+  agentsStopped: boolean
+  home: boolean
+  agents: AgentInfo[]
+  questions: Question[]
+}
 
 export type SnowyApi = {
   getState(): Promise<AppState>
@@ -41,6 +63,10 @@ export type SnowyApi = {
   reload(tabId: string): void
   /** Lets agents connect again after the user stopped them. */
   resumeAgents(): void
+  setHome(open: boolean): void
+  answerQuestion(id: string, reply: Reply): void
+  /** Stops one agent now, or lets it connect again. */
+  stopAgent(client: string, stop: boolean): void
   filesRoots(): Promise<string[]>
   filesAddRoot(): Promise<string[]>
   filesRemoveRoot(root: string): Promise<string[]>
