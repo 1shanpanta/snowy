@@ -10,6 +10,7 @@ import { GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
+import { runInstallCommand } from './command-menu'
 import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
@@ -467,7 +468,9 @@ function buildMenu(): void {
             label: 'Reopen Closed Tab',
             accelerator: 'CmdOrCtrl+Shift+T',
             click: () => reopen(store.activeProfileId(), 1)
-          }
+          },
+          { type: 'separator' },
+          { label: 'Install snowy Command', click: () => void runInstallCommand(win) }
         ]
       },
       { role: 'editMenu' },
