@@ -163,6 +163,19 @@ describe('Android driver', () => {
     expect(frame).toMatchObject({ mime: 'image/png', width: 1080, height: 2400 })
   })
 
+  it('reads a frame when screencap prints its multiple-display warning before the PNG', async () => {
+    const machine = fakeMachine({ 'emulator-5554': { avd: 'hot-a', booted: true } })
+    const warning = Buffer.from('[Warning] Multiple displays were found, but no display id was specified!\n')
+    const run: Run = async (file, args) => {
+      const out = await machine.run(file, args)
+      return args.includes('exec-out') ? Buffer.concat([warning, out]) : out
+    }
+    const [device] = await androidDriver(run, TOOLS).list()
+    const frame = await device?.frame()
+    expect(frame).toMatchObject({ mime: 'image/png', width: 1080, height: 2400 })
+    expect(frame?.data.equals(PNG)).toBe(true)
+  })
+
   it('refuses input on a device that is not booted, and shutdown on one that is not running', async () => {
     const machine = fakeMachine({})
     const [off] = await machine.driver().list()
