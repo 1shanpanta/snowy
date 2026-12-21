@@ -321,8 +321,29 @@ function wireFilesIpc(): void {
   })
 }
 
+/** Right-click on a tab: share it with an agent that has access to its profile, or take it back. */
+function wireTabMenu(): void {
+  ipcMain.on('tab-menu', (e, id) => {
+    const tab = fromChrome(e) && isStr(id) ? store.get(id) : undefined
+    if (!tab || !agentServer) return
+    const server = agentServer
+    const shared = new Set(server.sharedWith(tab.id))
+    const items: Electron.MenuItemConstructorOptions[] = server
+      .agents()
+      .filter((agent) => agent.profiles.includes(tab.profileId) && !agent.stopped)
+      .map((agent) =>
+        shared.has(agent.client)
+          ? { label: `Stop sharing with ${agent.client}`, click: () => server.setShared(agent.client, tab.id, false) }
+          : { label: `Share with ${agent.client}`, click: () => server.setShared(agent.client, tab.id, true) }
+      )
+    if (items.length === 0) items.push({ label: 'No agent has access to this profile', enabled: false })
+    Menu.buildFromTemplate(items).popup({ window: win })
+  })
+}
+
 function wireIpc(): void {
   wireFilesIpc()
+  wireTabMenu()
   wirePaletteIpc()
   ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
   ipcMain.on('resume-agents', (e) => {

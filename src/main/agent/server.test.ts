@@ -8,7 +8,13 @@ import { GrantStore } from './grants'
 import { startAgentServer, type AgentServer } from './server'
 import type { Host } from './tools'
 
-const host = { profiles: () => [{ id: 'a', name: 'A' }], tabs: () => [] } as unknown as Host
+/** Ids of tabs that exist in the fake browser. Each is in profile "a". */
+let existing: string[] = []
+const tabIn = (id: string, profile = 'a') => ({ id, profile, title: id, url: 'https://a.test/', owner: null, sleeping: false })
+const host = {
+  profiles: () => [{ id: 'a', name: 'A' }],
+  tabs: (ids: Iterable<string>) => [...ids].filter((id) => existing.includes(id)).map((id) => tabIn(id))
+} as unknown as Host
 
 class Peer {
   closed = false
@@ -55,6 +61,7 @@ beforeEach(async () => {
   dir = mkdtempSync('/tmp/snowy-test-')
   path = join(dir, 'agent.sock')
   saves = 0
+  existing = []
   const server = await startAgentServer(
     {
       host,
@@ -113,6 +120,33 @@ describe('ask_user', () => {
     const { live } = await pair('claude-code')
     expect((await live.send('ask_user', { question: '' })).ok).toBe(false)
     expect((await live.send('ask_user', { question: 'x', options: ['1', '2', '3', '4', '5'] })).ok).toBe(false)
+  })
+})
+
+describe('sharing a tab', () => {
+  it('lets the agent list a tab the user shared, and not before', async () => {
+    existing = ['mine']
+    const { live } = await pair('claude-code')
+    expect(await live.send('list_tabs', {})).toMatchObject({ ok: true, result: [] })
+    expect(agents.setShared('claude-code', 'mine', true)).toBe(true)
+    expect(agents.sharedWith('mine')).toEqual(['claude-code'])
+    expect(await live.send('list_tabs', {})).toMatchObject({ ok: true, result: [{ id: 'mine' }] })
+  })
+
+  it('takes the tab back', async () => {
+    existing = ['mine']
+    const { live } = await pair('claude-code')
+    agents.setShared('claude-code', 'mine', true)
+    agents.setShared('claude-code', 'mine', false)
+    expect(agents.sharedWith('mine')).toEqual([])
+    expect(await live.send('list_tabs', {})).toMatchObject({ ok: true, result: [] })
+  })
+
+  it('refuses a tab that does not exist and an agent with no grant', async () => {
+    existing = ['mine']
+    await pair('claude-code')
+    expect(agents.setShared('claude-code', 'gone', true)).toBe(false)
+    expect(agents.setShared('stranger', 'mine', true)).toBe(false)
   })
 })
 

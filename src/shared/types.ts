@@ -74,6 +74,8 @@ export type SnowyApi = {
   filesSearch(root: string, query: string): Promise<FileEntry[]>
   openFile(path: string): void
   reveal(path: string): void
+  /** Opens the tab's right-click menu: share it with an agent, or take it back. */
+  tabMenu(tabId: string): void
 }
 
 /** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */

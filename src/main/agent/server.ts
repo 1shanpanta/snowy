@@ -103,6 +103,10 @@ export type AgentServer = {
   setClientStopped(client: string, stopped: boolean): void
   /** Every agent that has access, for Home. */
   agents(): AgentInfo[]
+  /** Lets an agent use one of the user's own tabs, or takes it back. False when the grant does not cover the tab. */
+  setShared(client: string, tabId: string, shared: boolean): boolean
+  /** The agents that can use this tab now. */
+  sharedWith(tabId: string): string[]
   questions(): Question[]
   answer(id: string, reply: Reply): boolean
 }
@@ -320,6 +324,17 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
               stopped: stopped.has(grant.client)
             }))
         },
+        setShared(client, tabId, shared) {
+          const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
+          const tab = deps.host.tabs([tabId])[0]
+          if (!grant || !tab || !grant.profiles.includes(tab.profile)) return false
+          const scope = stateFor(client).scope
+          if (shared) scope.add(tabId)
+          else scope.delete(tabId)
+          deps.onChange()
+          return true
+        },
+        sharedWith: (tabId) => [...clients].filter(([, state]) => state.scope.has(tabId)).map(([client]) => client),
         questions: () => board.list(),
         answer: (id, reply) => board.answer(id, reply),
         // Close every client first, so quitting never leaves a live handle behind.

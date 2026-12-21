@@ -26,7 +26,8 @@ const api: SnowyApi = {
   filesList: (dir) => ipcRenderer.invoke('files:list', dir),
   filesSearch: (root, query) => ipcRenderer.invoke('files:search', root, query),
   openFile: (path) => ipcRenderer.send('files:open', path),
-  reveal: (path) => ipcRenderer.send('files:reveal', path)
+  reveal: (path) => ipcRenderer.send('files:reveal', path),
+  tabMenu: (tabId) => ipcRenderer.send('tab-menu', tabId)
 }
 
 contextBridge.exposeInMainWorld('snowy', api)

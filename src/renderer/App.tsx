@@ -120,6 +120,7 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
     <div
       className={`tab${active ? ' active' : ''}${tab.sleeping ? ' sleeping' : ''}`}
       onClick={() => window.snowy.activate(tab.id)}
+      onContextMenu={() => window.snowy.tabMenu(tab.id)}
     >
       {tab.sleeping ? (
         <Snowflake size={14} />
