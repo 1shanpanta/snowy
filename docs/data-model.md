@@ -4,6 +4,31 @@
 
 The tab store holds this state. It is not saved. Tabs are gone after a restart.
 
+```mermaid
+erDiagram
+  PROFILE ||--|{ GROUP : has
+  PROFILE ||--o{ TAB : holds
+  GROUP ||--o{ TAB : lists
+  PROFILE {
+    string id
+    string name
+  }
+  GROUP {
+    string id
+    string profileId
+    string name
+  }
+  TAB {
+    string id
+    string profileId
+    string groupId
+    string url
+    string title
+    bool sleeping
+    string owner
+  }
+```
+
 | Type | Fields |
 | --- | --- |
 | `Profile` (a space) | `id`, `name` |
