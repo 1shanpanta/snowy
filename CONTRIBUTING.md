@@ -11,14 +11,17 @@ pnpm dev
 
 ## Before you open a pull request
 
-Run all four. Each must pass.
+Run all five. Each must pass. `pnpm perf` needs the build first.
 
 ```sh
 pnpm typecheck
 pnpm lint
 pnpm test
 pnpm build
+pnpm perf
 ```
+
+Devices need `idb` and `idb_companion` for iOS input, and the Android SDK for Android.
 
 ## Rules
 

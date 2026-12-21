@@ -94,6 +94,9 @@ sequenceDiagram
 - snowy attaches the Chrome debugger only while one action runs. Then it detaches.
 - A parked tab that reports a width under 100 pixels gets a 1280x800 viewport for the action.
 - The pointer overlay shows only when the user looks at an agent tab.
+- An agent tab starts muted. The user can unmute it.
+- The `--background` flag starts the window with `showInactive()`. The window opens but does not become the front app. Use it for tests: `open -g -n -a Electron --args <repo> --background`.
+- Floating cards use `showInactive()` too. They never take focus.
 
 ## Write control
 
@@ -142,6 +145,36 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 
 `src/main/files.ts` lists and searches folders. A path must stay inside a chosen root. It checks `..` and symlinks.
 
+- A row menu (`file-menu.ts`) gives Attach to agent, Open in Cursor, Open repo on GitHub, Review video and Compare with.
+- Attach (`agent/attachments.ts`, `agent/attachment-files.ts`) shows a card. The agent then reads the file with `read_attachment` (UTF-8 text, 200 KB) or puts it in a file input with `upload_file`. Attachments stay in memory. They end on revoke, stop and the kill switch.
+- `upload_file` is a write tool. It goes through the write gate and checks the file again before it moves.
+- Drag-out (`file-drag.ts`) starts a native drag, so a page can take the file.
+- The video viewer (`src/renderer/video.html`) plays one video or two side by side, with frame step and speed. It needs the built app: under `pnpm dev` Chromium blocks `file:` video on an http page.
+
+## Downloads
+
+`downloads.ts` watches every session. A finished download gives a toast with Show in Finder. An agent download goes to `Downloads/snowy/<client>`, and `last_download` returns its path. The right-click menu on an image or video saves it with a `.source.txt` file that names the page. The variable `SNOWY_DOWNLOADS_DIR` moves the root.
+
+## Agent input and output
+
+- **Inbox.** Cmd+Shift+S sends the active tab to an agent. Cmd+Shift+I starts inspect mode: the user picks an element and adds a note. The item goes to `agent/inbox.ts`, and the agent reads it with `inbox`. Inspect attaches the debugger, so it can clash with DevTools on the same tab.
+- **Sign-in.** `wait_for_signin` shows "waiting on you" on Home until the page leaves the login screen or the user presses Continue. snowy never reads a password.
+- **Secrets.** `request_secret` shows a masked card. snowy types the value into the field. The value never returns to the agent, and `read_page` and `find` hide it.
+- **Mentions.** `mention` puts a PR, task, report, repo or page on a board. Cmd+K, Open last, opens the newest. Pull requests also queue in the Review queue on Home. A mention is accepted only for a space in the agent's grant.
+- **Recipes.** A recipe is a file in `recipes/` in the app data folder. `recipe_step` shows progress on Home. A step with `stop` needs `ask_user` first, and the server refuses to jump past it.
+
+## Recording
+
+Record Tab (Cmd+Option+R) saves the active tab to `Recordings` in the downloads root. Main takes a frame with `capturePage` 8 times a second. A hidden window encodes the frames to WebM with `MediaRecorder`. The limit is 120 seconds and 20 MB. `webm.ts` writes the duration, because `MediaRecorder` leaves it out. The app sets `disable-backgrounding-occluded-windows`, or a covered window gives no frames.
+
+## Devices
+
+`src/main/devices` drives iOS simulators (`xcrun simctl` for list, boot and frames, `idb` for input) and Android emulators (`adb`). `FrameStream` asks for one frame at a time and backs off on errors. The panel streams frames only while it is open. An agent may use only a device the user opened in the panel. Each pair of agent and device has its own 10 minute window. The first use, a read too, shows a card.
+
 ## Build
 
-`electron-vite` builds three targets. The main target has two entries: the app and the `snowy` command. The preload and renderer targets each have four entries: window, prompt, overlay and palette.
+`electron-vite` builds three targets. The main target has two entries: the app and the `snowy` command. The preload target has five entries: window, prompt, overlay, palette and recorder. The renderer target has six: window, prompt, overlay, palette, video and recorder.
+
+`pnpm package` runs `electron-builder` and makes an unsigned arm64 dmg and zip in `dist/`. The `snowy` command in the package is at `Contents/Resources/app.asar/out/main/snowy.js`. File, Install snowy Command writes a shim to `~/.local/bin/snowy`. The shim runs the app's own Electron as Node, so the user needs no Node.
+
+`pnpm perf` starts the built app five times and compares the median time of each step with `scripts/perf-budgets.json`.

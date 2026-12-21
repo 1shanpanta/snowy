@@ -11,6 +11,14 @@
 | `src/main/prompt.ts` | Shows a card and waits for the answer. |
 | `src/main/palette.ts` | The Cmd+K window. |
 | `src/main/overlay.ts` | The agent pointer window. |
+| `persist.ts` | Saves and restores the user's tabs. |
+| `local.ts` | Finds the repo and branch behind a localhost port. |
+| `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
+| `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
+| `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
+| `recorder.ts`, `recording-plan.ts`, `webm.ts` | Tab recording to WebM. |
+| `install-command.ts`, `command-menu.ts` | The `snowy` shim and its menu item. |
+| `devices/` | iOS and Android drivers, frame stream, the Devices panel service. |
 
 ## Agent server (`src/main/agent`)
 
@@ -27,6 +35,12 @@
 | `grants.ts` | Grants with hashed keys. |
 | `session.ts` | One connection: its profiles and its tab scope. |
 | `pointer.ts` | Events for the pointer overlay. |
+| `inbox.ts`, `selector.ts` | What the user sent to an agent, and the CSS selector of a picked element. |
+| `signin.ts`, `waits.ts` | Login page detection and the "waiting on you" state. |
+| `secret.ts` | Types a secret into a field and hides it from reads. |
+| `mentions.ts`, `recipes.ts` | The mention board and the recipe files. |
+| `attachments.ts`, `attachment-files.ts` | Files the user attached, and their checks. |
+| `device-tools.ts` | The device tools and their per-device approval. |
 
 ## Shared (`src/shared`)
 
@@ -45,18 +59,28 @@
 | File | Job |
 | --- | --- |
 | `App.tsx` | Sidebar, spaces, tabs, toolbar. |
-| `Home.tsx` | Agents and questions. |
+| `Home.tsx` | Agents, questions, the Review queue and recipe progress. |
+| `ReviewQueue.tsx`, `RecipeRuns.tsx` | The two Home lists. |
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
-| `ConnectCard.tsx`, `WriteCard.tsx` | The two approval cards. |
+| `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
+| `VideoViewer.tsx` | The video review page. |
+| `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
+| `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
+| `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
 | `Palette.tsx` | The command bar. |
 | `overlay-main.ts` | Draws the agent cursor, ripple and glow. |
 | `state.ts` | Holds the latest `AppState` for React. |
 
 ## Tools
 
-`list_profiles`, `list_tabs`, `new_tab`, `close_tab`, `navigate`, `read_page`, `get_page_text`, `find`, `screenshot`, `click`, `type`, `ask_user`, `action_status`.
+- **Tabs:** `list_profiles`, `list_tabs`, `new_tab`, `close_tab`, `navigate`, `read_page`, `get_page_text`, `find`, `screenshot`, `click`, `type`.
+- **Files:** `attached_files`, `read_attachment`, `upload_file`, `last_download`.
+- **The user:** `ask_user`, `request_secret`, `wait_for_signin`, `inbox`, `mention`.
+- **Recipes:** `recipe_list`, `recipe_get`, `recipe_step`.
+- **Devices:** `device_list`, `device_screenshot`, `device_tap`, `device_swipe`, `device_type`, `device_key`.
+- **Other:** `action_status`.
 
-`click` and `type` are write tools. All other tools only read.
+`click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools. All other tools only read.
 
 ## Keyboard
 
@@ -66,4 +90,7 @@
 | Cmd+K | Command bar |
 | Cmd+W | Close tab |
 | Cmd+Shift+T | Reopen closed tab |
+| Cmd+Shift+S | Send tab to agent |
+| Cmd+Shift+I | Point at an element and send it |
+| Cmd+Option+R | Record tab, or stop |
 | Cmd+Shift+. | Stop all agents |
