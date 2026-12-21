@@ -102,6 +102,83 @@ describe('close and reopen', () => {
   })
 })
 
+describe('save and restore', () => {
+  it('does not save agent tabs or their group, and saves the user tabs with an extra group', () => {
+    const mine = store.open('https://a.com', 'work', 'work-main', false)!
+    const agentGroup = store.ensureGroup('work', 'Agent: claude')!
+    store.open('https://b.com', 'work', agentGroup.id, false, { owner: 'claude' })
+    const extra = store.ensureGroup('personal', 'Reading')!
+    const reading = store.open('https://c.com', 'personal', extra.id, false)!
+    const saved = store.saveState()
+    expect(saved.tabs.map((t) => t.id)).toEqual([mine.id, reading.id])
+    expect(saved.groups).toEqual([extra])
+  })
+
+  it('saves no active id when an agent tab is the active one', () => {
+    const group = store.ensureGroup('work', 'Agent: claude')!
+    store.open('https://b.com', 'work', group.id, false, { owner: 'claude' })
+    const agent = store.get(store.snapshot().tabs[0]!.id)!
+    store.activate(agent.id)
+    expect(store.saveState().activeTabId).toBeNull()
+  })
+
+  it('brings back tabs asleep, in the same groups, with the same active tab', () => {
+    const extra = store.ensureGroup('work', 'Reading')!
+    const a = store.open('https://a.com', 'work', 'work-main', false)!
+    const b = store.open('https://b.com', 'work', extra.id, false)!
+    store.update(b.id, { title: 'B', favicon: 'https://b.com/f.ico' })
+    store.activate(a.id)
+
+    const fresh = new TabStore(profiles, groups)
+    fresh.restore(store.saveState())
+    const snap = fresh.snapshot()
+    expect(snap.tabs.map((t) => [t.id, t.groupId, t.sleeping, t.owner])).toEqual([
+      [a.id, 'work-main', true, null],
+      [b.id, extra.id, true, null]
+    ])
+    expect(snap.tabs[1]).toMatchObject({ title: 'B', favicon: 'https://b.com/f.ico' })
+    expect(snap.groups).toContainEqual(extra)
+    expect(fresh.activeId).toBe(a.id)
+  })
+
+  it('drops the tabs and groups of a space that no longer exists', () => {
+    const extra = store.ensureGroup('work', 'Reading')!
+    store.open('https://a.com', 'work', extra.id, false)
+    store.open('https://b.com', 'personal', 'personal-main', false)
+    const fresh = new TabStore([profiles[1]!], [groups[1]!])
+    fresh.restore(store.saveState())
+    const snap = fresh.snapshot()
+    expect(snap.tabs.map((t) => t.url)).toEqual(['https://b.com'])
+    expect(snap.groups.map((g) => g.id)).toEqual(['personal-main'])
+  })
+
+  it('puts a tab of a missing group in the first group of its space', () => {
+    const fresh = new TabStore(profiles, groups)
+    fresh.restore({
+      groups: [],
+      tabs: [{ id: 'x', profileId: 'work', groupId: 'gone', url: 'https://a.com', title: '', favicon: null }],
+      activeTabId: 'x'
+    })
+    expect(fresh.get('x')?.groupId).toBe('work-main')
+  })
+
+  it('falls back to the last tab when the saved active tab is unknown, and to none when empty', () => {
+    const fresh = new TabStore(profiles, groups)
+    fresh.restore({
+      groups: [],
+      tabs: [
+        { id: 'x', profileId: 'work', groupId: 'work-main', url: 'https://a.com', title: '', favicon: null },
+        { id: 'y', profileId: 'work', groupId: 'work-main', url: 'https://b.com', title: '', favicon: null }
+      ],
+      activeTabId: 'ghost'
+    })
+    expect(fresh.activeId).toBe('y')
+    const none = new TabStore(profiles, groups)
+    none.restore({ groups: [], tabs: [], activeTabId: null })
+    expect(none.activeId).toBeNull()
+  })
+})
+
 describe('spaces', () => {
   it('adds a space with a Main group, and tabs can open in it', () => {
     const space = store.addProfile('  Side   Hustle ')!

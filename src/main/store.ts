@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ClosedTab, Group, Profile, Tab, TabState } from '../shared/types'
 import { sameUrl } from '../shared/url'
+import type { SavedState, SavedTab } from './persist'
 
 export const CLOSED_LIMIT = 5
 
@@ -142,6 +143,37 @@ export class TabStore {
     if (!tab) return false
     Object.assign(tab, patch)
     return true
+  }
+
+  /** What to write to disk: the user's tabs only, and the extra groups they sit in. */
+  saveState(): SavedState {
+    const tabs: SavedTab[] = this.tabs
+      .filter((tab) => tab.owner === null)
+      .map(({ id, profileId, groupId, url, title, favicon }) => ({ id, profileId, groupId, url, title, favicon }))
+    const used = new Set(tabs.map((tab) => tab.groupId))
+    const groups = this.groups.filter((g) => g.id !== `${g.profileId}-main` && used.has(g.id))
+    const active = tabs.some((tab) => tab.id === this.activeTabId) ? this.activeTabId : null
+    return { groups, tabs, activeTabId: active }
+  }
+
+  /**
+   * Loads saved tabs into a fresh store. They start asleep. A tab of a space that is gone is dropped,
+   * and a tab of a missing group goes to the first group of its space.
+   */
+  restore(saved: SavedState): void {
+    const known = (profileId: string) => this.profiles.some((p) => p.id === profileId)
+    for (const group of saved.groups) {
+      if (known(group.profileId) && !this.groups.some((g) => g.id === group.id)) this.groups.push({ ...group })
+    }
+    for (const tab of saved.tabs) {
+      const group =
+        this.groups.find((g) => g.id === tab.groupId && g.profileId === tab.profileId) ??
+        this.groups.find((g) => g.profileId === tab.profileId)
+      if (!group || !known(tab.profileId) || this.get(tab.id)) continue
+      this.tabs.push({ ...tab, groupId: group.id, sleeping: true, owner: null })
+    }
+    const active = saved.activeTabId ? this.get(saved.activeTabId) : undefined
+    this.activeTabId = active?.id ?? this.tabs.at(-1)?.id ?? null
   }
 
   snapshot(): TabState {

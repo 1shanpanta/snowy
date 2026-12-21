@@ -1,0 +1,162 @@
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createTabSaver, parseTabs, readTabs, serializeTabs, type SavedState } from './persist'
+
+const state: SavedState = {
+  groups: [{ id: 'g1', profileId: 'work', name: 'Docs' }],
+  tabs: [
+    { id: 't1', profileId: 'work', groupId: 'g1', url: 'https://a.com/', title: 'A', favicon: 'https://a.com/f.ico' },
+    { id: 't2', profileId: 'work', groupId: 'work-main', url: 'file:///tmp/x.txt', title: '', favicon: null }
+  ],
+  activeTabId: 't2'
+}
+
+describe('parseTabs', () => {
+  it('reads back what serializeTabs wrote', () => {
+    expect(parseTabs(serializeTabs(state))).toEqual(state)
+  })
+
+  it.each([
+    ['empty text', ''],
+    ['bad JSON', '{"version":1,'],
+    ['a list', '[]'],
+    ['null', 'null'],
+    ['the wrong version', JSON.stringify({ version: 2, groups: [], tabs: state.tabs, activeTabId: null })],
+    ['a missing version', JSON.stringify({ groups: [], tabs: state.tabs })]
+  ])('gives an empty restore for %s', (_name, text) => {
+    expect(parseTabs(text)).toEqual({ groups: [], tabs: [], activeTabId: null })
+  })
+
+  it('skips a bad entry and keeps the good ones', () => {
+    const text = JSON.stringify({
+      version: 1,
+      groups: [{ id: 'g1', profileId: 'work', name: 'Docs' }, { id: 5 }, null, { id: 'g1', profileId: 'work', name: 'Again' }],
+      tabs: [
+        null,
+        { id: 'a', profileId: 'work', groupId: 'g1', url: 'https://ok.com', title: 'ok', favicon: null },
+        { id: 'a', profileId: 'work', groupId: 'g1', url: 'https://dup.com', title: 'dup', favicon: null },
+        { id: 'b', profileId: 'work', groupId: 'g1', url: 'javascript:alert(1)', title: 'x', favicon: null },
+        { id: 'c', profileId: 'work', groupId: 'g1', url: 'not a url', title: 'x', favicon: null },
+        { id: 'd', profileId: 7, groupId: 'g1', url: 'https://ok.com', title: 'x', favicon: null }
+      ],
+      activeTabId: 'a'
+    })
+    const parsed = parseTabs(text)
+    expect(parsed.groups.map((g) => g.name)).toEqual(['Docs'])
+    expect(parsed.tabs.map((t) => t.id)).toEqual(['a'])
+    expect(parsed.tabs[0]?.title).toBe('ok')
+  })
+
+  it('drops an active id that no saved tab has', () => {
+    const text = JSON.stringify({ version: 1, groups: [], tabs: state.tabs, activeTabId: 'ghost' })
+    expect(parseTabs(text).activeTabId).toBeNull()
+  })
+
+  it('keeps only an http favicon and cuts a long title', () => {
+    const tab = { id: 'a', profileId: 'p', groupId: 'g', url: 'https://ok.com', title: 'x'.repeat(1000) }
+    const text = JSON.stringify({
+      version: 1,
+      groups: [],
+      tabs: [
+        { ...tab, favicon: 'javascript:alert(1)' },
+        { ...tab, id: 'b', favicon: 'https://ok.com/f.ico' }
+      ]
+    })
+    const [first, second] = parseTabs(text).tabs
+    expect(first?.favicon).toBeNull()
+    expect(second?.favicon).toBe('https://ok.com/f.ico')
+    expect(first?.title.length).toBeLessThan(1000)
+  })
+})
+
+describe('readTabs', () => {
+  let dir: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'snowy-persist-'))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('gives an empty state for a missing file without an error', () => {
+    const onError = vi.fn()
+    expect(readTabs(join(dir, 'tabs.json'), onError)).toEqual({ groups: [], tabs: [], activeTabId: null })
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it('gives an empty state for a corrupt file', () => {
+    const file = join(dir, 'tabs.json')
+    writeFileSync(file, '{"version":1,"tabs":[{')
+    expect(readTabs(file, vi.fn()).tabs).toEqual([])
+  })
+
+  it('reports a read error that is not a missing file', () => {
+    const onError = vi.fn()
+    expect(readTabs(dir, onError).tabs).toEqual([])
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads back a saved state', () => {
+    const file = join(dir, 'tabs.json')
+    writeFileSync(file, serializeTabs(state))
+    expect(readTabs(file, vi.fn())).toEqual(state)
+  })
+})
+
+describe('createTabSaver', () => {
+  let dir: string
+  let file: string
+  beforeEach(() => {
+    vi.useFakeTimers()
+    dir = mkdtempSync(join(tmpdir(), 'snowy-persist-'))
+    file = join(dir, 'tabs.json')
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('writes once after a burst of changes, with mode 0600', () => {
+    let reads = 0
+    const saver = createTabSaver(file, () => (reads++, state), 1000, () => undefined)
+    saver.schedule()
+    vi.advanceTimersByTime(600)
+    saver.schedule()
+    vi.advanceTimersByTime(600)
+    expect(reads).toBe(0)
+    vi.advanceTimersByTime(500)
+    expect(reads).toBe(1)
+    expect(parseTabs(readFileSync(file, 'utf8'))).toEqual(state)
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+  })
+
+  it('flush writes at once, and does nothing when no write waits', () => {
+    const saver = createTabSaver(file, () => state, 1000, () => undefined)
+    saver.flush()
+    expect(() => statSync(file)).toThrow()
+    saver.schedule()
+    saver.flush()
+    expect(parseTabs(readFileSync(file, 'utf8'))).toEqual(state)
+  })
+
+  it('does not rewrite an unchanged state', () => {
+    const saver = createTabSaver(file, () => state, 1000, () => undefined)
+    saver.schedule()
+    vi.advanceTimersByTime(1000)
+    writeFileSync(file, 'marker')
+    saver.schedule()
+    vi.advanceTimersByTime(1000)
+    expect(readFileSync(file, 'utf8')).toBe('marker')
+  })
+
+  it('reports a failed write and tries again at the next change', () => {
+    const errors: unknown[] = []
+    const saver = createTabSaver(join(dir, 'missing', 'tabs.json'), () => state, 1000, (e) => errors.push(e))
+    saver.schedule()
+    vi.advanceTimersByTime(1000)
+    expect(errors).toHaveLength(1)
+    saver.schedule()
+    vi.advanceTimersByTime(1000)
+    expect(errors).toHaveLength(2)
+  })
+})
