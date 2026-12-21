@@ -11,8 +11,10 @@ import type { Host } from './tools'
 /** Ids of tabs that exist in the fake browser. Each is in profile "a". */
 let existing: string[] = []
 const tabIn = (id: string, profile = 'a') => ({ id, profile, title: id, url: 'https://a.test/', owner: null, sleeping: false })
+/** Spaces the fake browser has. A test adds one to act as a space made after the grant. */
+let spaces = [{ id: 'a', name: 'A' }]
 const host = {
-  profiles: () => [{ id: 'a', name: 'A' }],
+  profiles: () => spaces,
   tabs: (ids: Iterable<string>) => [...ids].filter((id) => existing.includes(id)).map((id) => tabIn(id))
 } as unknown as Host
 
@@ -62,6 +64,7 @@ beforeEach(async () => {
   path = join(dir, 'agent.sock')
   saves = 0
   existing = []
+  spaces = [{ id: 'a', name: 'A' }]
   const server = await startAgentServer(
     {
       host,
@@ -147,6 +150,42 @@ describe('sharing a tab', () => {
     await pair('claude-code')
     expect(agents.setShared('claude-code', 'gone', true)).toBe(false)
     expect(agents.setShared('stranger', 'mine', true)).toBe(false)
+  })
+})
+
+describe('adding a space to a grant', () => {
+  const ids = (response: WireResponse) => (response.ok ? (response.result as { id: string }[]).map((p) => p.id) : [])
+
+  it('gives a live agent the new space without a new pairing', async () => {
+    const { key, live } = await pair('claude-code')
+    spaces = [...spaces, { id: 'b', name: 'B' }]
+    expect(ids(await live.send('list_profiles', {}))).toEqual(['a'])
+    const before = saves
+    expect(agents.addProfile('claude-code', 'b')).toBe(true)
+    expect(saves).toBe(before + 1)
+    expect(ids(await live.send('list_profiles', {}))).toEqual(['a', 'b'])
+    expect(agents.agents()[0]?.profiles).toEqual(['a', 'b'])
+
+    const later = await Peer.open(path)
+    expect((await later.send('hello', { client: 'claude-code', key })).ok).toBe(true)
+    expect(ids(await later.send('list_profiles', {}))).toEqual(['a', 'b'])
+    later.close()
+  })
+
+  it('refuses a space that does not exist and an agent with no grant', async () => {
+    await pair('claude-code')
+    spaces = [...spaces, { id: 'b', name: 'B' }]
+    expect(agents.addProfile('claude-code', 'nope')).toBe(false)
+    expect(agents.addProfile('stranger', 'b')).toBe(false)
+    expect(agents.agents()[0]?.profiles).toEqual(['a'])
+  })
+
+  it('leaves another agent without the space', async () => {
+    await pair('first-agent')
+    const second = await pair('second-agent')
+    spaces = [...spaces, { id: 'b', name: 'B' }]
+    agents.addProfile('first-agent', 'b')
+    expect(ids(await second.live.send('list_profiles', {}))).toEqual(['a'])
   })
 })
 

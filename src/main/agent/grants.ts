@@ -28,6 +28,14 @@ export class GrantStore {
     return a.length === b.length && timingSafeEqual(a, b) ? grant : null
   }
 
+  /** Adds a space to a live grant. The key and the expiry stay as they were. False when there is no live grant. */
+  addProfile(client: string, profile: string, now = Date.now()): boolean {
+    const grant = this.grants.get(client)
+    if (!grant || grant.expiresAt <= now) return false
+    if (!grant.profiles.includes(profile)) grant.profiles = [...grant.profiles, profile]
+    return true
+  }
+
   revoke(client: string): boolean {
     return this.grants.delete(client)
   }

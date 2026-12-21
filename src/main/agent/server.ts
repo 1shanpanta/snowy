@@ -103,6 +103,8 @@ export type AgentServer = {
   setClientStopped(client: string, stopped: boolean): void
   /** Ends one agent's access: removes the grant and cuts its connections. False when it had none. */
   revokeClient(client: string): boolean
+  /** Adds a space to an agent's grant, for its live connections too. The expiry stays. False when it cannot. */
+  addProfile(client: string, profile: string): boolean
   /** Every agent that has access, for Home. */
   agents(): AgentInfo[]
   /** Lets an agent use one of the user's own tabs, or takes it back. False when the grant does not cover the tab. */
@@ -315,6 +317,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           deps.onChange()
         },
         revokeClient,
+        addProfile(client, profile) {
+          if (!deps.host.profiles().some((known) => known.id === profile)) return false
+          if (!deps.grants.addProfile(client, profile)) return false
+          deps.saveGrants()
+          for (const session of open.values()) if (session.current?.client === client) session.current.addProfile(profile)
+          deps.onChange()
+          return true
+        },
         agents() {
           const live = new Set([...open.values()].map((session) => session.current?.client))
           return deps.grants
