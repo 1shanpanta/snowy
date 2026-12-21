@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Pause, Play } from 'lucide-react'
 import type { AgentInfo, AppState, Question } from '../shared/types'
+import ReviewQueue from './ReviewQueue'
 
 export default function Home({ state }: { state: AppState }) {
   const names = Object.fromEntries(state.profiles.map((profile) => [profile.id, profile.name]))
@@ -15,6 +16,7 @@ export default function Home({ state }: { state: AppState }) {
           ))}
         </section>
       )}
+      <ReviewQueue mentions={state.mentions} names={names} />
       <section>
         <h2>Agents</h2>
         {state.agents.length === 0 ? (

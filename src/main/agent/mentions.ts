@@ -34,10 +34,14 @@ export function prepareMention(
   const url = httpUrl(input.url)
   if (!label || !url) return { ok: false, error: 'Give a label and a full http or https URL.' }
   const links: MentionLink[] = []
+  const seen = new Set([url])
   for (const link of input.links ?? []) {
     const linkLabel = oneLine(link.label)
     const linkUrl = httpUrl(link.url)
     if (!linkLabel || !linkUrl) return { ok: false, error: 'Each link needs a label and a full http or https URL.' }
+    // A repeated page would open as one tab anyway, and the list needs a unique key.
+    if (seen.has(linkUrl)) continue
+    seen.add(linkUrl)
     links.push({ label: linkLabel, url: linkUrl })
   }
   return { ok: true, draft: { kind: input.kind, label, url, profile, links } }

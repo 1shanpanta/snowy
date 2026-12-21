@@ -21,6 +21,16 @@ describe('prepareMention', () => {
     expect(prepareMention({ ...base, links }, granted)).toMatchObject({ ok: false })
   })
 
+  it('drops a link that repeats the main url or an earlier link', () => {
+    const links = [
+      { label: 'Same', url: base.url },
+      { label: 'Task', url: 'https://tasks.test/1' },
+      { label: 'Task again', url: 'https://tasks.test/1' }
+    ]
+    const result = prepareMention({ ...base, links }, granted)
+    expect(result.ok && result.draft.links).toEqual([{ label: 'Task', url: 'https://tasks.test/1' }])
+  })
+
   it('turns control characters in a label into one clean line, and refuses an empty one', () => {
     const result = prepareMention({ ...base, label: '  a\n\tb\u0007  c ' }, granted)
     expect(result).toMatchObject({ ok: true, draft: { label: 'a b c' } })

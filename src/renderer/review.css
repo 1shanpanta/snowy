@@ -1,0 +1,11 @@
+.review { padding: 12px 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
+.review .title { font-size: 14px; font-weight: 600; user-select: text; }
+.review ul { margin: 8px 0 0; padding: 0; list-style: none; color: var(--dim); }
+.review li { padding: 1px 0; user-select: text; }
+.review .bar { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.review .bar button { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.09); }
+.review .bar button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+.review .bar button:disabled { opacity: 0.4; cursor: default; }
+.review .bar .pos { margin: 0 auto 0 6px; font-variant-numeric: tabular-nums; }
+.review .bar .open { color: #0b1220; background: var(--ice); font-weight: 600; }
+.review .bar .open:hover { background: #a8d0ff; }
