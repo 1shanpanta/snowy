@@ -120,6 +120,8 @@ beforeEach(async () => {
       host,
       grants: new GrantStore(),
       saveGrants: () => saves++,
+      stops: { paused: false, clients: [] },
+      saveStops: () => undefined,
       confirmConnect: async () => true,
       confirmWrite: async () => true,
       askSecret: (request, gone) => {

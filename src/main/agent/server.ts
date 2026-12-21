@@ -17,6 +17,7 @@ import { RecipeRuns, type RecipeLibrary } from './recipes'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
+import type { Stops } from './stops'
 import type { RequireDevice } from './device-tools'
 import { callTool, ToolError, type Host, type RequireWrite, type SecretField } from './tools'
 import { WaitBoard } from './waits'
@@ -56,6 +57,9 @@ export type ServerDeps = {
   host: Host
   grants: GrantStore
   saveGrants(): void
+  /** What was stopped when the app last ran. */
+  stops: Stops
+  saveStops(stops: Stops): void
   /** Asks the user. Resolves true only on an explicit Allow. */
   confirmConnect(
     client: string,
@@ -168,13 +172,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const clients = new Map<string, ClientState>()
   let confirming = false
   let lastDenied = 0
-  let paused = false
+  let paused = deps.stops.paused
   const board = new QuestionBoard(() => deps.onChange())
   const waits = new WaitBoard(() => deps.onChange())
   const mentions = new MentionBoard(() => deps.onChange())
   const runs = new RecipeRuns(() => deps.onChange())
   const activity = new Map<string, { step: string | null; lastAt: number }>()
-  const stopped = new Set<string>()
+  const stopped = new Set(deps.stops.clients)
+  const saveStops = () => deps.saveStops({ paused, clients: [...stopped] })
   const inbox = new Inbox()
   const attachments = new AttachmentStore()
 
@@ -274,6 +279,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   function saveCut(): void {
     try {
       deps.saveGrants()
+      // A revoked client is not stopped any more.
+      saveStops()
     } catch (error) {
       throw new ToolError('Access was cut, but snowy could not save that. It can return after a restart.', {
         cause: error
@@ -452,28 +459,30 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       resolve({
         setPaused(next) {
           paused = next
-          if (!next) return
-          cut()
-          for (const state of clients.values()) closeWindows(state)
-          attachments.clear()
-          board.drop()
-          runs.drop()
-          deps.onChange()
+          if (next) {
+            cut()
+            for (const state of clients.values()) closeWindows(state)
+            attachments.clear()
+            board.drop()
+            runs.drop()
+            deps.onChange()
+          }
+          saveStops()
         },
         setClientStopped(client, stop) {
-          if (!stop) {
+          if (stop) {
+            stopped.add(client)
+            const state = clients.get(client)
+            if (state) closeWindows(state)
+            attachments.clear(client)
+            board.drop(client)
+            runs.drop(client)
+            cut(client)
+          } else {
             stopped.delete(client)
-            deps.onChange()
-            return
           }
-          stopped.add(client)
-          const state = clients.get(client)
-          if (state) closeWindows(state)
-          attachments.clear(client)
-          board.drop(client)
-          runs.drop(client)
-          cut(client)
           deps.onChange()
+          saveStops()
         },
         revokeClient,
         addProfile(client, profile) {
@@ -497,7 +506,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           const live = new Set([...open.values()].map((session) => session.current?.client))
           return deps.grants
             .list()
-            .filter((grant) => grant.expiresAt > Date.now())
+            // A stopped agent stays listed past its expiry, so the user can still resume or revoke it.
+            .filter((grant) => grant.expiresAt > Date.now() || stopped.has(grant.client))
             .map((grant) => ({
               client: grant.client,
               profiles: grant.profiles,

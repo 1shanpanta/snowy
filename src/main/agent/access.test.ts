@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeviceInfo } from '../../shared/devices'
 import { callDeviceTool, type DeviceAccess } from './device-tools'
-import { Rig, tick, type Peer } from './test-kit'
+import type { Stops } from './stops'
+import { Peer, Rig, tick } from './test-kit'
 
 let rig: Rig
 beforeEach(async () => {
@@ -132,6 +133,56 @@ describe('a deleted space', () => {
     await tick()
     expect(live.closed).toBe(true)
     expect(rig.grants.live('bot')).toBeNull()
+  })
+})
+
+describe('a stop and a restart of the app', () => {
+  let saved: Stops
+  const restart = async () => {
+    rig.stop()
+    const grants = rig.grants
+    rig = new Rig()
+    rig.grants = grants
+    await rig.start({ stops: saved, saveStops: (stops) => (saved = stops) })
+  }
+  const hello = async (key: string) => (await Peer.open(rig.path)).send('hello', { client: 'bot', key })
+
+  beforeEach(async () => {
+    saved = { paused: false, clients: [] }
+    await restart()
+  })
+
+  it('keeps an agent stopped until the user resumes it', async () => {
+    const key = await rig.connect('bot')
+    rig.agents.setClientStopped('bot', true)
+    await restart()
+    expect(await hello(key)).toMatchObject({ ok: false, error: expect.stringContaining('stopped') })
+    rig.agents.setClientStopped('bot', false)
+    await restart()
+    expect(await hello(key)).toMatchObject({ ok: true })
+  })
+
+  it('keeps all agents stopped until the user resumes them', async () => {
+    const key = await rig.connect('bot')
+    rig.agents.setPaused(true)
+    await restart()
+    expect(await hello(key)).toMatchObject({ ok: false, error: expect.stringContaining('stopped') })
+    rig.agents.setPaused(false)
+    expect(saved.paused).toBe(false)
+  })
+
+  it('keeps a stopped agent listed after its grant ends, so the user can resume it', async () => {
+    rig.grants.create('bot', ['a'], -1)
+    rig.agents.setClientStopped('bot', true)
+    await restart()
+    expect(rig.agents.agents()).toMatchObject([{ client: 'bot', stopped: true }])
+  })
+
+  it('forgets the stop of a revoked agent', async () => {
+    await rig.connect('bot')
+    rig.agents.setClientStopped('bot', true)
+    rig.agents.revokeClient('bot')
+    expect(saved.clients).toEqual([])
   })
 })
 

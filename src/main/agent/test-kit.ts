@@ -210,6 +210,8 @@ export class Rig {
         host,
         grants: this.grants,
         saveGrants: () => undefined,
+        stops: { paused: false, clients: [] },
+        saveStops: () => undefined,
         confirmConnect: async () => true,
         confirmWrite: async () => true,
         askSecret: async () => 'hunter2',
