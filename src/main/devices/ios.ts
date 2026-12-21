@@ -10,7 +10,6 @@ import {
   type Frame
 } from './types'
 
-const REASON = 'snowy device panel'
 /** HID keyboard usage code of Return, for `idb ui key`. */
 const RETURN_KEY = '40'
 
@@ -79,7 +78,7 @@ class IosDevice implements Device {
 
   async tap(x: number, y: number) {
     const density = await this.density()
-    await this.idb(['ui', 'tap', '--api', 'hid', points(x, density), points(y, density)])
+    await this.idb(['ui', 'tap', points(x, density), points(y, density)])
   }
 
   async swipe(x1: number, y1: number, x2: number, y2: number, ms: number) {
@@ -100,18 +99,24 @@ class IosDevice implements Device {
     else throw new DeviceError('iOS has no back key. Swipe from the left edge instead.')
   }
 
-  /** `describe` reads the screen size from the simulator, so it is asked once for each device. */
+  /**
+   * `describe` reports the screen density and starts the companion process that the other idb
+   * commands talk to. They do not start it, so it runs once for each device before any input.
+   */
   private async density(): Promise<number> {
+    requireBooted(this)
     const known = this.densities.get(this.sim.udid)
     if (known) return known
-    const density = parseDensity((await this.idb(['describe', '--json'])).toString())
+    const described = await this.run('idb', ['describe', '--json', '--udid', this.sim.udid])
+    const density = parseDensity(described.toString())
     this.densities.set(this.sim.udid, density)
     return density
   }
 
   private async idb(command: string[], tail: string[] = []): Promise<Buffer> {
-    requireBooted(this)
-    return this.run('idb', [...command, '--udid', this.sim.udid, '--reason', REASON, ...tail])
+    await this.density()
+    // Only flags that every idb release has, so the driver works with the upstream tool too.
+    return this.run('idb', [...command, '--udid', this.sim.udid, ...tail])
   }
 }
 

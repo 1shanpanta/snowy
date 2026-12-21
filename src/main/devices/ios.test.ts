@@ -40,7 +40,11 @@ function fakeRun(answers: (call: Call) => Buffer | undefined = () => undefined):
   return { run, calls }
 }
 
-const answerDescribe = (call: Call) => (call.args[0] === 'describe' ? Buffer.from(IDB_DESCRIBE) : undefined)
+/** The answers of a machine with the simulators above, and idb that reports a density of 3. */
+function machine(call: Call): Buffer | undefined {
+  if (call.args[1] === 'list') return Buffer.from(SIMCTL_LIST)
+  return call.args[0] === 'describe' ? Buffer.from(IDB_DESCRIBE) : undefined
+}
 
 async function first(run: Run) {
   const [device] = await iosDriver(run).list()
@@ -80,7 +84,7 @@ describe('iOS device', () => {
   })
 
   it('boots and shuts down through simctl', async () => {
-    const { run, calls } = fakeRun((call) => (call.args[1] === 'list' ? Buffer.from(SIMCTL_LIST) : undefined))
+    const { run, calls } = fakeRun(machine)
     const device = await first(run)
     await device.boot()
     await device.shutdown()
@@ -101,24 +105,30 @@ describe('iOS device', () => {
   })
 
   it('taps in points, and asks idb for the density only once', async () => {
-    const { run, calls } = fakeRun((call) => (call.args[1] === 'list' ? Buffer.from(SIMCTL_LIST) : answerDescribe(call)))
+    const { run, calls } = fakeRun(machine)
     const device = await first(run)
     await device.tap(603, 1311)
     await device.tap(300, 900)
     const idb = calls.filter((call) => call.file === 'idb')
     expect(idb.map((call) => call.args[0])).toEqual(['describe', 'ui', 'ui'])
-    expect(idb[1]?.args.slice(0, 6)).toEqual(['ui', 'tap', '--api', 'hid', '201', '437'])
-    expect(idb[2]?.args.slice(4, 6)).toEqual(['100', '300'])
+    expect(idb[1]?.args.slice(0, 4)).toEqual(['ui', 'tap', '201', '437'])
+    expect(idb[2]?.args.slice(2, 4)).toEqual(['100', '300'])
   })
 
   it('swipes in points with the duration in seconds', async () => {
-    const { run, calls } = fakeRun((call) => (call.args[1] === 'list' ? Buffer.from(SIMCTL_LIST) : answerDescribe(call)))
+    const { run, calls } = fakeRun(machine)
     await (await first(run)).swipe(300, 1200, 300, 600, 250)
     expect(calls.at(-1)?.args.slice(0, 8)).toEqual(['ui', 'swipe', '--duration', '0.25', '100', '400', '100', '200'])
   })
 
+  it('runs describe before the first input of any kind, so the idb companion exists', async () => {
+    const { run, calls } = fakeRun(machine)
+    await (await first(run)).key('home')
+    expect(calls.filter((call) => call.file === 'idb').map((call) => call.args[0])).toEqual(['describe', 'ui'])
+  })
+
   it('passes text after a double dash, so a leading dash stays text', async () => {
-    const { run, calls } = fakeRun((call) => (call.args[1] === 'list' ? Buffer.from(SIMCTL_LIST) : undefined))
+    const { run, calls } = fakeRun(machine)
     await (await first(run)).typeText('-rf hello')
     const args = calls.at(-1)?.args ?? []
     expect(args.slice(0, 2)).toEqual(['ui', 'text'])
@@ -126,7 +136,7 @@ describe('iOS device', () => {
   })
 
   it('refuses input and capture on a device that is not booted', async () => {
-    const { run, calls } = fakeRun((call) => (call.args[1] === 'list' ? Buffer.from(SIMCTL_LIST) : undefined))
+    const { run, calls } = fakeRun(machine)
     const shutdown = (await iosDriver(run).list())[1]
     expect(shutdown?.state).toBe('shutdown')
     await expect(shutdown?.tap(10, 10)).rejects.toThrow(/not booted/)
@@ -135,7 +145,7 @@ describe('iOS device', () => {
   })
 
   it('presses home and enter, and refuses back', async () => {
-    const { run, calls } = fakeRun((call) => (call.args[1] === 'list' ? Buffer.from(SIMCTL_LIST) : undefined))
+    const { run, calls } = fakeRun(machine)
     const device = await first(run)
     await device.key('home')
     await device.key('enter')
