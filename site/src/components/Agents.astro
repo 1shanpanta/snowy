@@ -1,0 +1,60 @@
+---
+import Icon from './Icon.astro'
+---
+
+<section class="agents" id="agents">
+  <h2>Claude in Chrome, for every agent.</h2>
+  <p>Claude Code, Codex, Gemini&nbsp;CLI and opencode all drive the same Mac browser the same way.</p>
+  <ul class="tools">
+    <li>
+      <Icon name="terminal" />
+      Claude Code
+    </li>
+    <li>
+      <Icon name="code" />
+      Codex
+    </li>
+    <li>
+      <Icon name="prompt" />
+      Gemini CLI
+    </li>
+    <li>
+      <Icon name="braces" />
+      opencode
+    </li>
+  </ul>
+  <p>Use the <code>snowy</code> command or the stdio MCP server over a private socket.</p>
+</section>
+
+<style>
+  p {
+    color: var(--soft);
+    font-size: clamp(17px, 1.4vw, 21px);
+    letter-spacing: -.02em;
+    text-align: center;
+    text-wrap: balance;
+    margin-top: 20px;
+  }
+  .tools {
+    --icon-size: 42px;
+    display: grid;
+    gap: var(--gap);
+    grid-template-columns: repeat(4, 1fr);
+    margin: clamp(26px, 3vw, 44px) 0 26px;
+  }
+  .tools li {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: #08193370;
+    display: grid;
+    justify-items: center;
+    gap: 20px;
+    padding: 34px 8px;
+    font: 610 clamp(18px, 1.6vw, 24px)/1.2 var(--round);
+    letter-spacing: -.03em;
+  }
+  @media (max-width: 760px) {
+    .tools { --icon-size: 36px; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .tools li { padding: 24px 4px; gap: 14px }
+  }
+</style>

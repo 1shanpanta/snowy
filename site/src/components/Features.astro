@@ -1,0 +1,54 @@
+---
+import Icon from './Icon.astro'
+---
+
+<section class="features" id="features">
+  <h2>Features</h2>
+  <div class="feature">
+    <img src="/assets/window-home.webp" width="2400" height="1545" loading="lazy" alt="Home shows a question about submitting a release, the review queue, step 2 of a 4 step recipe and the agents list.">
+    <ul>
+      <li><Icon name="windows" />Keep typing. Your agent has its own tabs.</li>
+      <li><Icon name="home" />Find questions and reviews in Home.</li>
+      <li><Icon name="folder" />Name your spaces. Keep logins separate.</li>
+      <li><Icon name="sidebar" />Scan open tabs in the sidebar.</li>
+      <li><Icon name="command" />Open the command bar with Cmd+K.</li>
+      <li><Icon name="record" />Record what you do in a tab.</li>
+      <li><Icon name="clipboard" />Track recipe progress in Home.</li>
+    </ul>
+  </div>
+</section>
+
+<style>
+  /* Account for the space below the window inside the exported image. */
+  section.features { margin-top: calc(var(--space) - 5%) }
+  h2 { margin-bottom: clamp(26px, 3vw, 48px) }
+  img {
+    width: 108.7%;
+    margin-inline: -4.35%;
+  }
+  .feature {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: clamp(32px, 4vw, 64px);
+  }
+  .features li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: clamp(52px, 4.1vw, 62px);
+    font-size: clamp(16px, 1.28vw, 19px);
+    letter-spacing: -.02em;
+  }
+  .features li + li { border-top: 1px solid #c7e3ff24 }
+  @media (max-width: 940px) {
+    .feature { display: flex; flex-direction: column; gap: 14px }
+    .features ul { width: 100% }
+  }
+  @media (max-width: 600px) {
+    .features li { --icon-size: 20px; gap: 10px; font-size: clamp(14px, 3.95vw, 17px) }
+  }
+  @media (max-width: 365px) {
+    .features li { font-size: 13px; gap: 8px }
+  }
+</style>

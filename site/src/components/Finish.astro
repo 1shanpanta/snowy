@@ -1,0 +1,27 @@
+---
+import DownloadButton from './DownloadButton.astro'
+---
+
+<section class="finish" id="download">
+  <h2>
+    <img src="/assets/logo.webp" alt="" width="112" height="112" loading="lazy" />
+    snowy
+  </h2>
+  <DownloadButton label="Download for Mac" variant="primary" />
+</section>
+
+<style>
+  .finish { text-align: center; padding-block: 16px }
+  .finish h2 {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: .18em;
+    font-size: clamp(64px, 6.6vw, 108px);
+    margin-bottom: 30px;
+  }
+  img {
+    width: clamp(96px, 7.8vw, 120px);
+    filter: drop-shadow(0 8px 14px #0004);
+  }
+</style>

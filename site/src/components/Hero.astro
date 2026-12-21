@@ -1,0 +1,51 @@
+---
+import DownloadButton from './DownloadButton.astro'
+---
+
+<section class="hero">
+  <h1><span>clean.</span> <span>agentic.</span> <span>fast.</span></h1>
+  <p class="tagline">a mac browser your coding agents can drive.</p>
+  <DownloadButton label="Download for Mac" variant="primary" />
+  <div class="stage">
+    <img src="/assets/window-agent.webp" width="2400" height="1572" fetchpriority="high" alt="The snowy window with an agent tab open to a releases page and one item waiting in Home.">
+  </div>
+</section>
+
+<style>
+  .hero {
+    text-align: center;
+    padding-top: clamp(44px, 4.2vw, 78px);
+  }
+  h1 span {
+    display: inline-block;
+    word-spacing: normal;
+  }
+  .tagline {
+    font-size: clamp(19px, 1.76vw, 29px);
+    color: #d1e2fa;
+    line-height: 1.3;
+    letter-spacing: -.032em;
+    margin: clamp(16px, 1.55vw, 26px) 0 clamp(26px, 2.3vw, 40px);
+  }
+  /* The windows include transparent shadow space on both sides. */
+  .stage {
+    width: 108.7%;
+    margin-inline: -4.35%;
+    margin-top: clamp(16px, 1.4vw, 26px);
+  }
+  @media (max-width: 600px) {
+    .hero { padding-top: clamp(32px, 5svh, 54px) }
+    h1 span { display: block }
+    .tagline { font-size: min(4.25vw, 20px); margin: 24px auto; text-wrap: balance }
+    .stage { margin-top: 28px }
+  }
+  @keyframes word {
+    from { opacity: 0; translate: 0 .15em }
+    to { opacity: 1; translate: 0 0 }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    h1 span { animation: word 180ms var(--ease) backwards }
+    h1 span:nth-child(2) { animation-delay: 180ms }
+    h1 span:nth-child(3) { animation-delay: 360ms }
+  }
+</style>

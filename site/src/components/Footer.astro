@@ -1,0 +1,80 @@
+---
+import DownloadButton from './DownloadButton.astro'
+---
+
+<footer>
+  <div class="columns">
+    <div>
+      <div class="brand">
+        <img src="/assets/logo.webp" alt="" width="40" height="40" loading="lazy" />
+        snowy
+      </div>
+      <p>clean. agentic. fast.</p>
+      <p>macOS, Apple silicon. v0.1.1. Free.</p>
+    </div>
+    <div>
+      <h3>explore</h3>
+      <ul>
+        <li><a href="/#features">features</a></li>
+        <li><a href="/#agents">agents</a></li>
+        <li><a href="/#safety">safety</a></li>
+        <li><a href="/#download">download</a></li>
+      </ul>
+    </div>
+    <div>
+      <h3>works with</h3>
+      <ul>
+        <li>Claude Code</li>
+        <li>Codex</li>
+        <li>Gemini CLI</li>
+        <li>opencode</li>
+      </ul>
+    </div>
+  </div>
+  <div class="bottom">
+    <span>MIT licensed.</span>
+    <a class="top" href="#top">back to top</a>
+    <DownloadButton label="Download" variant="compact" />
+  </div>
+</footer>
+
+<style>
+  footer {
+    margin-top: var(--space);
+    padding-bottom: 36px;
+    color: var(--soft);
+    font-size: 15px;
+  }
+  .columns {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    gap: 32px;
+  }
+  .bottom, li a {
+    display: flex;
+    align-items: center;
+  }
+  li a, .top {
+    min-height: 44px;
+    min-width: 44px;
+    width: fit-content;
+  }
+  a:hover { color: white }
+  footer .brand, footer h3 { color: var(--frost) }
+  footer h3 {
+    font: 650 19px/44px var(--round);
+    letter-spacing: -.02em;
+    margin-bottom: 6px;
+  }
+  footer p { margin-top: 8px }
+  footer li { line-height: 44px }
+  .bottom { margin-top: 48px; gap: 24px; font-size: 14px }
+  .top { margin-left: auto; display: grid; align-items: center }
+  @media (max-width: 760px) {
+    .columns { grid-template-columns: 1fr; gap: 26px }
+    .bottom { gap: 12px; margin-top: 32px; font-size: 13px }
+  }
+  @media (max-width: 365px) {
+    .bottom { flex-wrap: wrap }
+  }
+</style>

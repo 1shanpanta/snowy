@@ -1,0 +1,96 @@
+---
+import DownloadButton from './DownloadButton.astro'
+import Icon from './Icon.astro'
+---
+
+<header>
+  <div class="bar">
+    <a href="/" class="brand">
+      <img src="/assets/logo.webp" alt="" width="40" height="40" />
+      snowy
+    </a>
+    <nav aria-label="Main">
+      <a href="/#features">features</a>
+      <a href="/#agents">agents</a>
+      <a href="/#safety">safety</a>
+      <a href="/#download">download</a>
+    </nav>
+    <div class="actions">
+      <button id="snow-control" type="button" aria-label="Pause snowfall" title="Pause snowfall" disabled>
+        <span class="pause"><Icon name="pause" size={20} /></span>
+        <span class="play"><Icon name="play" size={20} /></span>
+      </button>
+      <DownloadButton label="Download" variant="compact" />
+    </div>
+  </div>
+</header>
+
+<style>
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: #07152aba;
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+    border-bottom: 1px solid #d0eaff1c;
+  }
+  .bar {
+    height: var(--bar);
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+  }
+  .actions, nav, nav a {
+    display: flex;
+    align-items: center;
+  }
+  nav { gap: clamp(16px, 2.6vw, 44px) }
+  nav a {
+    min-height: 44px;
+    min-width: 44px;
+    width: fit-content;
+    position: relative;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 520;
+    color: var(--soft);
+  }
+  nav a[aria-current], nav a:hover { color: white }
+  nav a[aria-current]::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    inset-inline: 0;
+    height: 2px;
+    background: var(--ice);
+    border-radius: 2px;
+  }
+  .actions { justify-self: end; gap: 10px }
+  button {
+    --icon-color: currentColor;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: 50%;
+    padding: 0;
+    background: none;
+    color: var(--soft);
+    cursor: pointer;
+  }
+  button:hover { background: #e1f5ff12; color: white }
+  button:disabled, button .play, button.paused .pause { display: none }
+  button.paused .play { display: block }
+  @media (max-width: 940px) {
+    .bar { grid-template-columns: auto 1fr auto }
+    nav { justify-self: center }
+    .actions { gap: 4px }
+  }
+  @media (max-width: 760px) {
+    .bar { grid-template-columns: 1fr auto; grid-template-rows: 60px 46px }
+    nav { grid-column: 1 / -1; grid-row: 2; width: 100%; justify-content: space-between; gap: 0 }
+    nav a { font-size: 14px }
+  }
+</style>
