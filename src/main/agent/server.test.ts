@@ -252,6 +252,20 @@ describe('revoke', () => {
     second.live.close()
   })
 
+  it('ends access from inside the app: cuts the connection, drops the agent and refuses its key', async () => {
+    const { key, live } = await pair('claude-code')
+    const other = await pair('other-agent')
+    expect(agents.revokeClient('claude-code')).toBe(true)
+    await tick()
+    expect(live.closed).toBe(true)
+    expect(other.live.closed).toBe(false)
+    expect(agents.agents().map((a) => a.client)).toEqual(['other-agent'])
+    const again = await Peer.open(path)
+    expect((await again.send('hello', { client: 'claude-code', key })).ok).toBe(false)
+    expect(agents.revokeClient('claude-code')).toBe(false)
+    again.close()
+  })
+
   it('says so when the client had no access', async () => {
     const admin = await Peer.open(path)
     expect(await admin.send('revoke', { client: 'nobody' })).toMatchObject({ ok: true, result: { revoked: false } })

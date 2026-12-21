@@ -101,6 +101,8 @@ export type AgentServer = {
   setPaused(paused: boolean): void
   /** Stops or resumes one agent. A stopped agent is cut now and refused until resumed. */
   setClientStopped(client: string, stopped: boolean): void
+  /** Ends one agent's access: removes the grant and cuts its connections. False when it had none. */
+  revokeClient(client: string): boolean
   /** Every agent that has access, for Home. */
   agents(): AgentInfo[]
   /** Lets an agent use one of the user's own tabs, or takes it back. False when the grant does not cover the tab. */
@@ -169,10 +171,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const open = new Map<net.Socket, { current: AgentSession | null }>()
 
   /** Removes the grant, cuts the client's live connections and forgets its tabs. Only ever less access. */
-  function revoke(raw: unknown): { revoked: boolean } {
-    const parsed = revokeShape.safeParse(raw)
-    if (!parsed.success) throw new ToolError('Give the client name to revoke.')
-    const { client } = parsed.data
+  function revokeClient(client: string): boolean {
     const revoked = deps.grants.revoke(client)
     if (revoked) deps.saveGrants()
     clients.delete(client)
@@ -181,7 +180,13 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     board.drop(client)
     for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
     deps.onChange()
-    return { revoked }
+    return revoked
+  }
+
+  function revoke(raw: unknown): { revoked: boolean } {
+    const parsed = revokeShape.safeParse(raw)
+    if (!parsed.success) throw new ToolError('Give the client name to revoke.')
+    return { revoked: revokeClient(parsed.data.client) }
   }
 
   async function handle(
@@ -309,6 +314,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
           deps.onChange()
         },
+        revokeClient,
         agents() {
           const live = new Set([...open.values()].map((session) => session.current?.client))
           return deps.grants
