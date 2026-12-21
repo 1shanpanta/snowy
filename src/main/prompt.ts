@@ -8,7 +8,11 @@ type Registry<T> = Map<number, (answer: T) => void>
 const allowCards: Registry<boolean> = new Map()
 const secretCards: Registry<string | null> = new Map()
 
-ipcMain.on('prompt:answer', (e, allow) => allowCards.get(e.sender.id)?.(allow === true))
+ipcMain.on('prompt:answer', (e, allow) => {
+  allowCards.get(e.sender.id)?.(allow === true)
+  // A secret card takes its value from prompt:secret, so any plain answer from it is a cancel.
+  secretCards.get(e.sender.id)?.(null)
+})
 ipcMain.on('prompt:secret', (e, value) => {
   if (typeof value === 'string' && value.length > 0 && value.length <= MAX_SECRET_LENGTH) {
     secretCards.get(e.sender.id)?.(value)
