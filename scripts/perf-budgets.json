@@ -1,0 +1,7 @@
+{
+  "start": 2000,
+  "new_tab": 1000,
+  "read_page": 1000,
+  "get_page_text": 1000,
+  "screenshot": 1200
+}

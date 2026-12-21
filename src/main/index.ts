@@ -20,6 +20,7 @@ import {
   type WriteRequest
 } from './agent/server'
 import type { Host } from './agent/tools'
+import { runInstallCommand } from './command-menu'
 import { Downloads } from './downloads'
 import { downloadsRoot } from './downloads-plan'
 import { isInside, listDir, searchFiles } from './files'
@@ -683,7 +684,9 @@ function buildMenu(): void {
           },
           { type: 'separator' },
           { label: 'Send Tab to Agent', accelerator: 'CmdOrCtrl+Shift+S', click: () => void sendActiveTab() },
-          { label: 'Point at Element', accelerator: 'CmdOrCtrl+Shift+I', click: () => void toggleInspect() }
+          { label: 'Point at Element', accelerator: 'CmdOrCtrl+Shift+I', click: () => void toggleInspect() },
+          { type: 'separator' },
+          { label: 'Install snowy Command', click: () => void runInstallCommand(win) }
         ]
       },
       { role: 'editMenu' },
