@@ -424,9 +424,12 @@ function newTab(): void {
 
 function sleepIdleTabs(): void {
   let changed = false
+  const busy = new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
   for (const [id, view] of views) {
     if (id === store.activeId || view.webContents.isCurrentlyAudible()) continue
     if (store.get(id)?.owner !== null) continue
+    // A shared tab stays awake while an agent that has it runs a call or waits.
+    if (agentServer?.sharedWith(id).some((client) => busy.has(client))) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
     destroyView(id)
     store.update(id, { sleeping: true })
@@ -1040,6 +1043,7 @@ const host: Host = {
     const tab = store.get(id)
     if (!tab) return undefined
     const view = ensureView(id)
+    lastActive.set(id, Date.now())
     if (tab.sleeping) {
       store.update(id, { sleeping: false })
       emit()

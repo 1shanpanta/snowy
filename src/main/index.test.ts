@@ -175,6 +175,32 @@ describe('a page that calls window.close()', () => {
   })
 })
 
+describe('a tab of the user that an agent works in', () => {
+  it('does not fall asleep right after the agent reads it', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(29_000)
+    const page = host().wc('a')!
+    vi.advanceTimersByTime(1_000)
+    expect(page.isDestroyed()).toBe(false)
+  })
+
+  it.each([
+    ['a call runs', { step: 'wait', waiting: null }],
+    ['the agent waits for a sign-in', { step: null, waiting: 'signin' }]
+  ])('does not fall asleep while %s', async (_name, work) => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'b')
+    const page = host().wc('a')!
+    server.shared.set('a', ['bot'])
+    server.agents = [{ client: 'bot', profiles: ['personal'], stopped: false, ...work }]
+    vi.advanceTimersByTime(20 * 60_000)
+    expect(page.isDestroyed()).toBe(false)
+  })
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()
