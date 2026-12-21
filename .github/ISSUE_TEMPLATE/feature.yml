@@ -1,0 +1,25 @@
+name: Feature
+description: Ask for a new feature or a change
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard now, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What to do
+      description: A short list.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How anybody knows it works.
+    validations:
+      required: true

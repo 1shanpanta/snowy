@@ -1,0 +1,39 @@
+name: Bug
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What went wrong, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: One step on each line.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and macOS
+      description: For example, commit hash and macOS version.
+  - type: input
+    id: agent
+    attributes:
+      label: Agent
+      description: Which agent was connected, if any. For example, Claude Code.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output
+      description: Error text or a screenshot. Remove personal paths and tokens first.
