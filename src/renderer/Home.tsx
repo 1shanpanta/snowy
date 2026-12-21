@@ -62,7 +62,15 @@ function AgentRow({ agent, names, spaces }: { agent: AgentInfo; names: Record<st
   const [confirming, setConfirming] = useState(false)
   const missing = spaces.filter((space) => !agent.profiles.includes(space.id))
   const status = agent.stopped ? 'Stopped' : (agent.step ?? (agent.connected ? 'Idle' : 'Not connected'))
-  const tone = agent.stopped ? 'is-stopped' : agent.step ? 'is-working' : agent.connected ? 'is-idle' : 'is-away'
+  const tone = agent.stopped
+    ? 'is-stopped'
+    : agent.waiting
+      ? 'is-waiting'
+      : agent.step
+        ? 'is-working'
+        : agent.connected
+          ? 'is-idle'
+          : 'is-away'
   return (
     <div className={`agent ${tone}`}>
       <span className="dot" />
@@ -84,6 +92,11 @@ function AgentRow({ agent, names, spaces }: { agent: AgentInfo; names: Record<st
         </>
       ) : (
         <>
+          {agent.waiting === 'signin' && (
+            <button className="stop go" onClick={() => window.snowy.continueAgent(agent.client)}>
+              Continue
+            </button>
+          )}
           {missing.length > 0 && (
             <select
               className="add-space"

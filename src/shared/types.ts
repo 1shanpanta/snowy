@@ -69,6 +69,8 @@ export type SnowyApi = {
   answerQuestion(id: string, reply: Reply): void
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void
+  /** Tells an agent that waits for a sign-in to go on, for a page that only looked like a login. */
+  continueAgent(client: string): void
   /** Ends an agent's access: removes its grant and key file and closes its connections. */
   revokeAgent(client: string): void
   /** Lets an agent use a space made after it was allowed. The grant keeps its expiry. */

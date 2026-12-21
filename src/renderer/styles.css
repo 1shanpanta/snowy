@@ -46,6 +46,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .agent.is-idle .dot { background: #7fd6a4; }
 .agent.is-working .dot { background: var(--ice); animation: pulse 1.2s ease-in-out infinite; }
 .agent.is-stopped .dot { background: #e0a05a; }
+.agent.is-waiting .dot { background: #e8c872; animation: pulse 1.2s ease-in-out infinite; }
 .agent.is-away { opacity: 0.7; }
 .agent .dot { flex: none; }
 @keyframes pulse { 50% { opacity: 0.35; } }
@@ -54,6 +55,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .agent .add-space { height: 28px; padding: 0 8px; color: var(--text); font: inherit; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.09); }
 .agent .add-space:hover { background: rgba(255, 255, 255, 0.16); }
 .agent .add-space option { color: #0b1220; }
+.agent .stop.go { color: #0b1220; background: var(--ice); font-weight: 600; }
+.agent .stop.go:hover { background: #a9d1ff; }
 .agent .stop.danger { color: #0b1220; background: #e0836a; font-weight: 600; }
 .agent .stop.danger:hover { background: #eb9a84; }
 

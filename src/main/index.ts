@@ -85,14 +85,18 @@ const watchedAgentTab = (): WebContentsView | undefined => {
   return !homeOpen && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
-let seenQuestions = 0
+let seenAttention = 0
 
-/** A new question bounces the Dock icon and the badge counts open ones. Neither takes focus. */
+/**
+ * A new question, or an agent that starts to wait for a sign-in, bounces the Dock icon. The badge
+ * counts them. Neither takes focus.
+ */
 function onAgentsChanged(): void {
-  const count = agentServer?.questions().length ?? 0
+  const waiting = agentServer?.agents().filter((agent) => agent.waiting).length ?? 0
+  const count = (agentServer?.questions().length ?? 0) + waiting
   app.dock?.setBadge(count > 0 ? String(count) : '')
-  if (count > seenQuestions) app.dock?.bounce('informational')
-  seenQuestions = count
+  if (count > seenAttention) app.dock?.bounce('informational')
+  seenAttention = count
   emit()
 }
 
@@ -413,6 +417,9 @@ function wireIpc(): void {
   })
   ipcMain.on('agent-stop', (e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
+  })
+  ipcMain.on('agent-continue', (e, client) => {
+    if (fromChrome(e) && isStr(client)) agentServer?.releaseWait(client)
   })
   ipcMain.on('agent-revoke', (e, client) => {
     if (!fromChrome(e) || !isStr(client) || !CLIENT_NAME.test(client)) return
