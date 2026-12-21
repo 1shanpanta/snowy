@@ -24,6 +24,12 @@ describe('sameUrl', () => {
   it('ignores hash and trailing slash', () => {
     expect(sameUrl('https://a.com/x/#top', 'https://a.com/x')).toBe(true)
   })
+  it('treats a www redirect as the same page', () => {
+    expect(sameUrl('https://wikipedia.org', 'https://www.wikipedia.org/')).toBe(true)
+  })
+  it('keeps different hosts apart', () => {
+    expect(sameUrl('https://a.com/x', 'https://b.com/x')).toBe(false)
+  })
   it('keeps different paths apart', () => {
     expect(sameUrl('https://a.com/x', 'https://a.com/y')).toBe(false)
   })

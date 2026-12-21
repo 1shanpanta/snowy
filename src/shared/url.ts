@@ -21,12 +21,13 @@ export function toUrl(input: string): string | null {
   return SEARCH + encodeURIComponent(text)
 }
 
-/** Two URLs count as the same page when only the hash or a trailing slash differs. */
+/** Two URLs count as the same page when only the hash, a trailing slash or a leading www differs. */
 export function sameUrl(a: string, b: string): boolean {
   const norm = (value: string) => {
     try {
       const url = new URL(value)
       url.hash = ''
+      url.hostname = url.hostname.replace(/^www\./, '')
       return url.href.replace(/\/$/, '')
     } catch {
       return value
