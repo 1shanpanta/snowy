@@ -35,3 +35,15 @@ export type SnowyApi = {
   forward(tabId: string): void
   reload(tabId: string): void
 }
+
+/** What the connection card shows. `from` and `folder` are the program's own words. */
+export type ConnectPrompt = {
+  client: string
+  profiles: string[]
+  hours: number
+  from: string
+  folder: string
+  canWrite: boolean
+}
+
+export type PromptApi = { answer(allow: boolean): void }

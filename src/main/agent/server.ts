@@ -17,14 +17,27 @@ export type ServerDeps = {
   grants: GrantStore
   saveGrants(): void
   /** Asks the user. Resolves true only on an explicit Allow. */
-  confirmConnect(client: string, profileNames: string[], hours: number): Promise<boolean>
+  confirmConnect(
+    client: string,
+    profileNames: string[],
+    hours: number,
+    from: ConnectOrigin,
+    gone: AbortSignal
+  ): Promise<boolean>
   writeEnabled: boolean
 }
+
+/** What the program says about itself. snowy cannot check it, so the box labels it as a claim. */
+export type ConnectOrigin = { cwd: string; parent: string }
 
 type ClientState = { scope: Set<string>; results: ResultLog }
 
 const requestShape = z.object({ id: z.number().int(), tool: z.string(), args: z.unknown().optional() })
-const connectShape = z.object({ client: z.string(), profiles: z.array(z.string()).optional() })
+const connectShape = z.object({
+  client: z.string(),
+  profiles: z.array(z.string()).optional(),
+  from: z.object({ cwd: z.string().max(300), parent: z.string().max(100) }).optional()
+})
 const helloShape = z.object({ client: z.string(), key: z.string() })
 
 export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop(): void }> {
@@ -41,7 +54,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
     return state
   }
 
-  async function connect(raw: unknown): Promise<unknown> {
+  async function connect(raw: unknown, gone: AbortSignal): Promise<unknown> {
     const parsed = connectShape.safeParse(raw)
     if (!parsed.success || !CLIENT_NAME.test(parsed.data.client)) {
       throw new ToolError('Client name must be 1 to 32 characters: a to z, 0 to 9 and hyphens.')
@@ -58,10 +71,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
     confirming = true
     const names = known.map((id) => all.find((profile) => profile.id === id)?.name ?? id)
     const allowed = await deps
-      .confirmConnect(client, names, GRANT_TTL_MS / 3_600_000)
+      .confirmConnect(client, names, GRANT_TTL_MS / 3_600_000, parsed.data.from ?? { cwd: '', parent: '' }, gone)
       .finally(() => {
         confirming = false
       })
+    if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
     if (!allowed) {
       lastDenied = Date.now()
       throw new ToolError('The user denied the connection.')
@@ -71,7 +85,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
     return { key, profiles: known, expiresAt: Date.now() + GRANT_TTL_MS }
   }
 
-  async function handle(line: string, session: { current: AgentSession | null }): Promise<WireResponse | null> {
+  async function handle(
+    line: string,
+    session: { current: AgentSession | null },
+    gone: AbortSignal
+  ): Promise<WireResponse | null> {
     let request: WireRequest
     try {
       request = requestShape.parse(JSON.parse(line))
@@ -80,7 +98,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
     }
     const fail = (error: string): WireResponse => ({ id: request.id, ok: false, error })
     try {
-      if (request.tool === 'connect') return { id: request.id, ok: true, result: await connect(request.args) }
+      if (request.tool === 'connect') return { id: request.id, ok: true, result: await connect(request.args, gone) }
       if (request.tool === 'hello') {
         const hello = helloShape.safeParse(request.args)
         const grant = hello.success ? deps.grants.verify(hello.data.client, hello.data.key) : null
@@ -109,10 +127,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
   const open = new Set<net.Socket>()
   const server = net.createServer((conn) => {
     open.add(conn)
-    conn.on('close', () => open.delete(conn))
+    const gone = new AbortController()
+    conn.on('close', () => {
+      open.delete(conn)
+      gone.abort()
+    })
     const session = { current: null as AgentSession | null }
     const feed = lineSplitter((line) => {
-      void handle(line, session).then((response) => {
+      void handle(line, session, gone.signal).then((response) => {
         if (response && !conn.destroyed) conn.write(JSON.stringify(response) + '\n')
       })
     })

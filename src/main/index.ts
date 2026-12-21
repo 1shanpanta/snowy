@@ -1,11 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, WebContentsView, type IpcMainEvent } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, WebContentsView, type IpcMainEvent } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { socketPath } from '../shared/socket'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { GrantStore, type Grant } from './agent/grants'
-import { startAgentServer } from './agent/server'
+import { startAgentServer, type ConnectOrigin } from './agent/server'
 import type { Host } from './agent/tools'
+import { askConnect } from './prompt'
 import { CLOSED_LIMIT, TabStore } from './store'
 
 const SIDEBAR_W = 240
@@ -299,21 +300,28 @@ const host: Host = {
   }
 }
 
-async function confirmConnect(client: string, names: string[], hours: number): Promise<boolean> {
+const plain = (text: string) => text.replace(/\p{Cc}/gu, ' ').trim() || 'unknown'
+
+async function confirmConnect(
+  client: string,
+  names: string[],
+  hours: number,
+  from: ConnectOrigin,
+  gone: AbortSignal
+): Promise<boolean> {
   // A request must be seen, but it must not pull the window in front of what the user is doing.
   app.dock?.bounce('critical')
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'question',
-    buttons: ['Deny', 'Allow'],
-    defaultId: 0,
-    cancelId: 0,
-    message: `Let "${client}" read pages in ${names.join(', ')}?`,
-    detail:
-      'A program on this computer asked to connect and gave this name. snowy cannot verify the name.\n\n' +
-      `It can open tabs in those profiles and read them. ${WRITE_ENABLED ? 'It can also click and type.' : 'It cannot click or type.'} ` +
-      `Access ends in ${hours} hours.`
-  })
-  return response === 1
+  return askConnect(
+    {
+      client,
+      profiles: names,
+      hours,
+      from: plain(from.parent),
+      folder: basename(plain(from.cwd)),
+      canWrite: WRITE_ENABLED
+    },
+    gone
+  )
 }
 
 let agentServer: { stop(): void } | undefined

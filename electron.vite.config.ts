@@ -7,6 +7,17 @@ export default defineConfig({
       rollupOptions: { input: { index: 'src/main/index.ts', snowy: 'src/cli/index.ts' } }
     }
   },
-  preload: {},
-  renderer: { plugins: [react()] }
+  preload: {
+    build: {
+      rollupOptions: { input: { index: 'src/preload/index.ts', prompt: 'src/preload/prompt.ts' } }
+    }
+  },
+  renderer: {
+    plugins: [react()],
+    build: {
+      rollupOptions: {
+        input: { index: 'src/renderer/index.html', prompt: 'src/renderer/prompt.html' }
+      }
+    }
+  }
 })

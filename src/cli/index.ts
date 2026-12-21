@@ -1,6 +1,7 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { basename, dirname } from 'node:path'
 import { parseToolArgs } from '../shared/args'
 import { clientKeyPath } from '../shared/socket'
 import { isTool, TOOLS } from '../shared/tools'
@@ -14,6 +15,16 @@ const USAGE = `snowy: drive the snowy browser from a terminal or an agent.
   snowy tools                                          list the tools
   snowy <tool> key=value ... [--client <client>]       call a tool, print JSON
 `
+
+/** The program that started this command, for the approval box. */
+function parentName(): string {
+  try {
+    const name = execFileSync('ps', ['-o', 'comm=', '-p', String(process.ppid)], { encoding: 'utf8' }).trim()
+    return `${basename(name)} (PID ${process.ppid})`
+  } catch {
+    return 'unknown'
+  }
+}
 
 function takeFlag(words: string[], flag: string): string | undefined {
   const at = words.indexOf(flag)
@@ -46,7 +57,11 @@ async function main(argv: string[]): Promise<number> {
       return 2
     }
     console.log('Waiting for the user to answer the box in snowy...')
-    const response = await requestOnce('connect', { client: name, ...(profiles ? { profiles: profiles.split(',') } : {}) })
+    const response = await requestOnce('connect', {
+      client: name,
+      from: { cwd: process.cwd(), parent: parentName() },
+      ...(profiles ? { profiles: profiles.split(',') } : {})
+    })
     if (!response.ok) {
       console.error(response.error)
       return 1
