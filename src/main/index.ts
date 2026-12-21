@@ -176,9 +176,9 @@ function openableMentions(): Mention[] {
 
 function emit(): void {
   tabSaver.schedule()
-  // Inspect mode belongs to one tab. Leaving that tab, or opening Home, ends it.
+  // Inspect mode belongs to one tab. Leaving that tab, or covering it, ends it.
   const inspected = inspector.tabId()
-  if (inspected && (homeOpen || store.activeId !== inspected)) return inspector.end()
+  if (inspected && (covered() || store.activeId !== inspected)) return inspector.end()
   if (!win.isDestroyed()) win.webContents.send('state', appState())
 }
 
@@ -196,7 +196,7 @@ function notify(text: string): void {
 /** Sends the active tab: its address, title and the text the user selected. */
 async function sendActiveTab(): Promise<void> {
   const tab = store.activeId ? store.get(store.activeId) : undefined
-  if (!tab || homeOpen) return notify('Open a tab to send')
+  if (!tab || covered()) return notify('Open a tab to send')
   if (!agentServer || agentsStopped) return notify('Agents are stopped')
   const wc = views.get(tab.id)?.webContents
   let selection = ''
@@ -216,7 +216,7 @@ async function sendActiveTab(): Promise<void> {
 async function toggleInspect(): Promise<void> {
   if (inspector.state().phase !== 'off') return inspector.end()
   const tab = store.activeId ? store.get(store.activeId) : undefined
-  const wc = tab && !homeOpen ? views.get(tab.id)?.webContents : undefined
+  const wc = tab && !covered() ? views.get(tab.id)?.webContents : undefined
   if (!tab || !wc) return notify('Open a tab to point at')
   if (!agentServer || agentsStopped) return notify('Agents are stopped')
   if (eligibleAgents(agentServer.agents(), tab.profileId).length === 0) return notify('No agent has access to this space')
@@ -241,6 +241,9 @@ function sendInspected(note: string): void {
   sendToAgent(win, agentServer, tab.profileId, item, { notify, onSent: () => inspector.end() })
 }
 
+/** True while Home or Devices covers the page area. */
+const covered = (): boolean => homeOpen || devicesOpen
+
 /**
  * The active tab fills the page area, unless Home is open. An agent tab stays visible but sits
  * left of the window, because Chromium drops mouse input for a hidden view. Other tabs are hidden.
@@ -250,7 +253,7 @@ function layout(): void {
   const shown = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
   const parked = { ...shown, x: -shown.width - 200 }
   for (const [id, view] of views) {
-    const front = id === store.activeId && !homeOpen && !devicesOpen
+    const front = id === store.activeId && !covered()
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
     view.setBounds(front ? shown : parked)
@@ -260,7 +263,7 @@ function layout(): void {
 
 const watchedAgentTab = (): WebContentsView | undefined => {
   const active = store.activeId ? store.get(store.activeId) : undefined
-  return !homeOpen && !devicesOpen && active && active.owner !== null ? views.get(active.id) : undefined
+  return !covered() && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
 let seenAttention = 0
@@ -380,6 +383,13 @@ function showActive(): void {
   emit()
 }
 
+/** Shows the active tab, unless Home or Devices covers the page area. Then the tab stays behind it. */
+function refresh(): void {
+  if (!covered()) return showActive()
+  layout()
+  emit()
+}
+
 function openTab(url: string, profileId: string, groupId: string, reuse: boolean): void {
   if (store.open(url, profileId, groupId, reuse)) showActive()
 }
@@ -389,7 +399,7 @@ function closeTab(id: string): void {
   if (!store.close(id)) return
   destroyView(id)
   lastActive.delete(id)
-  if (wasActive) showActive()
+  if (wasActive) refresh()
   else emit()
 }
 
@@ -590,7 +600,7 @@ async function deleteSpace(id: string): Promise<void> {
   }
   // Saved before the wipe, so a quit during it cannot bring the space back.
   saveSpaces()
-  showActive()
+  refresh()
   await session.fromPartition(`persist:${id}`).clearStorageData()
 }
 
@@ -746,15 +756,13 @@ function wireIpc(): void {
     if (!fromChrome(e) || typeof open !== 'boolean') return
     homeOpen = open
     if (open) devicesOpen = false
-    layout()
-    emit()
+    refresh()
   })
   ipcMain.on('devices-open', (e, open) => {
     if (!fromChrome(e) || typeof open !== 'boolean') return
     devicesOpen = open
     if (open) homeOpen = false
-    layout()
-    emit()
+    refresh()
   })
   ipcMain.on('answer-question', (e, id, reply) => {
     if (!fromChrome(e) || !isStr(id) || typeof reply !== 'object' || reply === null) return
@@ -830,11 +838,12 @@ function wireIpc(): void {
   ipcMain.on('navigate', (e, id, input) => {
     if (!fromChrome(e) || !isStr(id) || !isStr(input)) return
     const url = toUrl(input)
-    if (!url || !store.update(id, { url })) return
-    const view = views.get(id)
-    if (view) void view.webContents.loadURL(url).catch(() => undefined)
-    else showActive()
-    emit()
+    // Activating comes first, so an address typed over Home or Devices opens on screen.
+    if (!url || !store.activate(id)) return
+    const wc = ensureView(id)?.webContents
+    store.update(id, { url })
+    void wc?.loadURL(url).catch(() => undefined)
+    showActive()
   })
   for (const action of ['back', 'forward', 'reload'] as const) {
     ipcMain.on(action, (e, id) => {

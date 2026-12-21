@@ -95,6 +95,74 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+describe('Home and Devices', () => {
+  it('stays on Home when an agent closes the tab the user looked at before', async () => {
+    putTabs(saved('a', A))
+    await start()
+    const id = host().newTab('personal', B, 'bot')!
+    ipc('activate', id)
+    ipc('home', true)
+    host().closeTab(id)
+    expect(state().home).toBe(true)
+  })
+
+  it('stays on Home when a tab closes or a space is deleted, and the next tab stays asleep', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('close', 'b')
+    ipc('space-delete', 'work')
+    await settle()
+    expect(state()).toMatchObject({ home: true, tabs: [{ id: 'a', sleeping: true }] })
+  })
+
+  it.each([
+    ['Home', 'home'],
+    ['Devices', 'devices-open']
+  ])('loads the active tab when %s closes right after a start', async (_name, channel) => {
+    putTabs(saved('a', A))
+    await start()
+    ipc(channel, true)
+    ipc(channel, false)
+    expect(viewOn(A)?.visible).toBe(true)
+  })
+
+  it('shows the page of an address typed over Home', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('home', true)
+    ipc('navigate', 'a', B)
+    expect(state().home).toBe(false)
+    expect(viewOn(B)?.visible).toBe(true)
+  })
+
+  it('ends inspect mode when Devices opens', async () => {
+    server.agents = [{ client: 'bot', profiles: ['personal'], stopped: false }]
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('inspect-toggle')
+    await settle()
+    expect(state().inspect.phase).toBe('picking')
+    ipc('devices-open', true)
+    expect(state().inspect.phase).toBe('off')
+  })
+
+  it('neither sends nor points at a tab that Devices covers', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('devices-open', true)
+    ipc('inspect-toggle')
+    fake.appMenu
+      .find((menu) => menu.label === 'File')
+      .submenu.find((item: any) => item.label === 'Send Tab to Agent')
+      .click()
+    await settle()
+    expect(notices().map(([, text]: [string, string]) => text)).toEqual(['Open a tab to point at', 'Open a tab to send'])
+  })
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()
