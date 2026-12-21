@@ -24,6 +24,7 @@ import { CLOSED_LIMIT, TabStore } from './store'
 const SIDEBAR_W = 240
 const TOOLBAR_H = 48
 const SLEEP_AFTER_MS = 10 * 60_000
+const BACKGROUND_START = process.argv.includes('--background')
 
 const spacesFile = () => join(app.getPath('userData'), 'spaces.json')
 
@@ -539,6 +540,7 @@ function setAgentsStopped(stopped: boolean): void {
 
 function createWindow(): void {
   win = new BrowserWindow({
+    show: false,
     width: 1280,
     height: 800,
     minWidth: 800,
@@ -564,6 +566,8 @@ function createWindow(): void {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) void win.loadURL(devUrl)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  // --background opens the window without taking focus from the app in front, for scripted runs.
+  win.once('ready-to-show', () => (BACKGROUND_START ? win.showInactive() : win.show()))
   win.webContents.once('did-finish-load', () => {
     if (store.snapshot().tabs.length === 0) {
       const profileId = store.activeProfileId()
