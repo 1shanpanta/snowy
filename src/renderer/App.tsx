@@ -309,7 +309,8 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    go(draft)
+    // The shown address of a file tab is its plain path, so an unchanged one loads the tab's own URL.
+    go(active && draft === shownAddress(active) ? active.url : draft)
   }
 
   return (
