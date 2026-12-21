@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { SnowyClient } from '../cli/client'
+import { splitImage } from '../shared/image'
 import { TOOLS, toolDef, type ToolName } from '../shared/tools'
 
 /** Serves the snowy tools over stdio MCP. Each call is forwarded to the app over the private socket. */
@@ -13,10 +14,14 @@ export async function runMcp(clientName: string): Promise<void> {
     server.registerTool(name, { description: def.description, inputSchema: def.input }, async (args: Record<string, unknown>) => {
       try {
         const response = await snowy.call(name, args)
-        const text = response.ok
-          ? JSON.stringify({ ...(response.actionId ? { actionId: response.actionId } : {}), result: response.result })
-          : response.error
-        return { content: [{ type: 'text' as const, text }], isError: !response.ok }
+        if (!response.ok) return { content: [{ type: 'text' as const, text: response.error }], isError: true }
+        const { rest, image } = splitImage(response.result)
+        const text = JSON.stringify({ ...(response.actionId ? { actionId: response.actionId } : {}), result: rest })
+        const content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] = [
+          { type: 'text', text }
+        ]
+        if (image) content.push({ type: 'image', data: image, mimeType: 'image/jpeg' })
+        return { content }
       } catch (error) {
         return { content: [{ type: 'text' as const, text: (error as Error).message }], isError: true }
       }

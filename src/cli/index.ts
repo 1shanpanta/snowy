@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { parseToolArgs } from '../shared/args'
+import { splitImage } from '../shared/image'
 import { clientKeyPath } from '../shared/socket'
 import { isTool, TOOLS } from '../shared/tools'
 import { runMcp } from '../mcp'
@@ -109,8 +111,21 @@ async function main(argv: string[]): Promise<number> {
   const snowy = new SnowyClient(client)
   try {
     const response = await snowy.call(command, parseToolArgs(command, words))
-    console.log(JSON.stringify(response.ok ? response.result : { error: response.error }, null, 2))
-    return response.ok ? 0 : 1
+    if (!response.ok) {
+      console.log(JSON.stringify({ error: response.error }, null, 2))
+      return 1
+    }
+    const { rest, image } = splitImage(response.result)
+    if (image) {
+      // The CLI prints text, so the picture goes to a user-only file and the JSON names it.
+      const dir = mkdtempSync(join(tmpdir(), 'snowy-shot-'))
+      const file = join(dir, 'screenshot.jpg')
+      writeFileSync(file, Buffer.from(image, 'base64'), { mode: 0o600 })
+      console.log(JSON.stringify({ ...(rest as object), file }, null, 2))
+      return 0
+    }
+    console.log(JSON.stringify(rest, null, 2))
+    return 0
   } finally {
     snowy.close()
   }

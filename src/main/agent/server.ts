@@ -243,7 +243,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       } finally {
         note(current.client, null)
       }
-      if (request.tool !== 'action_status') state.results.put(actionId, result)
+      if (request.tool !== 'action_status' && request.tool !== 'screenshot') state.results.put(actionId, result)
       return { id: request.id, ok: true, result, actionId }
     } catch (error) {
       if (error instanceof ToolError) return fail(error.message)

@@ -1,7 +1,7 @@
 import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
 import type { Reply } from '../../shared/types'
-import { clickRef, navigateAndWait, pageState, pageText, readOutline, typeRef } from './cdp'
+import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { siteFacts } from './sites'
@@ -118,6 +118,10 @@ export async function callTool(
     case 'get_page_text': {
       const { wc } = tabArg()
       return { url: wc.getURL(), text: await pageText(wc) }
+    }
+    case 'screenshot': {
+      const { wc } = tabArg()
+      return { url: wc.getURL(), title: wc.getTitle(), ...(await screenshotPage(wc)) }
     }
     case 'find': {
       const { wc } = tabArg()

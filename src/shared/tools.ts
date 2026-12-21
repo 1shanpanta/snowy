@@ -46,6 +46,10 @@ export const TOOLS = {
     description: 'Find outline entries whose role or name contains the query.',
     input: { tabId, query: z.string().min(1) }
   },
+  screenshot: {
+    description: 'A JPEG of the tab as the agent sees it. Costs more than read_page, so use it to check layout or images.',
+    input: { tabId }
+  },
   click: {
     description: 'Click an element by ref. Returns the page state after the click.',
     input: { tabId, ref },

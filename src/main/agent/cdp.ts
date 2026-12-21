@@ -62,6 +62,34 @@ export async function pageText(wc: WebContents): Promise<string> {
   })
 }
 
+/** A socket line may be 1 MB, and base64 is a third larger than the bytes. */
+const MAX_IMAGE_BASE64 = 700_000
+const SHOT_STEPS = [
+  { quality: 70, scale: 1 },
+  { quality: 50, scale: 0.6 },
+  { quality: 40, scale: 0.4 }
+]
+
+/** A JPEG of the page as the agent's viewport sees it, shrunk until it fits one socket line. */
+export async function screenshotPage(wc: WebContents): Promise<{ image: string; width: number; height: number }> {
+  return withCdp(wc, async (send) => {
+    const metrics = (await send('Page.getLayoutMetrics')) as { cssVisualViewport: { clientWidth: number; clientHeight: number } }
+    const { clientWidth: width, clientHeight: height } = metrics.cssVisualViewport
+    for (const { quality, scale } of SHOT_STEPS) {
+      const shot = (await send('Page.captureScreenshot', {
+        format: 'jpeg',
+        quality,
+        fromSurface: true,
+        clip: { x: 0, y: 0, width, height, scale }
+      })) as { data: string }
+      if (shot.data.length <= MAX_IMAGE_BASE64) {
+        return { image: shot.data, width: Math.round(width * scale), height: Math.round(height * scale) }
+      }
+    }
+    throw new Error('The screenshot is too large to send')
+  })
+}
+
 /** Loads a URL and waits for the load to stop, or 15 s. */
 export async function navigateAndWait(wc: WebContents, url: string): Promise<void> {
   await new Promise<void>((resolve) => {
