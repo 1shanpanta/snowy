@@ -16,6 +16,7 @@ const api: SnowyApi = {
   back: (tabId) => ipcRenderer.send('back', tabId),
   forward: (tabId) => ipcRenderer.send('forward', tabId),
   reload: (tabId) => ipcRenderer.send('reload', tabId),
+  copyQuestion: (id) => ipcRenderer.invoke('question-copy', id),
   setTabMuted: (tabId, muted) => ipcRenderer.send('tab-mute', tabId, muted),
   resumeAgents: () => ipcRenderer.send('resume-agents'),
   setHome: (open) => ipcRenderer.send('home', open),

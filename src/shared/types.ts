@@ -75,6 +75,8 @@ export type SnowyApi = {
   resumeAgents(): void
   setHome(open: boolean): void
   answerQuestion(id: string, reply: Reply): void
+  /** Puts the text of an open question on the clipboard. Gives false when the question is gone. */
+  copyQuestion(id: string): Promise<boolean>
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void
   filesRoots(): Promise<string[]>

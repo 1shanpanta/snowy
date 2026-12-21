@@ -34,15 +34,11 @@ function QuestionCard({ question }: { question: Question }) {
     e.preventDefault()
     if (text.trim()) window.snowy.answerQuestion(question.id, { kind: 'typed', text: text.trim() })
   }
-  // Copies the agent's words only. The answer the user is typing is never copied.
-  const copy = () => {
-    navigator.clipboard.writeText(question.text).then(
-      () => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      },
-      (error: unknown) => console.error('snowy: copy failed', error)
-    )
+  // Main copies the question's own text by id, so the answer the user is typing is never copied.
+  const copy = async () => {
+    if (!(await window.snowy.copyQuestion(question.id))) return
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
   }
   return (
     <div className="question">

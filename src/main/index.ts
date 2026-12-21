@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
@@ -444,6 +444,12 @@ function wireIpc(): void {
     if (!fromChrome(e) || !isStr(id) || typeof reply !== 'object' || reply === null) return
     const { kind, text } = reply as { kind?: unknown; text?: unknown }
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
+  })
+  ipcMain.handle('question-copy', (e, id) => {
+    const question = fromChrome(e) && isStr(id) ? agentServer?.questions().find((q) => q.id === id) : undefined
+    if (!question) return false
+    clipboard.writeText(question.text)
+    return true
   })
   ipcMain.on('agent-stop', (e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
