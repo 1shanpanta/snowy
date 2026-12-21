@@ -40,6 +40,8 @@ export type AgentInfo = {
   tabs: number
   lastAt: number
   stopped: boolean
+  /** Items the user sent that this agent has not read yet. */
+  inbox: number
 }
 
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */

@@ -150,6 +150,56 @@ describe('sharing a tab', () => {
   })
 })
 
+describe('inbox', () => {
+  const page = { kind: 'tab' as const, url: 'https://a.test/', title: 'A page', selection: 'hello' }
+
+  it('gives the agent what the user sent, once, and shows the unread count on Home', async () => {
+    const { live } = await pair('claude-code')
+    expect(agents.send('claude-code', 'a', page)).toBe(true)
+    expect(agents.agents()[0]).toMatchObject({ client: 'claude-code', inbox: 1 })
+    const first = await live.send('inbox', {})
+    expect(first).toMatchObject({ ok: true, result: { items: [{ kind: 'tab', url: 'https://a.test/', selection: 'hello' }] } })
+    expect(agents.agents()[0]).toMatchObject({ inbox: 0 })
+    expect(await live.send('inbox', {})).toMatchObject({ ok: true, result: { items: [] } })
+  })
+
+  it('keeps one agent from reading another agent items', async () => {
+    const first = await pair('first-agent')
+    const second = await pair('second-agent')
+    agents.send('first-agent', 'a', page)
+    expect(await second.live.send('inbox', {})).toMatchObject({ result: { items: [] } })
+    expect(await first.live.send('inbox', {})).toMatchObject({ result: { items: [{ title: 'A page' }] } })
+  })
+
+  it('refuses an agent with no access to the space, a stranger, a stopped agent and a paused server', async () => {
+    await pair('claude-code')
+    expect(agents.send('claude-code', 'other-space', page)).toBe(false)
+    expect(agents.send('stranger', 'a', page)).toBe(false)
+    agents.setClientStopped('claude-code', true)
+    expect(agents.send('claude-code', 'a', page)).toBe(false)
+    agents.setClientStopped('claude-code', false)
+    agents.setPaused(true)
+    expect(agents.send('claude-code', 'a', page)).toBe(false)
+    agents.setPaused(false)
+    expect(agents.agents()[0]).toMatchObject({ inbox: 0 })
+  })
+
+  it('forgets the items when the client is revoked', async () => {
+    await pair('claude-code')
+    agents.send('claude-code', 'a', page)
+    const admin = await Peer.open(path)
+    await admin.send('revoke', { client: 'claude-code' })
+    admin.close()
+    const { live } = await pair('claude-code')
+    expect(await live.send('inbox', {})).toMatchObject({ ok: true, result: { items: [] } })
+  })
+
+  it('rejects arguments, because the tool takes none', async () => {
+    const { live } = await pair('claude-code')
+    expect((await live.send('inbox', { client: 'other' })).ok).toBe(false)
+  })
+})
+
 describe('stopping one agent', () => {
   it('cuts that agent, refuses its key, and leaves the others alone', async () => {
     const first = await pair('first-agent')

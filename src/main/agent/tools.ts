@@ -2,6 +2,7 @@ import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
 import type { Reply } from '../../shared/types'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
+import type { InboxItem } from './inbox'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { siteFacts } from './sites'
@@ -49,6 +50,8 @@ export type Hooks = {
   /** Resolves after a random pause, or throws when the site is over its per-minute cap. */
   pace: (site: string, guarded: boolean) => Promise<void>
   askUser: (question: string, options: string[]) => Promise<Reply>
+  /** The items the user sent to this agent. Reading clears them. */
+  takeInbox: () => InboxItem[]
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
@@ -72,7 +75,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, pace, askUser }: Hooks
+  { requireWrite, pace, askUser, takeInbox }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -147,6 +150,8 @@ export async function callTool(
       const options = Array.isArray(args['options']) ? args['options'].map(String) : []
       return askUser(String(args['question']), options)
     }
+    case 'inbox':
+      return { items: takeInbox() }
     case 'action_status': {
       const found = results.get(String(args['actionId']))
       return found
