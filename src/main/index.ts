@@ -329,7 +329,17 @@ function ensureView(id: string): WebContentsView | undefined {
     const current = store.get(id)
     const target = toUrl(url)
     // A popup from an agent tab is dropped, so an agent never opens a tab in front of the user.
-    if (current && current.owner === null && target) openTab(target, current.profileId, current.groupId, true)
+    if (!current || current.owner !== null || !target) return { action: 'deny' }
+    // Only an agent can click in a shared tab that is not on screen, so its popup stays behind.
+    if (id === store.activeId && !covered()) openTab(target, current.profileId, current.groupId, true)
+    else {
+      const tab = store.open(target, current.profileId, current.groupId, true, { activate: false })
+      if (tab) {
+        ensureView(tab.id)
+        lastActive.set(tab.id, Date.now())
+        emit()
+      }
+    }
     return { action: 'deny' }
   })
   // window.close() in the page destroys it and leaves a dead view, so the tab closes like any other.

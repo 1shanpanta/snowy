@@ -201,6 +201,16 @@ describe('a tab of the user that an agent works in', () => {
   })
 })
 
+it('opens a popup of a background tab behind the page the user reads', async () => {
+  putTabs(saved('a', A), saved('b', B))
+  await start()
+  ipc('activate', 'b')
+  host().wc('a')
+  viewOn(A).webContents.openHandler({ url: 'https://popup.com/' })
+  expect(state().activeTabId).toBe('b')
+  expect(viewOn('https://popup.com/')).toBeDefined()
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()
