@@ -1,4 +1,5 @@
 ---
+import { DMG_URL, VERSION } from '../release'
 import Icon from './Icon.astro'
 
 interface Props {
@@ -10,13 +11,13 @@ const { label, variant } = Astro.props
 ---
 
 {variant === 'compact' ? (
-  <a class="compact" href="/snowy-0.1.1-arm64.dmg" download>{label}</a>
+  <a class="compact" href={DMG_URL}>{label}</a>
 ) : (
-  <a class="download" href="/snowy-0.1.1-arm64.dmg" download>
+  <a class="download" href={DMG_URL}>
     <Icon name="download" size={20} />
     {label}
   </a>
-  <p class="requirements">macOS, Apple silicon. v0.1.1. Free.</p>
+  <p class="requirements">macOS, Apple silicon. v{VERSION}. Free.</p>
 )}
 
 <style>
