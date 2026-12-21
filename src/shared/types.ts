@@ -1,3 +1,5 @@
+import type { Recording } from './recording'
+
 export type Profile = { id: string; name: string }
 export type Group = { id: string; profileId: string; name: string }
 
@@ -53,8 +55,18 @@ export type AgentInfo = {
   waiting: 'signin' | null
 }
 
-/** A download that ended. `by` is the agent that made it, or null for the user's own tab. */
-export type DownloadToast = { id: number; name: string; path: string; ok: boolean; by: string | null }
+/**
+ * A download that ended. `by` is the agent that made it, or null for the user's own tab.
+ * A finished tab recording uses the same toast, with `recording` set.
+ */
+export type DownloadToast = {
+  id: number
+  name: string
+  path: string
+  ok: boolean
+  by: string | null
+  recording?: boolean
+}
 
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */
 export type AppState = TabState & {
@@ -63,6 +75,8 @@ export type AppState = TabState & {
   agents: AgentInfo[]
   questions: Question[]
   toast: DownloadToast | null
+  /** The tab recording that runs now, or null. */
+  recording: Recording | null
 }
 
 export type SnowyApi = {
@@ -99,6 +113,8 @@ export type SnowyApi = {
   openFile(path: string): void
   reveal(path: string): void
   dismissToast(id: number): void
+  /** Starts recording the active tab, or stops the recording that runs. */
+  toggleRecording(): void
   /** Opens the tab's right-click menu: share it with an agent, or take it back. */
   tabMenu(tabId: string): void
   /** Makes a space and opens a tab in it. */

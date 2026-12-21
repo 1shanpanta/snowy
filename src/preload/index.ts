@@ -33,6 +33,7 @@ const api: SnowyApi = {
   openFile: (path) => ipcRenderer.send('files:open', path),
   reveal: (path) => ipcRenderer.send('files:reveal', path),
   dismissToast: (id) => ipcRenderer.send('toast:dismiss', id),
+  toggleRecording: () => ipcRenderer.send('recording:toggle'),
   tabMenu:(tabId) => ipcRenderer.send('tab-menu', tabId),
   addSpace: (name) => ipcRenderer.send('space-add', name),
   renameSpace: (id, name) => ipcRenderer.send('space-rename', id, name),

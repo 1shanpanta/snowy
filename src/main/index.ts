@@ -26,6 +26,8 @@ import { Palette } from './palette'
 import { lookupLocal } from './local'
 import { createTabSaver, readTabs } from './persist'
 import { askSecret as askSecretCard, askUser } from './prompt'
+import { Recorder } from './recorder'
+import { recordingsDir } from './recording-plan'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
 
@@ -33,6 +35,10 @@ const SIDEBAR_W = 240
 const TOOLBAR_H = 48
 const SLEEP_AFTER_MS = 10 * 60_000
 const BACKGROUND_START = process.argv.includes('--background')
+
+// macOS stops painting a window that other windows fully cover, and then no page can be captured.
+// This keeps a covered window painting, so a recording goes on while the user works in another app.
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 
 const spacesFile = () => join(app.getPath('userData'), 'spaces.json')
 
@@ -79,13 +85,37 @@ const downloads = new Downloads({
   onChange: () => emit()
 })
 
+let menuRecording = false
+
+const recorder = new Recorder({
+  recordingsDir: () => recordingsDir(downloadsDir()),
+  onSaved: (path) => downloads.announceRecording(path),
+  onChange() {
+    // The menu label changes only when a recording starts or ends, not on every elapsed second.
+    if ((recorder.state() !== null) !== menuRecording) buildMenu()
+    emit()
+  }
+})
+
+/** Starts recording the active tab, or stops the recording that runs. */
+function toggleRecording(): void {
+  if (recorder.busy) {
+    void recorder.stop()
+    return
+  }
+  const id = store.activeId
+  const wc = id ? views.get(id)?.webContents : undefined
+  if (id && wc) void recorder.start(wc, id)
+}
+
 const appState = (): AppState => ({
   ...store.snapshot(),
   agentsStopped,
   home: homeOpen,
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? [],
-  toast: downloads.toast()
+  toast: downloads.toast(),
+  recording: recorder.state()
 })
 
 function emit(): void {
@@ -457,6 +487,9 @@ function wireIpc(): void {
   wireSpacesIpc()
   wirePaletteIpc()
   ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
+  ipcMain.on('recording:toggle', (e) => {
+    if (fromChrome(e)) toggleRecording()
+  })
   ipcMain.on('toast:dismiss', (e, id) => {
     if (fromChrome(e) && typeof id === 'number') downloads.dismiss(id)
   })
@@ -537,6 +570,7 @@ function wireIpc(): void {
 }
 
 function buildMenu(): void {
+  menuRecording = recorder.state() !== null
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: 'appMenu' },
@@ -554,7 +588,9 @@ function buildMenu(): void {
             label: 'Reopen Closed Tab',
             accelerator: 'CmdOrCtrl+Shift+T',
             click: () => reopen(store.activeProfileId(), 1)
-          }
+          },
+          { type: 'separator' },
+          { label: menuRecording ? 'Stop Recording' : 'Record Tab', accelerator: 'CmdOrCtrl+Shift+R', click: toggleRecording }
         ]
       },
       { role: 'editMenu' },
@@ -746,7 +782,13 @@ if (!app.requestSingleInstanceLock()) {
     setInterval(sleepIdleTabs, 30_000)
   })
 }
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  // A recording in progress is saved first, then the app quits again.
+  if (recorder.busy) {
+    event.preventDefault()
+    void recorder.stop().finally(() => app.quit())
+    return
+  }
   tabSaver.flush()
   agentServer?.stop()
 })

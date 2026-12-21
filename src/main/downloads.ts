@@ -63,6 +63,11 @@ export class Downloads {
     if (this.toasts.dismiss(id)) this.deps.onChange()
   }
 
+  /** A tab recording ended, so the window shows the same toast as a finished download. `path` is null on failure. */
+  announceRecording(path: string | null): void {
+    this.notify({ name: path ? basename(path) : '', path: path ?? '', ok: path !== null, by: null, recording: true })
+  }
+
   /** The agent's newest finished file. A file the user deleted is not reported. */
   last(client: string): { path: string | null; pending: number } {
     const { path, pending } = this.agents.last(client)
