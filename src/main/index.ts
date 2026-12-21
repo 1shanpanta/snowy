@@ -528,7 +528,8 @@ function createWindow(): void {
   // --background opens the window without taking focus from the app in front, for scripted runs.
   win.once('ready-to-show', () => (BACKGROUND_START ? win.showInactive() : win.show()))
   win.webContents.once('did-finish-load', () => {
-    store.open(NEW_TAB_URL, 'personal', 'personal-main', false)
+    const first = store.snapshot().profiles[0]
+    if (first) store.open(NEW_TAB_URL, first.id, `${first.id}-main`, false)
     showActive()
   })
 }
