@@ -159,7 +159,11 @@ export async function callTool(
     if (!wc) throw new ToolError('That tab no longer exists.')
     return { id, wc }
   }
-  const attached = (name: string): Attachment => {
+  /** An action can wait a long time, and the user can stop, revoke or unshare in that time. */
+  const stillAllowed = (tabId: string): void => {
+    if (gone.aborted || !session.allows(tabId)) throw new ToolError('The user ended the access. Nothing was done.')
+  }
+  const attached =(name: string): Attachment => {
     const file = attachments.find(name)
     if (!file) throw new ToolError('No attached file has that name. Call attached_files.')
     return file
@@ -216,19 +220,25 @@ export async function callTool(
       return { matches: findInOutline(hideSecrets(wc, await readOutline(wc)), String(args['query'])) }
     }
     case 'click': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
       const site = siteFacts(wc.getURL())
+      const confirm = () => stillAllowed(id)
       await requireWrite(() => describeWrite(tool, wc, args), site.guard)
+      confirm()
       await pace(site.host, site.guard !== null)
-      await clickRef(wc, Number(args['ref']), session.client)
+      confirm()
+      await clickRef(wc, Number(args['ref']), session.client, confirm)
       return pageState(wc)
     }
     case 'type': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
       const site = siteFacts(wc.getURL())
+      const confirm = () => stillAllowed(id)
       await requireWrite(() => describeWrite(tool, wc, args), site.guard)
+      confirm()
       await pace(site.host, site.guard !== null)
-      await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client)
+      confirm()
+      await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client, confirm)
       return pageState(wc)
     }
     case 'last_download':
@@ -240,14 +250,17 @@ export async function callTool(
       return { name: file.name, text: await refusal(() => readAttachmentText(file)) }
     }
     case 'upload_file': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
       const file = attached(String(args['name']))
       const site = siteFacts(wc.getURL())
+      const confirm = () => stillAllowed(id)
       await requireWrite(async () => `Upload "${clip(file.name, 60)}" to ${site.host || 'this page'}`, site.guard)
+      confirm()
       await pace(site.host, site.guard !== null)
+      confirm()
       // The user may have taken a while to answer, so the file is checked again right before it moves.
       await refusal(() => verifyAttached(file))
-      const outcome = await uploadFile(wc, Number(args['ref']), file.path, session.client)
+      const outcome = await uploadFile(wc, Number(args['ref']), file.path, session.client, confirm)
       if (outcome === 'gone') throw new ToolError('That element is gone. Call read_page for fresh refs.')
       if (outcome === 'not-a-file-input') throw new ToolError('That element is not a file input.')
       if (outcome === 'not-attached') throw new ToolError('The page did not take the file.')
@@ -260,7 +273,7 @@ export async function callTool(
     case 'device_type':
     case 'device_key':
       try {
-        return await callDeviceTool(host.devices, tool, args, { requireDevice, pace })
+        return await callDeviceTool(host.devices, tool, args, { requireDevice, pace, gone })
       } catch (error) {
         throw error instanceof DeviceError ? new ToolError(error.message) : error
       }
@@ -269,7 +282,7 @@ export async function callTool(
       return askUser(String(args['question']), options)
     }
     case 'request_secret': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
       const ref = Number(args['ref'])
       const field = (await readOutline(wc)).find((entry) => entry.ref === ref)
       if (!field || !isTextField(field.role)) {
@@ -282,7 +295,7 @@ export async function callTool(
         label: String(args['label'])
       })
       if (value === null) return { filled: false, reason: 'The user did not enter a value.' }
-      if (!(await fillSecret(wc, ref, value))) throw new ToolError('That field takes no focus, so nothing was typed.')
+      if (!(await fillSecret(wc, ref, value, () => stillAllowed(id)))) throw new ToolError('That field takes no focus, so nothing was typed.')
       return { filled: true }
     }
     case 'wait_for_signin': {

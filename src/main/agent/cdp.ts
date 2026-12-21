@@ -166,7 +166,11 @@ async function showPointer(wc: WebContents, at: { x: number; y: number }, who: s
   if (isWatched(wc)) await sleep(CURSOR_GLIDE_MS)
 }
 
-export async function clickRef(wc: WebContents, ref: number, who: string): Promise<void> {
+/**
+ * Every write takes a `confirm` that runs right before the input, inside the CDP slot, and throws when the
+ * write must not happen any more. A write can wait behind other work on the tab.
+ */
+export async function clickRef(wc: WebContents, ref: number, who: string, confirm: () => void): Promise<void> {
   await withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -175,6 +179,7 @@ export async function clickRef(wc: WebContents, ref: number, who: string): Promi
     if (!point) throw new Error('That element has no visible box')
     const { x, y } = point
     await showPointer(wc, point, who)
+    confirm()
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
     emitAgentEvent(wc, { kind: 'click' })
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
@@ -190,7 +195,13 @@ export type UploadOutcome = 'attached' | 'gone' | 'not-a-file-input' | 'not-atta
  * Sets a file on a file input by ref, with no picker. The debugger sets it on the node itself, so an
  * input the page hides works too. The input is read back, so a page that dropped the file is noticed.
  */
-export async function uploadFile(wc: WebContents, ref: number, path: string, who: string): Promise<UploadOutcome> {
+export async function uploadFile(
+  wc: WebContents,
+  ref: number,
+  path: string,
+  who: string,
+  confirm: () => void
+): Promise<UploadOutcome> {
   const outcome = await withCdp(wc, async (send): Promise<UploadOutcome> => {
     await send('DOM.enable')
     let objectId: string
@@ -210,7 +221,8 @@ export async function uploadFile(wc: WebContents, ref: number, path: string, who
     // A hidden input has no box, and the pointer only decorates the action.
     const point = await boxCenter(send, ref).catch(() => null)
     if (point) await showPointer(wc, point, who)
-    await send('DOM.setFileInputFiles', { files: [path], backendNodeId: ref })
+    confirm()
+    await send('DOM.setFileInputFiles',{ files: [path], backendNodeId: ref })
     const held = await send('Runtime.callFunctionOn', {
       objectId,
       functionDeclaration: 'function(){return Array.from(this.files, (file) => file.name)}',
@@ -223,7 +235,14 @@ export async function uploadFile(wc: WebContents, ref: number, path: string, who
   return outcome
 }
 
-export async function typeRef(wc: WebContents, ref: number, text: string, submit: boolean, who: string): Promise<void> {
+export async function typeRef(
+  wc: WebContents,
+  ref: number,
+  text: string,
+  submit: boolean,
+  who: string,
+  confirm: () => void
+): Promise<void> {
   await withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -232,6 +251,7 @@ export async function typeRef(wc: WebContents, ref: number, text: string, submit
     const point = await boxCenter(send, ref).catch(() => null)
     if (point) await showPointer(wc, point, who)
     const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
+    confirm()
     await send('Runtime.callFunctionOn', {
       objectId: object.objectId,
       functionDeclaration: 'function(){this.focus(); if (typeof this.select === "function") this.select()}'

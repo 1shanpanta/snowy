@@ -29,7 +29,7 @@ const FOCUS_AND_MASK = `function () {
  * Puts the value in the field through the debugger. Returns false, with nothing typed, when the
  * field takes no focus. The value is never logged and goes nowhere but into the page.
  */
-export async function fillSecret(wc: WebContents, ref: number, value: string): Promise<boolean> {
+export async function fillSecret(wc: WebContents, ref: number, value: string, confirm: () => void): Promise<boolean> {
   const refs = filled.get(wc) ?? new Set<number>()
   filled.set(wc, refs)
   // Marked first, so the value stays hidden even if a later step fails after the text landed.
@@ -38,6 +38,7 @@ export async function fillSecret(wc: WebContents, ref: number, value: string): P
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
     const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
+    confirm()
     const focused = (await send('Runtime.callFunctionOn', {
       objectId: object.objectId,
       functionDeclaration: FOCUS_AND_MASK,

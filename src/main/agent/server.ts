@@ -108,6 +108,9 @@ type ClientState = {
   secretCancelledAt: number
 }
 
+/** One socket connection. `gone` aborts when the connection closes or the user takes its access away. */
+type Link = { current: AgentSession | null; gone: AbortController }
+
 /** Ends every write window the client holds. */
 function closeWindows(state: ClientState): void {
   state.gate = new WriteGate()
@@ -228,7 +231,16 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     return { key, profiles: known, expiresAt: Date.now() + GRANT_TTL_MS }
   }
 
-  const open = new Map<net.Socket, { current: AgentSession | null }>()
+  const open = new Map<net.Socket, Link>()
+
+  /** Cuts one client, or all. It aborts first, so a call that waits stops now and not when the socket has closed. */
+  function cut(client?: string): void {
+    for (const [conn, link] of open) {
+      if (client !== undefined && link.current?.client !== client) continue
+      link.gone.abort()
+      conn.destroy()
+    }
+  }
 
   /** Removes the grant, cuts the client's live connections and forgets its tabs. Only ever less access. */
   function revokeClient(client: string): boolean {
@@ -242,7 +254,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     inbox.drop(client)
     mentions.drop(client)
     runs.drop(client)
-    for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
+    cut(client)
     deps.onChange()
     return revoked
   }
@@ -253,11 +265,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     return { revoked: revokeClient(parsed.data.client) }
   }
 
-  async function handle(
-    line: string,
-    session: { current: AgentSession | null },
-    gone: AbortSignal
-  ): Promise<WireResponse | null> {
+  async function handle(line: string, link: Link): Promise<WireResponse | null> {
+    const gone = link.gone.signal
     let request: WireRequest
     try {
       request = requestShape.parse(JSON.parse(line))
@@ -276,11 +285,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         if (!hello.success || !grant) return fail('Not allowed. Run: snowy connect <client-name>')
         if (stopped.has(grant.client)) return fail('This agent was stopped by the user. The user can resume it in snowy.')
         const state = stateFor(grant.client)
-        session.current = new AgentSession(randomUUID(), grant.client, new Set(grant.profiles), state.scope)
+        link.current = new AgentSession(randomUUID(), grant.client, new Set(grant.profiles), state.scope)
         note(grant.client, null)
         return { id: request.id, ok: true, result: { client: grant.client, profiles: grant.profiles } }
       }
-      const current = session.current
+      const current = link.current
       if (!current) return fail('Not connected. Send hello first, or run: snowy connect <client-name>')
       if (!isTool(request.tool)) return fail(`Unknown tool. Known tools: ${Object.keys(TOOLS).join(', ')}`)
       const args = z.object(TOOLS[request.tool].input).strict().safeParse(request.args ?? {})
@@ -368,16 +377,15 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   }
 
   const server = net.createServer((conn) => {
-    const session = { current: null as AgentSession | null }
-    open.set(conn, session)
-    const gone = new AbortController()
+    const link: Link = { current: null, gone: new AbortController() }
+    open.set(conn, link)
     conn.on('close', () => {
       open.delete(conn)
-      gone.abort()
+      link.gone.abort()
       deps.onChange()
     })
     const feed = lineSplitter((line) => {
-      void handle(line, session, gone.signal).then((response) => {
+      void handle(line, link).then((response) => {
         if (response && !conn.destroyed) conn.write(JSON.stringify(response) + '\n')
       })
     })
@@ -402,7 +410,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         setPaused(next) {
           paused = next
           if (!next) return
-          for (const conn of open.keys()) conn.destroy()
+          cut()
           for (const state of clients.values()) closeWindows(state)
           attachments.clear()
           board.drop()
@@ -421,7 +429,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           attachments.clear(client)
           board.drop(client)
           runs.drop(client)
-          for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
+          cut(client)
           deps.onChange()
         },
         revokeClient,
@@ -481,7 +489,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         answer: (id, reply) => board.answer(id, reply),
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {
-          for (const conn of open.keys()) conn.destroy()
+          cut()
           server.close()
           rmSync(path, { force: true })
         }
