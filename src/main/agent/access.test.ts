@@ -112,6 +112,29 @@ describe('a revoke when the grants file cannot be written', () => {
   })
 })
 
+describe('a deleted space', () => {
+  beforeEach(() => {
+    rig.spaces = [{ id: 'a', name: 'Work' }, { id: 'b', name: 'Bank' }]
+  })
+
+  it('leaves the grants, the live connections and the mentions', async () => {
+    const live = await rig.hello('bot', await rig.connect('bot', ['a', 'b']))
+    await live.send('mention', { kind: 'pr', label: 'Fix', url: 'https://a.test/pr/1', profile: 'b' })
+    rig.agents.dropProfile('b')
+    expect(await live.send('list_profiles')).toMatchObject({ result: [{ id: 'a' }] })
+    expect(rig.grants.live('bot')?.profiles).toEqual(['a'])
+    expect(rig.agents.mentions()).toEqual([])
+  })
+
+  it('revokes an agent that has no other space', async () => {
+    const live = await rig.hello('bot', await rig.connect('bot', ['b']))
+    rig.agents.dropProfile('b')
+    await tick()
+    expect(live.closed).toBe(true)
+    expect(rig.grants.live('bot')).toBeNull()
+  })
+})
+
 describe('a device action that waits for its approval', () => {
   it('never runs when the agent is gone by the time the user allows', async () => {
     const taps: number[] = []

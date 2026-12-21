@@ -42,6 +42,14 @@ export class GrantStore {
     return true
   }
 
+  /** Takes a deleted space out of every grant. Returns the clients that have no space left. */
+  dropProfile(profile: string): string[] {
+    for (const grant of this.grants.values()) grant.profiles = grant.profiles.filter((id) => id !== profile)
+    return this.list()
+      .filter((grant) => grant.profiles.length === 0)
+      .map((grant) => grant.client)
+  }
+
   revoke(client: string): boolean {
     return this.grants.delete(client)
   }

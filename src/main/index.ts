@@ -571,6 +571,7 @@ async function deleteSpace(id: string): Promise<void> {
   await session.fromPartition(`persist:${id}`).clearStorageData()
   saveSpaces()
   showActive()
+  agentServer?.dropProfile(id)
 }
 
 /** Reads one file, merges it into the saved bookmarks and tells the panel. A failure shows as a notice. */

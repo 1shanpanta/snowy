@@ -77,4 +77,9 @@ export class MentionBoard {
     this.items = this.items.filter((item) => item.client !== client)
     this.onChange()
   }
+
+  dropProfile(profile: string): void {
+    this.items = this.items.filter((item) => item.profile !== profile)
+    this.onChange()
+  }
 }

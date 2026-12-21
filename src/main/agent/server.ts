@@ -137,6 +137,8 @@ export type AgentServer = {
   revokeClient(client: string): boolean
   /** Adds a space to an agent's grant, for its live connections too. The expiry stays. False when it cannot. */
   addProfile(client: string, profile: string): boolean
+  /** The user deleted a space: it leaves every grant, and an agent with no space left is revoked. */
+  dropProfile(profile: string): void
   /** The user says an agent that waits for a sign-in may go on. False when it was not waiting. */
   releaseWait(client: string): boolean
   /** Every agent that has access, for Home. */
@@ -481,6 +483,15 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           for (const session of open.values()) if (session.current?.client === client) session.current.addProfile(profile)
           deps.onChange()
           return true
+        },
+        dropProfile(profile) {
+          for (const client of deps.grants.dropProfile(profile)) {
+            deps.grants.revoke(client)
+            forget(client)
+          }
+          for (const grant of deps.grants.list()) narrow(grant.client, grant.profiles)
+          mentions.dropProfile(profile)
+          saveCut()
         },
         agents() {
           const live = new Set([...open.values()].map((session) => session.current?.client))
