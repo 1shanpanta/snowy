@@ -105,7 +105,8 @@ export default function VideoViewer({ sources }: { sources: string[] }) {
               muted={i > 0}
               preload="auto"
               onClick={togglePlay}
-              onLoadedMetadata={() => setDuration(Math.max(0, ...videos().map((video) => video.duration)))}
+              // A video that did not load has no duration, which must not erase the other one's.
+              onLoadedMetadata={() => setDuration(Math.max(0, ...videos().map((video) => video.duration).filter(Number.isFinite)))}
               onTimeUpdate={() => i === 0 && keepInStep()}
               onPlay={() => i === 0 && setPlaying(true)}
               onPause={() => i === 0 && setPlaying(false)}
