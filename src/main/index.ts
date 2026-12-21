@@ -210,7 +210,7 @@ function createWindow(): void {
       contextIsolation: true
     }
   })
-  win.on('resize', layout)
+  win.contentView.on('bounds-changed', layout)
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) void win.loadURL(devUrl)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
