@@ -14,6 +14,15 @@ describe('parseToolArgs', () => {
   it('turns submit=true into a boolean', () => {
     expect(parseToolArgs('type', ['tabId=a', 'ref=2', 'text=x', 'submit=true']).submit).toBe(true)
   })
+  it('reads a list field as JSON', () => {
+    expect(parseToolArgs('ask_user', ['question=Go?', 'options=["Yes","No"]'])).toEqual({
+      question: 'Go?',
+      options: ['Yes', 'No']
+    })
+  })
+  it('keeps JSON-looking text as text when the field is text', () => {
+    expect(parseToolArgs('ask_user', ['question=["a"]']).question).toBe('["a"]')
+  })
   it('rejects a word with no equals sign', () => {
     expect(() => parseToolArgs('navigate', ['oops'])).toThrow('key=value')
   })
