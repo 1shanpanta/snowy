@@ -98,7 +98,8 @@ export function parseBookmarksHtml(text: string): Bookmark[] {
   return found
 }
 
-const keyOf = (bookmark: Bookmark) => `${bookmark.folder.join('/')}\n${bookmark.url}`
+/** Identifies a saved bookmark: a page is in a folder at most once. JSON keeps a folder named "a/b" apart from "a" > "b". */
+export const keyOf = (bookmark: Bookmark) => JSON.stringify([bookmark.folder, bookmark.url])
 
 /** Adds the new bookmarks. A page already in the same folder is not added twice. */
 export function mergeBookmarks(existing: Bookmark[], incoming: Bookmark[]): { all: Bookmark[]; added: number } {
@@ -114,6 +115,33 @@ export function mergeBookmarks(existing: Bookmark[], incoming: Bookmark[]): { al
     added++
   }
   return { all, added }
+}
+
+/** The list without one bookmark. */
+export function removeBookmark(list: Bookmark[], key: string): Bookmark[] {
+  return list.filter((bookmark) => keyOf(bookmark) !== key)
+}
+
+/** True when the bookmark is in this folder or in a folder below it. */
+export function inFolder(bookmark: Bookmark, folder: string[]): boolean {
+  return folder.length > 0 && folder.every((name, depth) => bookmark.folder[depth] === name)
+}
+
+/** Changes the title and address of one bookmark in place. `error` is a plain reason when it cannot change. */
+export function editBookmark(
+  list: Bookmark[],
+  key: string,
+  title: string,
+  url: string
+): { all: Bookmark[] } | { error: string } {
+  const index = list.findIndex((bookmark) => keyOf(bookmark) === key)
+  const current = list[index]
+  if (!current) return { error: 'That bookmark is gone.' }
+  const next = clean(title, url.trim(), current.folder)
+  if (!next) return { error: 'A bookmark needs a full http or https address.' }
+  const nextKey = keyOf(next)
+  if (nextKey !== key && list.some((bookmark) => keyOf(bookmark) === nextKey)) return { error: 'This folder already has that page.' }
+  return { all: list.with(index, next) }
 }
 
 /** Bookmarks whose title, address or folder contains every word of the query. */
