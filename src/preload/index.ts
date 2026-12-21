@@ -16,7 +16,14 @@ const api: SnowyApi = {
   back: (tabId) => ipcRenderer.send('back', tabId),
   forward: (tabId) => ipcRenderer.send('forward', tabId),
   reload: (tabId) => ipcRenderer.send('reload', tabId),
-  resumeAgents: () => ipcRenderer.send('resume-agents')
+  resumeAgents: () => ipcRenderer.send('resume-agents'),
+  filesRoots: () => ipcRenderer.invoke('files:roots'),
+  filesAddRoot: () => ipcRenderer.invoke('files:add-root'),
+  filesRemoveRoot: (root) => ipcRenderer.invoke('files:remove-root', root),
+  filesList: (dir) => ipcRenderer.invoke('files:list', dir),
+  filesSearch: (root, query) => ipcRenderer.invoke('files:search', root, query),
+  openFile: (path) => ipcRenderer.send('files:open', path),
+  reveal: (path) => ipcRenderer.send('files:reveal', path)
 }
 
 contextBridge.exposeInMainWorld('snowy', api)

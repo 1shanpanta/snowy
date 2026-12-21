@@ -1,0 +1,62 @@
+import { readdir, realpath } from 'node:fs/promises'
+import { join, sep } from 'node:path'
+import type { FileEntry } from '../shared/types'
+
+const LIST_LIMIT = 500
+const SEARCH_LIMIT = 200
+const SEARCH_DEPTH = 6
+const SEARCH_BUDGET_MS = 1500
+const SKIP_IN_SEARCH = new Set(['node_modules', 'Library', 'Pods', 'dist', 'out'])
+
+const byFolderThenName = (a: FileEntry, b: FileEntry) =>
+  a.dir === b.dir ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.dir ? -1 : 1
+
+/** True when `path` is inside one of `roots` after symlinks and `..` are resolved. */
+export async function isInside(roots: string[], path: string): Promise<boolean> {
+  let real: string
+  try {
+    real = await realpath(path)
+  } catch {
+    return false
+  }
+  return roots.some((root) => real === root || real.startsWith(root + sep))
+}
+
+/** The folders and files directly inside `dir`. Names that start with a dot are left out. */
+export async function listDir(dir: string): Promise<FileEntry[]> {
+  const items = await readdir(dir, { withFileTypes: true })
+  return items
+    .filter((item) => !item.name.startsWith('.'))
+    .slice(0, LIST_LIMIT)
+    .map((item) => ({ name: item.name, path: join(dir, item.name), dir: item.isDirectory() }))
+    .sort(byFolderThenName)
+}
+
+/**
+ * Finds names that contain `query` below `root`. It stays on real folders (no symlinks), skips
+ * heavy ones, and stops at a result limit or a time budget so a huge folder cannot freeze the app.
+ */
+export async function searchFiles(root: string, query: string, now = Date.now): Promise<FileEntry[]> {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return []
+  const found: FileEntry[] = []
+  const started = now()
+  let level = [root]
+  for (let depth = 0; depth <= SEARCH_DEPTH && level.length > 0; depth++) {
+    const next: string[] = []
+    for (const dir of level) {
+      if (found.length >= SEARCH_LIMIT || now() - started > SEARCH_BUDGET_MS) return found.sort(byFolderThenName)
+      const items = await readdir(dir, { withFileTypes: true }).catch(() => [])
+      for (const item of items) {
+        if (item.name.startsWith('.')) continue
+        const path = join(dir, item.name)
+        if (item.name.toLowerCase().includes(needle)) {
+          found.push({ name: item.name, path, dir: item.isDirectory() })
+        }
+        if (item.isDirectory() && !SKIP_IN_SEARCH.has(item.name)) next.push(path)
+      }
+    }
+    level = next
+  }
+  return found.slice(0, SEARCH_LIMIT).sort(byFolderThenName)
+}

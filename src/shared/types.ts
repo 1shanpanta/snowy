@@ -23,6 +23,8 @@ export type TabState = {
   closedCount: Record<string, number>
 }
 
+export type FileEntry = { name: string; path: string; dir: boolean }
+
 /** The tabs, plus whether the user has stopped every agent. */
 export type AppState = TabState & { agentsStopped: boolean }
 
@@ -39,6 +41,13 @@ export type SnowyApi = {
   reload(tabId: string): void
   /** Lets agents connect again after the user stopped them. */
   resumeAgents(): void
+  filesRoots(): Promise<string[]>
+  filesAddRoot(): Promise<string[]>
+  filesRemoveRoot(root: string): Promise<string[]>
+  filesList(dir: string): Promise<FileEntry[]>
+  filesSearch(root: string, query: string): Promise<FileEntry[]>
+  openFile(path: string): void
+  reveal(path: string): void
 }
 
 /** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */

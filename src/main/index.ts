@@ -1,6 +1,8 @@
-import { app, BrowserWindow, ipcMain, Menu, WebContentsView, type IpcMainEvent } from 'electron'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, WebContentsView, type WebContents } from 'electron'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { realpath } from 'node:fs/promises'
+import { basename, isAbsolute, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { socketPath } from '../shared/socket'
 import type { AppState } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
@@ -8,6 +10,7 @@ import { GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
+import { isInside, listDir, searchFiles } from './files'
 import { Overlay } from './overlay'
 import { askUser } from './prompt'
 import { CLOSED_LIMIT, TabStore } from './store'
@@ -176,9 +179,68 @@ function sleepIdleTabs(): void {
 }
 
 const isStr = (value: unknown): value is string => typeof value === 'string'
-const fromChrome = (e: IpcMainEvent) => e.sender === win.webContents
+const fromChrome = (e: { sender: WebContents }) => e.sender === win.webContents
+
+const rootsFile = () => join(app.getPath('userData'), 'files-roots.json')
+let fileRoots: string[] = []
+
+/** The folders the Files panel may show. A folder is stored as its real path, so a symlink cannot escape it. */
+async function loadRoots(): Promise<void> {
+  let saved: unknown = null
+  try {
+    saved = JSON.parse(readFileSync(rootsFile(), 'utf8'))
+  } catch {
+    // first run: start with Downloads
+  }
+  const wanted = Array.isArray(saved) ? saved.filter(isStr) : [app.getPath('downloads')]
+  const real = await Promise.all(wanted.map((path) => realpath(path).catch(() => null)))
+  fileRoots = real.filter((path): path is string => path !== null)
+}
+
+const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
+
+function openFileTab(path: string): void {
+  const profileId = store.activeProfileId()
+  const active = store.activeId ? store.get(store.activeId) : undefined
+  openTab(pathToFileURL(path).href, profileId, active?.groupId ?? `${profileId}-main`, true)
+}
+
+function wireFilesIpc(): void {
+  ipcMain.handle('files:roots', (e) => (fromChrome(e) ? fileRoots : []))
+  ipcMain.handle('files:add-root', async (e) => {
+    if (!fromChrome(e)) return fileRoots
+    const picked = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+    const first = picked.canceled ? undefined : picked.filePaths[0]
+    if (first) {
+      const real = await realpath(first)
+      if (!fileRoots.includes(real)) fileRoots = [...fileRoots, real]
+      saveRoots()
+    }
+    return fileRoots
+  })
+  ipcMain.handle('files:remove-root', (e, root) => {
+    if (!fromChrome(e) || !isStr(root)) return fileRoots
+    fileRoots = fileRoots.filter((path) => path !== root)
+    saveRoots()
+    return fileRoots
+  })
+  ipcMain.handle('files:list', async (e, dir) =>
+    fromChrome(e) && isStr(dir) && (await isInside(fileRoots, dir)) ? listDir(dir).catch(() => []) : []
+  )
+  ipcMain.handle('files:search', async (e, root, query) =>
+    fromChrome(e) && isStr(root) && isStr(query) && fileRoots.includes(root) ? searchFiles(root, query) : []
+  )
+  ipcMain.on('files:open', async (e, path) => {
+    if (fromChrome(e) && isStr(path) && (await isInside(fileRoots, path))) openFileTab(path)
+  })
+  // Showing a file in Finder changes nothing, so any existing absolute path is fine, including a typed file: tab.
+  ipcMain.on('files:reveal', (e, path) => {
+    if (fromChrome(e) && isStr(path) && isAbsolute(path) && existsSync(path)) shell.showItemInFolder(path)
+  })
+}
 
 function wireIpc(): void {
+  wireFilesIpc()
   ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
   ipcMain.on('resume-agents', (e) => {
     if (fromChrome(e)) setAgentsStopped(false)
@@ -398,6 +460,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.whenReady().then(async () => {
+    await loadRoots()
     wireIpc()
     buildMenu()
     createWindow()

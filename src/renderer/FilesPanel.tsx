@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, File, FolderPlus, FolderSearch, Search, X } from 'lucide-react'
+import type { FileEntry } from '../shared/types'
+
+const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/'))
+const baseOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+export default function FilesPanel() {
+  const [roots, setRoots] = useState<string[]>([])
+  const [children, setChildren] = useState<Record<string, FileEntry[]>>({})
+  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<FileEntry[] | null>(null)
+  const latest = useRef(0)
+
+  // The folder list lives in the main process, so this syncs once with it when the panel opens.
+  useEffect(() => {
+    void window.snowy.filesRoots().then(setRoots)
+  }, [])
+
+  const toggle = async (path: string) => {
+    const nowOpen = !open[path]
+    setOpen({ ...open, [path]: nowOpen })
+    if (nowOpen && !children[path]) {
+      const entries = await window.snowy.filesList(path)
+      setChildren((current) => ({ ...current, [path]: entries }))
+    }
+  }
+
+  const search = async (text: string) => {
+    setQuery(text)
+    const ticket = ++latest.current
+    if (!text.trim()) return setHits(null)
+    const lists = await Promise.all(roots.map((root) => window.snowy.filesSearch(root, text)))
+    if (ticket === latest.current) setHits(lists.flat())
+  }
+
+  return (
+    <div className="files">
+      <div className="files-bar">
+        <label className="files-search">
+          <Search size={14} />
+          <input
+            value={query}
+            spellCheck={false}
+            placeholder="Search files"
+            onChange={(e) => void search(e.target.value)}
+          />
+        </label>
+        <button
+          className="icon"
+          aria-label="Add folder"
+          onClick={() => void window.snowy.filesAddRoot().then(setRoots)}
+        >
+          <FolderPlus size={14} />
+        </button>
+      </div>
+      <div className="files-list">
+        {hits ? (
+          hits.length === 0 ? (
+            <p className="files-empty">No match</p>
+          ) : (
+            hits.map((hit) => <Row key={hit.path} entry={hit} hint={folderOf(hit.path)} />)
+          )
+        ) : roots.length === 0 ? (
+          <p className="files-empty">Add a folder to see its files.</p>
+        ) : (
+          roots.map((root) => (
+            <section key={root}>
+              <div className="root">
+                <button className="root-name" onClick={() => void toggle(root)} title={root}>
+                  {open[root] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  {baseOf(root)}
+                </button>
+                <button
+                  className="icon"
+                  aria-label={`Remove ${baseOf(root)}`}
+                  onClick={() => void window.snowy.filesRemoveRoot(root).then(setRoots)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              {open[root] && (
+                <Branch entries={children[root] ?? []} depth={1} loaded={children} open={open} toggle={toggle} />
+              )}
+            </section>
+          ))
+        )}
+      </div>
+    </div>
+  )
+}
+
+type BranchProps = {
+  entries: FileEntry[]
+  depth: number
+  loaded: Record<string, FileEntry[]>
+  open: Record<string, boolean>
+  toggle: (path: string) => Promise<void>
+}
+
+function Branch({ entries, depth, loaded, open, toggle }: BranchProps) {
+  return entries.map((entry) => (
+    <div key={entry.path}>
+      <Row entry={entry} depth={depth} onFolder={() => void toggle(entry.path)} expanded={open[entry.path]} />
+      {entry.dir && open[entry.path] && (
+        <Branch entries={loaded[entry.path] ?? []} depth={depth + 1} loaded={loaded} open={open} toggle={toggle} />
+      )}
+    </div>
+  ))
+}
+
+type RowProps = { entry: FileEntry; depth?: number; hint?: string; onFolder?: () => void; expanded?: boolean }
+
+function Row({ entry, depth = 0, hint, onFolder, expanded }: RowProps) {
+  const Chevron = expanded ? ChevronDown : ChevronRight
+  return (
+    <div
+      className="file"
+      style={{ paddingLeft: 6 + depth * 12 }}
+      onClick={() => (entry.dir ? onFolder?.() : window.snowy.openFile(entry.path))}
+      title={entry.path}
+    >
+      {entry.dir ? <Chevron size={14} /> : <File size={14} />}
+      <span className="name">{entry.name}</span>
+      {hint && <span className="hint">{baseOf(hint)}</span>}
+      <button
+        className="icon reveal"
+        aria-label="Show in Finder"
+        onClick={(e) => {
+          e.stopPropagation()
+          window.snowy.reveal(entry.path)
+        }}
+      >
+        <FolderSearch size={14} />
+      </button>
+    </div>
+  )
+}

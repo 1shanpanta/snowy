@@ -4,7 +4,10 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronRight,
+  Folder,
+  FolderSearch,
   Globe,
+  Layers,
   Pause,
   Plus,
   RotateCw,
@@ -14,6 +17,7 @@ import {
 } from 'lucide-react'
 import type { AppState, Tab } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
+import FilesPanel from './FilesPanel'
 import { getSnapshot, subscribe } from './state'
 
 export default function App() {
@@ -34,9 +38,13 @@ function Shell({ state }: { state: AppState }) {
 
 function Sidebar({ state }: { state: AppState }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [view, setView] = useState<'tabs' | 'files'>('tabs')
   return (
     <aside className="sidebar">
       <div className="sidebar-top" />
+      {view === 'files' ? (
+        <FilesPanel />
+      ) : (
       <nav className="tree">
         {state.profiles.map((profile) => {
           const groups = state.groups.filter((g) => g.profileId === profile.id)
@@ -77,6 +85,17 @@ function Sidebar({ state }: { state: AppState }) {
           )
         })}
       </nav>
+      )}
+      <div className="switch">
+        <button className={view === 'tabs' ? 'on' : ''} aria-label="Tabs" onClick={() => setView('tabs')}>
+          <Layers size={15} />
+          Tabs
+        </button>
+        <button className={view === 'files' ? 'on' : ''} aria-label="Files" onClick={() => setView('files')}>
+          <Folder size={15} />
+          Files
+        </button>
+      </div>
       {state.agentsStopped && (
         <div className="stopped">
           <Pause size={14} />
@@ -116,15 +135,28 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
   )
 }
 
+/** A local file tab shows its plain path instead of a file:// address. */
+const localPath = (url: string): string | null => {
+  if (!url.startsWith('file://')) return null
+  try {
+    return decodeURIComponent(new URL(url).pathname)
+  } catch {
+    return null
+  }
+}
+
+const shownAddress = (tab: Tab | undefined): string => (tab ? (localPath(tab.url) ?? tab.url) : '')
+
 function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | undefined; profileId: string }) {
   const key = active ? `${active.id}|${active.url}` : ''
-  const [draft, setDraft] = useState(active?.url ?? '')
+  const [draft, setDraft] = useState(shownAddress(active))
   const [draftKey, setDraftKey] = useState(key)
   if (draftKey !== key) {
     setDraftKey(key)
-    setDraft(active?.url ?? '')
+    setDraft(shownAddress(active))
   }
   const closedCount = state.closedCount[profileId] ?? 0
+  const filePath = active ? localPath(active.url) : null
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -152,6 +184,12 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
           onFocus={(e) => e.target.select()}
         />
       </form>
+      {filePath && (
+        <button className="reopen" onClick={() => window.snowy.reveal(filePath)}>
+          <FolderSearch size={14} />
+          Show in Finder
+        </button>
+      )}
       <button
         className="reopen"
         disabled={closedCount === 0}
