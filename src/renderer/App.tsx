@@ -354,14 +354,14 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       ) : (
         <InspectBar inspect={state.inspect} />
       )}
-      <InspectButton inspect={state.inspect} disabled={!active || state.home} />
+      <InspectButton inspect={state.inspect} disabled={!active || state.home || state.devices} />
       {filePath && (
         <button className="reopen" onClick={() => window.snowy.reveal(filePath)}>
           <FolderSearch size={14} />
           Show in Finder
         </button>
       )}
-      <RecordButton recording={state.recording} canRecord={active !== undefined} />
+      <RecordButton recording={state.recording} canRecord={active !== undefined && !active.sleeping} />
       <button
         className="reopen"
         disabled={closedCount === 0}

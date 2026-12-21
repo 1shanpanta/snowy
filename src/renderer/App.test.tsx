@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { byClass, event, findAll, mount, propsOf, type FakeNode } from './test-dom'
+import { byClass, byText, event, findAll, mount, propsOf, type FakeNode } from './test-dom'
 import type { AppState, Tab } from '../shared/types'
 
 const tab = (patch: Partial<Tab>): Tab => ({
@@ -60,5 +60,17 @@ describe('address bar', () => {
     expect(propsOf(addressInput(page.container)).value).toBe('/tmp/notes/plan #1.html')
     await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
     expect(navigate).toHaveBeenCalledWith('t1', url)
+  })
+})
+
+describe('toolbar buttons', () => {
+  it('Point is off while the Devices panel covers the page', async () => {
+    const page = await openApp(appState({ devices: true }))
+    expect(propsOf(byText(page.container, 'button', 'Point')).disabled).toBe(true)
+  })
+
+  it('Record is off for a sleeping tab, which has no page to record', async () => {
+    const page = await openApp(appState({ home: true, tabs: [tab({ sleeping: true })] }))
+    expect(propsOf(byClass(page.container, 'record')[0]!).disabled).toBe(true)
   })
 })
