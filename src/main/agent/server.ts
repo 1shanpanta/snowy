@@ -254,10 +254,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     for (const tab of deps.host.tabs(scope)) if (!profiles.includes(tab.profile)) scope.delete(tab.id)
   }
 
-  /** Removes the grant, cuts the client's live connections and forgets its tabs. Only ever less access. */
-  function revokeClient(client: string): boolean {
-    const revoked = deps.grants.revoke(client)
-    if (revoked) deps.saveGrants()
+  /** Cuts the client's live connections and forgets its tabs and everything it left behind. */
+  function forget(client: string): void {
     clients.delete(client)
     stopped.delete(client)
     activity.delete(client)
@@ -268,6 +266,24 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     runs.drop(client)
     cut(client)
     deps.onChange()
+  }
+
+  /** Call it after access is cut, never before: a failed write must not leave an agent connected. */
+  function saveCut(): void {
+    try {
+      deps.saveGrants()
+    } catch (error) {
+      throw new ToolError('Access was cut, but snowy could not save that. It can return after a restart.', {
+        cause: error
+      })
+    }
+  }
+
+  /** Removes the grant and cuts the client. Only ever less access. */
+  function revokeClient(client: string): boolean {
+    const revoked = deps.grants.revoke(client)
+    forget(client)
+    if (revoked) saveCut()
     return revoked
   }
 

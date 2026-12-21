@@ -94,6 +94,24 @@ describe('a new approval with fewer spaces', () => {
   })
 })
 
+describe('a revoke when the grants file cannot be written', () => {
+  it('cuts the agent first and then reports the failure', async () => {
+    let full = false
+    rig.stop()
+    rig = await new Rig().start({
+      saveGrants: () => {
+        if (full) throw new Error('ENOSPC')
+      }
+    })
+    const live = await rig.agent()
+    full = true
+    expect(() => rig.agents.revokeClient('bot')).toThrow('could not save')
+    await tick()
+    expect(live.closed).toBe(true)
+    expect(rig.agents.agents()).toEqual([])
+  })
+})
+
 describe('a device action that waits for its approval', () => {
   it('never runs when the agent is gone by the time the user allows', async () => {
     const taps: number[] = []
