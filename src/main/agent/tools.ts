@@ -22,6 +22,8 @@ export type Host = {
   closeTab(id: string): boolean
   /** The tab's page, waking it if it sleeps. */
   wc(id: string): WebContents | undefined
+  /** The newest finished download of this agent's tabs, and how many are still running. */
+  lastDownload(client: string): { path: string | null; pending: number }
 }
 
 /** An error the agent can read and act on. Anything else is hidden behind a generic message. */
@@ -143,6 +145,8 @@ export async function callTool(
       await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client)
       return pageState(wc)
     }
+    case 'last_download':
+      return host.lastDownload(session.client)
     case 'ask_user': {
       const options = Array.isArray(args['options']) ? args['options'].map(String) : []
       return askUser(String(args['question']), options)

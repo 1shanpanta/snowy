@@ -68,6 +68,11 @@ export const TOOLS = {
       options: z.array(z.string().min(1).max(80)).max(4).optional()
     }
   },
+  last_download: {
+    description:
+      'Path of the newest file this agent downloaded, and how many of its downloads are still running. Agent downloads go to Downloads/snowy/<agent>. path is null when none finished.',
+    input: {}
+  },
   action_status: {
     description: 'Result of an earlier call by its action ID. Use it after a dropped connection.',
     input: { actionId: z.string().min(1) }

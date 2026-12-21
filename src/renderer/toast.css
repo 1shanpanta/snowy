@@ -1,0 +1,5 @@
+.toast { position: fixed; left: 8px; bottom: 52px; width: 224px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 10px 10px 12px; border-radius: 10px; background: #14213a; border: 1px solid rgba(143, 194, 255, 0.3); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); -webkit-app-region: no-drag; }
+.toast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.toast-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.toast .icon { flex: none; }
+.toast-show { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px; color: #0b1220; background: var(--ice); font-weight: 600; }
