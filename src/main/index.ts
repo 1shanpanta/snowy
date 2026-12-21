@@ -4,8 +4,10 @@ import { basename, join } from 'node:path'
 import { socketPath } from '../shared/socket'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { GrantStore, type Grant } from './agent/grants'
+import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type ConnectOrigin } from './agent/server'
 import type { Host } from './agent/tools'
+import { Overlay } from './overlay'
 import { askConnect } from './prompt'
 import { CLOSED_LIMIT, TabStore } from './store'
 
@@ -27,6 +29,7 @@ const store = new TabStore(
 )
 
 let win: BrowserWindow
+let overlay: Overlay
 const views = new Map<string, WebContentsView>()
 const lastActive = new Map<string, number>()
 let shownId: string | null = null
@@ -49,6 +52,20 @@ function layout(): void {
     view.setVisible(active || agent)
     view.setBounds(active ? shown : parked)
   }
+  placeOverlay()
+}
+
+const watchedAgentTab = (): WebContentsView | undefined => {
+  const active = store.activeId ? store.get(store.activeId) : undefined
+  return active && active.owner !== null ? views.get(active.id) : undefined
+}
+
+/** The pointer overlay covers the page area while the user looks at an agent's tab. */
+function placeOverlay(): void {
+  if (!overlay) return
+  if (!watchedAgentTab() || win.isMinimized()) return overlay.place(null)
+  const c = win.getContentBounds()
+  overlay.place({ x: c.x + SIDEBAR_W, y: c.y + TOOLBAR_H, width: c.width - SIDEBAR_W, height: c.height - TOOLBAR_H })
 }
 
 function ensureView(id: string): WebContentsView | undefined {
@@ -238,6 +255,12 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
+  overlay = new Overlay(win)
+  win.on('move', placeOverlay)
+  setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
+  onAgentEvent((wcId, event) => {
+    if (watchedAgentTab()?.webContents.id === wcId) overlay.send(event)
+  })
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) void win.loadURL(devUrl)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { WebContents } from 'electron'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
+import { emitAgentEvent, isWatched } from './pointer'
 
 type Send = (method: string, params?: object) => Promise<any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -16,6 +17,7 @@ export function withCdp<T>(wc: WebContents, fn: (send: Send) => Promise<T>): Pro
   const run = async () => {
     const debuggerApi = wc.debugger
     debuggerApi.attach('1.3')
+    emitAgentEvent(wc, { kind: 'busy', on: true })
     try {
       const send: Send = (method, params) => debuggerApi.sendCommand(method, params)
       // A parked agent tab can report a zero-size viewport, where no click can hit anything.
@@ -32,6 +34,7 @@ export function withCdp<T>(wc: WebContents, fn: (send: Send) => Promise<T>): Pro
       return await fn(send)
     } finally {
       if (debuggerApi.isAttached()) debuggerApi.detach()
+      emitAgentEvent(wc, { kind: 'busy', on: false })
     }
   }
   const next = (chains.get(wc.id) ?? Promise.resolve()).then(run, run)
@@ -94,32 +97,53 @@ export async function pageState(wc: WebContents): Promise<{ url: string; title: 
   return { url: wc.getURL(), title: wc.getTitle(), outlineHash }
 }
 
-export async function clickRef(wc: WebContents, ref: number): Promise<void> {
+const CURSOR_GLIDE_MS = 260
+
+/** The middle of an element's first box, in page pixels, or null when it has none. */
+async function boxCenter(send: Send, ref: number): Promise<{ x: number; y: number } | null> {
+  const { quads } = (await send('DOM.getContentQuads', { backendNodeId: ref })) as { quads: number[][] }
+  const quad = quads[0]
+  if (!quad || quad.length < 8) return null
+  return { x: (quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4, y: (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4 }
+}
+
+/** Moves the visible pointer, and waits for it to arrive only when the user is watching. */
+async function showPointer(wc: WebContents, at: { x: number; y: number }, who: string): Promise<void> {
+  emitAgentEvent(wc, { kind: 'move', ...at, who })
+  if (isWatched(wc)) await sleep(CURSOR_GLIDE_MS)
+}
+
+export async function clickRef(wc: WebContents, ref: number, who: string): Promise<void> {
   await withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
     await send('DOM.scrollIntoViewIfNeeded', { backendNodeId: ref })
-    const { quads } = (await send('DOM.getContentQuads', { backendNodeId: ref })) as { quads: number[][] }
-    const quad = quads[0]
-    if (!quad || quad.length < 8) throw new Error('That element has no visible box')
-    const x = (quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4
-    const y = (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4
+    const point = await boxCenter(send, ref)
+    if (!point) throw new Error('That element has no visible box')
+    const { x, y } = point
+    await showPointer(wc, point, who)
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    emitAgentEvent(wc, { kind: 'click' })
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
   })
   await settle(wc)
 }
 
-export async function typeRef(wc: WebContents, ref: number, text: string, submit: boolean): Promise<void> {
+export async function typeRef(wc: WebContents, ref: number, text: string, submit: boolean, who: string): Promise<void> {
   await withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    // Only the pointer needs the box, so a field without one still gets its text.
+    await send('DOM.scrollIntoViewIfNeeded', { backendNodeId: ref }).catch(() => undefined)
+    const point = await boxCenter(send, ref).catch(() => null)
+    if (point) await showPointer(wc, point, who)
     const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
     await send('Runtime.callFunctionOn', {
       objectId: object.objectId,
       functionDeclaration: 'function(){this.focus(); if (typeof this.select === "function") this.select()}'
     })
+    emitAgentEvent(wc, { kind: 'type' })
     await send('Input.insertText', { text })
     if (submit) {
       const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }

@@ -9,14 +9,24 @@ export default defineConfig({
   },
   preload: {
     build: {
-      rollupOptions: { input: { index: 'src/preload/index.ts', prompt: 'src/preload/prompt.ts' } }
+      rollupOptions: {
+        input: {
+          index: 'src/preload/index.ts',
+          prompt: 'src/preload/prompt.ts',
+          overlay: 'src/preload/overlay.ts'
+        }
+      }
     }
   },
   renderer: {
     plugins: [react()],
     build: {
       rollupOptions: {
-        input: { index: 'src/renderer/index.html', prompt: 'src/renderer/prompt.html' }
+        input: {
+          index: 'src/renderer/index.html',
+          prompt: 'src/renderer/prompt.html',
+          overlay: 'src/renderer/overlay.html'
+        }
       }
     }
   }

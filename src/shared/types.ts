@@ -47,3 +47,12 @@ export type ConnectPrompt = {
 }
 
 export type PromptApi = { answer(allow: boolean): void }
+
+/** What the overlay draws. `x` and `y` are screen pixels from the top left of the page area. */
+export type AgentEvent =
+  | { kind: 'move'; x: number; y: number; who: string }
+  | { kind: 'click' }
+  | { kind: 'type' }
+  | { kind: 'busy'; on: boolean }
+
+export type OverlayApi = { onEvent(cb: (event: AgentEvent) => void): void }

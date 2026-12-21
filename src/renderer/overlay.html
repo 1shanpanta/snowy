@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    />
+    <title>snowy overlay</title>
+  </head>
+  <body>
+    <div id="glow"></div>
+    <div id="pointer">
+      <svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true">
+        <path
+          d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17.5 14 Z"
+          fill="#8fc2ff"
+          stroke="#ffffff"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <span id="label"></span>
+    </div>
+    <div id="ripple"></div>
+    <script type="module" src="./overlay-main.ts"></script>
+  </body>
+</html>

@@ -100,12 +100,12 @@ export async function callTool(
     }
     case 'click': {
       const { wc } = tabArg()
-      await clickRef(wc, Number(args['ref']))
+      await clickRef(wc, Number(args['ref']), session.client)
       return pageState(wc)
     }
     case 'type': {
       const { wc } = tabArg()
-      await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true)
+      await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client)
       return pageState(wc)
     }
     case 'action_status': {
