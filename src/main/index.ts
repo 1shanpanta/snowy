@@ -418,6 +418,9 @@ function wireIpc(): void {
     agentServer?.revokeClient(client)
     rmSync(clientKeyPath(client), { force: true })
   })
+  ipcMain.on('agent-add-space', (e, client, profileId) => {
+    if (fromChrome(e) && isStr(client) && isStr(profileId)) agentServer?.addProfile(client, profileId)
+  })
   ipcMain.on('open', (e, input, profileId, groupId, reuse) => {
     if (!fromChrome(e) || !isStr(input) || !isStr(profileId) || !isStr(groupId)) return
     const url = toUrl(input)

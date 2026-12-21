@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Pause, Play, ShieldOff } from 'lucide-react'
-import type { AgentInfo, AppState, Question } from '../shared/types'
+import type { AgentInfo, AppState, Profile, Question } from '../shared/types'
 
 export default function Home({ state }: { state: AppState }) {
   const names = Object.fromEntries(state.profiles.map((profile) => [profile.id, profile.name]))
@@ -20,7 +20,9 @@ export default function Home({ state }: { state: AppState }) {
         {state.agents.length === 0 ? (
           <p className="dim">No agent has access. Run snowy connect claude-code in a terminal.</p>
         ) : (
-          state.agents.map((agent) => <AgentRow key={agent.client} agent={agent} names={names} />)
+          state.agents.map((agent) => (
+            <AgentRow key={agent.client} agent={agent} names={names} spaces={state.profiles} />
+          ))
         )}
       </section>
     </main>
@@ -56,8 +58,9 @@ function QuestionCard({ question }: { question: Question }) {
   )
 }
 
-function AgentRow({ agent, names }: { agent: AgentInfo; names: Record<string, string> }) {
+function AgentRow({ agent, names, spaces }: { agent: AgentInfo; names: Record<string, string>; spaces: Profile[] }) {
   const [confirming, setConfirming] = useState(false)
+  const missing = spaces.filter((space) => !agent.profiles.includes(space.id))
   const status = agent.stopped ? 'Stopped' : (agent.step ?? (agent.connected ? 'Idle' : 'Not connected'))
   const tone = agent.stopped ? 'is-stopped' : agent.step ? 'is-working' : agent.connected ? 'is-idle' : 'is-away'
   return (
@@ -81,6 +84,23 @@ function AgentRow({ agent, names }: { agent: AgentInfo; names: Record<string, st
         </>
       ) : (
         <>
+          {missing.length > 0 && (
+            <select
+              className="add-space"
+              value=""
+              aria-label={`Add a space to ${agent.client}`}
+              onChange={(e) => window.snowy.addAgentSpace(agent.client, e.target.value)}
+            >
+              <option value="" disabled>
+                Add space
+              </option>
+              {missing.map((space) => (
+                <option key={space.id} value={space.id}>
+                  {space.name}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             className="stop"
             onClick={() => window.snowy.stopAgent(agent.client, !agent.stopped)}

@@ -69,6 +69,8 @@ export type SnowyApi = {
   stopAgent(client: string, stop: boolean): void
   /** Ends an agent's access: removes its grant and key file and closes its connections. */
   revokeAgent(client: string): void
+  /** Lets an agent use a space made after it was allowed. The grant keeps its expiry. */
+  addAgentSpace(client: string, profileId: string): void
   filesRoots(): Promise<string[]>
   filesAddRoot(): Promise<string[]>
   filesRemoveRoot(root: string): Promise<string[]>

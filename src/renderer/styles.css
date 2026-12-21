@@ -51,6 +51,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 @keyframes pulse { 50% { opacity: 0.35; } }
 .agent .stop { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.09); }
 .agent .stop:hover { background: rgba(255, 255, 255, 0.16); }
+.agent .add-space { height: 28px; padding: 0 8px; color: var(--text); font: inherit; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.09); }
+.agent .add-space:hover { background: rgba(255, 255, 255, 0.16); }
+.agent .add-space option { color: #0b1220; }
 .agent .stop.danger { color: #0b1220; background: #e0836a; font-weight: 600; }
 .agent .stop.danger:hover { background: #eb9a84; }
 
