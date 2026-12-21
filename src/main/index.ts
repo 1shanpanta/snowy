@@ -1,0 +1,229 @@
+import { app, BrowserWindow, ipcMain, Menu, WebContentsView, type IpcMainEvent } from 'electron'
+import { join } from 'node:path'
+import { NEW_TAB_URL, toUrl } from '../shared/url'
+import { CLOSED_LIMIT, TabStore } from './store'
+
+const SIDEBAR_W = 240
+const TOOLBAR_H = 48
+const SLEEP_AFTER_MS = 10 * 60_000
+
+const store = new TabStore(
+  [
+    { id: 'work', name: 'Work' },
+    { id: 'personal', name: 'Personal' },
+    { id: 'passion', name: 'Passion' }
+  ],
+  [
+    { id: 'work-main', profileId: 'work', name: 'Main' },
+    { id: 'personal-main', profileId: 'personal', name: 'Main' },
+    { id: 'passion-main', profileId: 'passion', name: 'Main' }
+  ]
+)
+
+let win: BrowserWindow
+const views = new Map<string, WebContentsView>()
+const lastActive = new Map<string, number>()
+let shownId: string | null = null
+
+function emit(): void {
+  if (!win.isDestroyed()) win.webContents.send('state', store.snapshot())
+}
+
+function layout(): void {
+  const { width, height } = win.getContentBounds()
+  const bounds = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
+  for (const view of views.values()) view.setBounds(bounds)
+}
+
+function ensureView(id: string): WebContentsView | undefined {
+  const existing = views.get(id)
+  if (existing) return existing
+  const tab = store.get(id)
+  if (!tab) return undefined
+  // Page views get no preload and a sandbox, so a page cannot reach the app's IPC.
+  const view = new WebContentsView({
+    webPreferences: { partition: `persist:${tab.profileId}`, sandbox: true, contextIsolation: true }
+  })
+  const wc = view.webContents
+  wc.on('page-title-updated', (_e, title) => {
+    if (store.update(id, { title })) emit()
+  })
+  wc.on('did-navigate', (_e, url) => {
+    if (store.update(id, { url })) emit()
+  })
+  wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+    if (isMainFrame && store.update(id, { url })) emit()
+  })
+  wc.on('page-favicon-updated', (_e, icons) => {
+    if (store.update(id, { favicon: icons[0] ?? null })) emit()
+  })
+  wc.setWindowOpenHandler(({ url }) => {
+    const current = store.get(id)
+    const target = toUrl(url)
+    if (current && target) openTab(target, current.profileId, current.groupId, true)
+    return { action: 'deny' }
+  })
+  win.contentView.addChildView(view)
+  views.set(id, view)
+  layout()
+  void wc.loadURL(tab.url).catch(() => undefined)
+  return view
+}
+
+function destroyView(id: string): void {
+  const view = views.get(id)
+  if (!view) return
+  win.contentView.removeChildView(view)
+  view.webContents.close()
+  views.delete(id)
+}
+
+function showActive(): void {
+  const id = store.activeId
+  if (shownId && shownId !== id) lastActive.set(shownId, Date.now())
+  shownId = id
+  for (const [tabId, view] of views) view.setVisible(tabId === id)
+  if (id) {
+    const view = ensureView(id)
+    view?.setVisible(true)
+    view?.webContents.focus()
+    store.update(id, { sleeping: false })
+    lastActive.set(id, Date.now())
+  }
+  emit()
+}
+
+function openTab(url: string, profileId: string, groupId: string, reuse: boolean): void {
+  if (store.open(url, profileId, groupId, reuse)) showActive()
+}
+
+function closeTab(id: string): void {
+  if (!store.close(id)) return
+  destroyView(id)
+  lastActive.delete(id)
+  showActive()
+}
+
+function reopen(profileId: string, count: number): void {
+  if (store.reopen(profileId, count).length) showActive()
+}
+
+function newTab(): void {
+  const profileId = store.activeProfileId()
+  const active = store.activeId ? store.get(store.activeId) : undefined
+  openTab(NEW_TAB_URL, profileId, active?.groupId ?? `${profileId}-main`, false)
+}
+
+function sleepIdleTabs(): void {
+  let changed = false
+  for (const [id, view] of views) {
+    if (id === store.activeId || view.webContents.isCurrentlyAudible()) continue
+    if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
+    destroyView(id)
+    store.update(id, { sleeping: true })
+    changed = true
+  }
+  if (changed) emit()
+}
+
+const isStr = (value: unknown): value is string => typeof value === 'string'
+const fromChrome = (e: IpcMainEvent) => e.sender === win.webContents
+
+function wireIpc(): void {
+  ipcMain.handle('state', (e) => (e.sender === win.webContents ? store.snapshot() : null))
+  ipcMain.on('open', (e, input, profileId, groupId, reuse) => {
+    if (!fromChrome(e) || !isStr(input) || !isStr(profileId) || !isStr(groupId)) return
+    const url = toUrl(input)
+    if (url) openTab(url, profileId, groupId, reuse === true)
+  })
+  ipcMain.on('activate', (e, id) => {
+    if (fromChrome(e) && isStr(id) && store.activate(id)) showActive()
+  })
+  ipcMain.on('close', (e, id) => {
+    if (fromChrome(e) && isStr(id)) closeTab(id)
+  })
+  ipcMain.on('reopen', (e, profileId, count) => {
+    if (!fromChrome(e) || !isStr(profileId) || typeof count !== 'number') return
+    reopen(profileId, Math.min(Math.max(1, Math.floor(count)), CLOSED_LIMIT))
+  })
+  ipcMain.on('navigate', (e, id, input) => {
+    if (!fromChrome(e) || !isStr(id) || !isStr(input)) return
+    const url = toUrl(input)
+    if (!url || !store.update(id, { url })) return
+    const view = views.get(id)
+    if (view) void view.webContents.loadURL(url).catch(() => undefined)
+    else showActive()
+    emit()
+  })
+  for (const action of ['back', 'forward', 'reload'] as const) {
+    ipcMain.on(action, (e, id) => {
+      const wc = fromChrome(e) && isStr(id) ? views.get(id)?.webContents : undefined
+      if (!wc) return
+      if (action === 'reload') wc.reload()
+      else if (action === 'back') wc.navigationHistory.goBack()
+      else wc.navigationHistory.goForward()
+    })
+  }
+}
+
+function buildMenu(): void {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      {
+        label: 'File',
+        submenu: [
+          { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
+          {
+            label: 'Close Tab',
+            accelerator: 'CmdOrCtrl+W',
+            click: () => store.activeId && closeTab(store.activeId)
+          },
+          {
+            label: 'Reopen Closed Tab',
+            accelerator: 'CmdOrCtrl+Shift+T',
+            click: () => reopen(store.activeProfileId(), 1)
+          }
+        ]
+      },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' }
+    ])
+  )
+}
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 800,
+    minHeight: 500,
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 16, y: 16 },
+    vibrancy: 'sidebar',
+    visualEffectState: 'active',
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true
+    }
+  })
+  win.on('resize', layout)
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) void win.loadURL(devUrl)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  win.webContents.once('did-finish-load', () => {
+    store.open(NEW_TAB_URL, 'personal', 'personal-main', false)
+    showActive()
+  })
+}
+
+app.whenReady().then(() => {
+  wireIpc()
+  buildMenu()
+  createWindow()
+  setInterval(sleepIdleTabs, 30_000)
+})
+app.on('window-all-closed', () => app.quit())
