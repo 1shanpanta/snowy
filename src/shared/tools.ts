@@ -60,6 +60,15 @@ export const TOOLS = {
     input: { tabId, ref, text: z.string(), submit: z.boolean().optional() },
     write: true
   },
+  attached_files: {
+    description:
+      'List the files the user attached to this agent: name, path and size. These are the only files this agent can read or upload.',
+    input: {}
+  },
+  read_attachment: {
+    description: 'Read an attached file by name. UTF-8 text only, up to 200 KB.',
+    input: { name: z.string().min(1).describe('File name from attached_files') }
+  },
   ask_user: {
     description:
       'Ask the user a question. It appears on snowy Home and waits up to 30 minutes for the answer. Give 2 to 4 short options when you can. Returns { kind, text }.',

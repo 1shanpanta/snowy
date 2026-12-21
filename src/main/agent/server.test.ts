@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -256,5 +256,88 @@ describe('revoke', () => {
     const admin = await Peer.open(path)
     expect(await admin.send('revoke', { client: 'nobody' })).toMatchObject({ ok: true, result: { revoked: false } })
     admin.close()
+  })
+})
+
+describe('attached files', () => {
+  /** A real file next to the socket, so its path is already a real path. */
+  const makeFile = (name: string, content: string | Buffer = 'hello') => {
+    const file = join(realpathSync(dir), name)
+    writeFileSync(file, content)
+    return { path: file, size: statSync(file).size }
+  }
+
+  it('shows an agent only the files attached to it, and reads them as text', async () => {
+    const first = await pair('first-agent')
+    const second = await pair('second-agent')
+    expect(agents.attach('first-agent', makeFile('notes.txt', 'line one'))).toMatchObject({ ok: true })
+    expect(await first.live.send('attached_files', {})).toMatchObject({
+      ok: true,
+      result: [{ name: 'notes.txt', size: 8 }]
+    })
+    expect(await first.live.send('read_attachment', { name: 'notes.txt' })).toMatchObject({
+      ok: true,
+      result: { name: 'notes.txt', text: 'line one' }
+    })
+    expect(await second.live.send('attached_files', {})).toMatchObject({ ok: true, result: [] })
+    expect(await second.live.send('read_attachment', { name: 'notes.txt' })).toMatchObject({ ok: false })
+  })
+
+  it('never reads a path, only a name that was attached', async () => {
+    const { live } = await pair('claude-code')
+    agents.attach('claude-code', makeFile('a.txt'))
+    const other = makeFile('b.txt')
+    expect(await live.send('read_attachment', { name: other.path })).toMatchObject({ ok: false })
+    expect(await live.send('read_attachment', { name: 'b.txt' })).toMatchObject({ ok: false })
+  })
+
+  it('says a binary file is not text', async () => {
+    const { live } = await pair('claude-code')
+    agents.attach('claude-code', makeFile('data.bin', Buffer.from([1, 0, 2])))
+    expect(await live.send('read_attachment', { name: 'data.bin' })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('not UTF-8 text')
+    })
+  })
+
+  it('refuses a client that has no grant, is stopped, or is paused', async () => {
+    await pair('claude-code')
+    expect(agents.attach('stranger', makeFile('a.txt')).ok).toBe(false)
+    agents.setClientStopped('claude-code', true)
+    expect(agents.attach('claude-code', makeFile('a.txt')).ok).toBe(false)
+    agents.setClientStopped('claude-code', false)
+    agents.setPaused(true)
+    expect(agents.attach('claude-code', makeFile('a.txt')).ok).toBe(false)
+  })
+
+  it('clears the files of a revoked agent only', async () => {
+    await pair('first-agent')
+    await pair('second-agent')
+    agents.attach('first-agent', makeFile('a.txt'))
+    agents.attach('second-agent', makeFile('a.txt'))
+    const admin = await Peer.open(path)
+    await admin.send('revoke', { client: 'first-agent' })
+    expect(agents.attached('first-agent')).toEqual([])
+    expect(agents.attached('second-agent')).toHaveLength(1)
+    admin.close()
+  })
+
+  it('clears the files of a stopped agent, and they stay gone after it resumes', async () => {
+    await pair('claude-code')
+    agents.attach('claude-code', makeFile('a.txt'))
+    agents.setClientStopped('claude-code', true)
+    expect(agents.attached('claude-code')).toEqual([])
+    agents.setClientStopped('claude-code', false)
+    expect(agents.attached('claude-code')).toEqual([])
+  })
+
+  it('clears every agent when the kill switch is on', async () => {
+    await pair('first-agent')
+    await pair('second-agent')
+    agents.attach('first-agent', makeFile('a.txt'))
+    agents.attach('second-agent', makeFile('b.txt'))
+    agents.setPaused(true)
+    expect(agents.attached('first-agent')).toEqual([])
+    expect(agents.attached('second-agent')).toEqual([])
   })
 })

@@ -74,6 +74,8 @@ export type SnowyApi = {
   filesSearch(root: string, query: string): Promise<FileEntry[]>
   openFile(path: string): void
   reveal(path: string): void
+  /** Opens the right-click menu of a files panel row. */
+  filesMenu(path: string): void
   /** Opens the tab's right-click menu: share it with an agent, or take it back. */
   tabMenu(tabId: string): void
   /** Makes a space and opens a tab in it. */
@@ -87,6 +89,7 @@ export type SnowyApi = {
 export type PromptData =
   | { kind: 'connect'; client: string; profiles: string[]; hours: number; from: string; folder: string }
   | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null }
+  | { kind: 'attach'; client: string; name: string; size: number }
 
 export type PromptApi = { answer(allow: boolean): void }
 

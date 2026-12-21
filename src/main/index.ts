@@ -14,6 +14,8 @@ import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
+import { wireFileMenu } from './file-menu'
+import { plain } from './plain'
 import { askUser } from './prompt'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
@@ -393,6 +395,15 @@ function wireTabMenu(): void {
 
 function wireIpc(): void {
   wireFilesIpc()
+  wireFileMenu({
+    win: () => win,
+    fromChrome: (sender) => sender === win.webContents,
+    roots: () => fileRoots,
+    agents: () => agentServer?.agents() ?? [],
+    attached: (client) => agentServer?.attached(client).length ?? 0,
+    attach: (client, file) => agentServer?.attach(client, file) ?? { ok: false, error: 'snowy is not ready.' },
+    confirm: (data) => askUser(data, new AbortController().signal)
+  })
   wireTabMenu()
   wireSpacesIpc()
   wirePaletteIpc()
@@ -585,8 +596,6 @@ const host: Host = {
     return view?.webContents
   }
 }
-
-const plain = (text: string) => text.replace(/\p{Cc}/gu, ' ').trim() || 'unknown'
 
 async function confirmConnect(
   client: string,

@@ -11,6 +11,10 @@ const SKIP_IN_SEARCH = new Set(['node_modules', 'Library', 'Pods', 'dist', 'out'
 const byFolderThenName = (a: FileEntry, b: FileEntry) =>
   a.dir === b.dir ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.dir ? -1 : 1
 
+/** True when a real path is a root or below one. Both sides must already be resolved. */
+export const withinRoots = (roots: string[], real: string): boolean =>
+  roots.some((root) => real === root || real.startsWith(root + sep))
+
 /** True when `path` is inside one of `roots` after symlinks and `..` are resolved. */
 export async function isInside(roots: string[], path: string): Promise<boolean> {
   let real: string
@@ -19,7 +23,7 @@ export async function isInside(roots: string[], path: string): Promise<boolean> 
   } catch {
     return false
   }
-  return roots.some((root) => real === root || real.startsWith(root + sep))
+  return withinRoots(roots, real)
 }
 
 /** The folders and files directly inside `dir`. Names that start with a dot are left out. */

@@ -1,0 +1,62 @@
+import { basename } from 'node:path'
+import { dialog, ipcMain, Menu, type BrowserWindow, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import type { AgentInfo, PromptData } from '../shared/types'
+import { AttachError, resolveAttachable } from './agent/attachment-files'
+import { MAX_ATTACHMENTS, type AttachResult } from './agent/attachments'
+import { isInside } from './files'
+import { plain } from './plain'
+
+/** What the right-click menus of the files panel need from the app. */
+export type FileMenuDeps = {
+  win(): BrowserWindow
+  /** True only for the app window, so a page can never open these menus. */
+  fromChrome(sender: WebContents): boolean
+  roots(): string[]
+  agents(): AgentInfo[]
+  attached(client: string): number
+  attach(client: string, file: { path: string; size: number }): AttachResult
+  /** Shows a card without taking focus. Resolves true only on Allow. */
+  confirm(data: PromptData): Promise<boolean>
+}
+
+type Item = MenuItemConstructorOptions
+
+export function wireFileMenu(deps: FileMenuDeps): void {
+  /** Hands a file to an agent after the user allows it on a card. */
+  async function attachTo(client: string, file: { path: string; size: number }): Promise<void> {
+    const allowed = await deps.confirm({ kind: 'attach', client, name: plain(basename(file.path)), size: file.size })
+    if (!allowed) return
+    const result = deps.attach(client, file)
+    if (!result.ok) await dialog.showMessageBox(deps.win(), { type: 'warning', message: result.error })
+  }
+
+  async function attachItem(path: string): Promise<Item> {
+    const label = 'Attach to agent'
+    let file: { path: string; size: number }
+    try {
+      file = await resolveAttachable(deps.roots(), path)
+    } catch (error) {
+      if (!(error instanceof AttachError)) throw error
+      return { label, submenu: [{ label: error.message, enabled: false }] }
+    }
+    const agents = deps.agents().filter((agent) => !agent.stopped)
+    if (agents.length === 0) return { label, submenu: [{ label: 'No agent has access', enabled: false }] }
+    return {
+      label,
+      submenu: agents.map((agent) => {
+        const full = deps.attached(agent.client) >= MAX_ATTACHMENTS
+        return {
+          label: full ? `${agent.client} (${MAX_ATTACHMENTS} files attached)` : agent.client,
+          enabled: !full,
+          click: () => void attachTo(agent.client, file)
+        }
+      })
+    }
+  }
+
+  ipcMain.on('files:menu', async (e, path) => {
+    if (!deps.fromChrome(e.sender) || typeof path !== 'string' || !(await isInside(deps.roots(), path))) return
+    const items = [await attachItem(path)]
+    Menu.buildFromTemplate(items).popup({ window: deps.win() })
+  })
+}

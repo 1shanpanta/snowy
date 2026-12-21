@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { isTool, TOOLS, type WireRequest, type WireResponse } from '../../shared/tools'
 import { lineSplitter } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
+import { type Attachment, type AttachResult, AttachmentStore } from './attachments'
 import { WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
 import { Pacer } from './pacer'
@@ -107,6 +108,10 @@ export type AgentServer = {
   setShared(client: string, tabId: string, shared: boolean): boolean
   /** The agents that can use this tab now. */
   sharedWith(tabId: string): string[]
+  /** Gives one agent a file the user approved. `file.path` must already be a checked real path. */
+  attach(client: string, file: { path: string; size: number }): AttachResult
+  /** The files attached to one agent. */
+  attached(client: string): Attachment[]
   questions(): Question[]
   answer(id: string, reply: Reply): boolean
 }
@@ -119,6 +124,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const board = new QuestionBoard(() => deps.onChange())
   const activity = new Map<string, { step: string | null; lastAt: number }>()
   const stopped = new Set<string>()
+  const attachments = new AttachmentStore()
 
   const note = (client: string, step: string | null) => {
     activity.set(client, { step, lastAt: Date.now() })
@@ -178,6 +184,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     clients.delete(client)
     stopped.delete(client)
     activity.delete(client)
+    attachments.clear(client)
     board.drop(client)
     for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
     deps.onChange()
@@ -242,7 +249,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
           requireWrite,
           pace: (site, guarded) => state.pacer.pace(site, guarded),
-          askUser
+          askUser,
+          attachments: {
+            list: () => attachments.list(current.client),
+            find: (name) => attachments.find(current.client, name)
+          }
         })
       } finally {
         note(current.client, null)
@@ -293,6 +304,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           if (!next) return
           for (const conn of open.keys()) conn.destroy()
           for (const state of clients.values()) closeWindows(state)
+          attachments.clear()
           board.drop()
           deps.onChange()
         },
@@ -305,6 +317,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           stopped.add(client)
           const state = clients.get(client)
           if (state) closeWindows(state)
+          attachments.clear(client)
           board.drop(client)
           for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
           deps.onChange()
@@ -335,6 +348,12 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           return true
         },
         sharedWith: (tabId) => [...clients].filter(([, state]) => state.scope.has(tabId)).map(([client]) => client),
+        attach(client, file) {
+          const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
+          if (!grant || paused || stopped.has(client)) return { ok: false, error: `${client} cannot receive files now.` }
+          return attachments.add(client, file)
+        },
+        attached: (client) => attachments.list(client),
         questions: () => board.list(),
         answer: (id, reply) => board.answer(id, reply),
         // Close every client first, so quitting never leaves a live handle behind.

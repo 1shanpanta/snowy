@@ -119,6 +119,7 @@ function Row({ entry, depth = 0, hint, onFolder, expanded }: RowProps) {
       className="file"
       style={{ paddingLeft: 6 + depth * 12 }}
       onClick={() => (entry.dir ? onFolder?.() : window.snowy.openFile(entry.path))}
+      onContextMenu={() => !entry.dir && window.snowy.filesMenu(entry.path)}
       title={entry.path}
     >
       {entry.dir ? <Chevron size={14} /> : <File size={14} />}

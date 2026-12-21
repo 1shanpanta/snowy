@@ -2,6 +2,8 @@ import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
 import type { Reply } from '../../shared/types'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
+import { AttachError, readAttachmentText } from './attachment-files'
+import type { Attachment } from './attachments'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { siteFacts } from './sites'
@@ -43,9 +45,13 @@ export function webUrl(input: string): string {
  */
 export type RequireWrite = (describe: () => Promise<string>, guard: string | null) => Promise<void>
 
+/** The files the user attached to the calling agent. */
+export type Attached = { list(): Attachment[]; find(name: string): Attachment | undefined }
+
 /** What a tool call may ask of the app: the user's permission to write, and the user's answer to a question. */
 export type Hooks = {
   requireWrite: RequireWrite
+  attachments: Attached
   /** Resolves after a random pause, or throws when the site is over its per-minute cap. */
   pace: (site: string, guarded: boolean) => Promise<void>
   askUser: (question: string, options: string[]) => Promise<Reply>
@@ -72,7 +78,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, pace, askUser }: Hooks
+  { requireWrite, pace, askUser, attachments }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -142,6 +148,18 @@ export async function callTool(
       await pace(site.host, site.guard !== null)
       await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client)
       return pageState(wc)
+    }
+    case 'attached_files':
+      return attachments.list()
+    case 'read_attachment': {
+      const file = attachments.find(String(args['name']))
+      if (!file) throw new ToolError('No attached file has that name. Call attached_files.')
+      try {
+        return { name: file.name, text: await readAttachmentText(file) }
+      } catch (error) {
+        if (error instanceof AttachError) throw new ToolError(error.message)
+        throw error
+      }
     }
     case 'ask_user': {
       const options = Array.isArray(args['options']) ? args['options'].map(String) : []
