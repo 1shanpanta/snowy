@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { lineSplitter } from '../../shared/socket'
 import type { WireResponse } from '../../shared/tools'
 import { GrantStore } from './grants'
-import { startAgentServer } from './server'
+import { startAgentServer, type AgentServer } from './server'
 import type { Host } from './tools'
 
 const host = { profiles: () => [{ id: 'a', name: 'A' }] } as unknown as Host
@@ -47,6 +47,7 @@ class Peer {
 
 let dir: string
 let path: string
+let agents: AgentServer
 let stop: () => void
 let saves: number
 
@@ -64,6 +65,7 @@ beforeEach(async () => {
     },
     path
   )
+  agents = server
   stop = () => server.stop()
 })
 
@@ -81,6 +83,47 @@ async function pair(client: string): Promise<{ key: string; live: Peer }> {
   expect((await live.send('hello', { client, key })).ok).toBe(true)
   return { key, live }
 }
+
+describe('kill switch', () => {
+  it('cuts every live client and refuses a valid key until resumed', async () => {
+    const first = await pair('first-agent')
+    const second = await pair('second-agent')
+    agents.setPaused(true)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(first.live.closed).toBe(true)
+    expect(second.live.closed).toBe(true)
+
+    const again = await Peer.open(path)
+    const refused = await again.send('hello', { client: 'first-agent', key: first.key })
+    expect(refused).toMatchObject({ ok: false, error: expect.stringContaining('stopped') })
+
+    agents.setPaused(false)
+    const resumed = await Peer.open(path)
+    expect((await resumed.send('hello', { client: 'first-agent', key: first.key })).ok).toBe(true)
+    again.close()
+    resumed.close()
+  })
+
+  it('refuses a new pairing while stopped', async () => {
+    agents.setPaused(true)
+    const asker = await Peer.open(path)
+    const response = await asker.send('connect', { client: 'late-agent', from: { cwd: '/x', parent: 'test' } })
+    expect(response.ok).toBe(false)
+    asker.close()
+  })
+
+  it('still lets a revoke through while stopped', async () => {
+    const { key } = await pair('claude-code')
+    agents.setPaused(true)
+    const admin = await Peer.open(path)
+    expect(await admin.send('revoke', { client: 'claude-code' })).toMatchObject({ ok: true, result: { revoked: true } })
+    agents.setPaused(false)
+    const again = await Peer.open(path)
+    expect((await again.send('hello', { client: 'claude-code', key })).ok).toBe(false)
+    admin.close()
+    again.close()
+  })
+})
 
 describe('revoke', () => {
   it('rejects the old key and cuts the live connection of that client', async () => {

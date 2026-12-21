@@ -1,5 +1,17 @@
 import { useState, useSyncExternalStore, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Globe, Plus, RotateCw, Snowflake, Undo2, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  Globe,
+  Pause,
+  Plus,
+  RotateCw,
+  Snowflake,
+  Undo2,
+  X
+} from 'lucide-react'
 import type { AppState, Tab } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
 import { getSnapshot, subscribe } from './state'
@@ -65,6 +77,13 @@ function Sidebar({ state }: { state: AppState }) {
           )
         })}
       </nav>
+      {state.agentsStopped && (
+        <div className="stopped">
+          <Pause size={14} />
+          <span>Agents are stopped</span>
+          <button onClick={() => window.snowy.resumeAgents()}>Resume</button>
+        </div>
+      )}
     </aside>
   )
 }

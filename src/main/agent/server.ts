@@ -57,10 +57,17 @@ const connectShape = z.object({
 const helloShape = z.object({ client: z.string(), key: z.string() })
 const revokeShape = z.object({ client: z.string() })
 
-export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop(): void }> {
+export type AgentServer = {
+  stop(): void
+  /** True is the kill switch: cut every client, end every write window, refuse all until false. */
+  setPaused(paused: boolean): void
+}
+
+export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentServer> {
   const clients = new Map<string, ClientState>()
   let confirming = false
   let lastDenied = 0
+  let paused = false
 
   const stateFor = (client: string): ClientState => {
     let state = clients.get(client)
@@ -128,6 +135,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
       return null
     }
     const fail = (error: string): WireResponse => ({ id: request.id, ok: false, error })
+    // Only less access is allowed while stopped, so a revoke still works.
+    if (paused && request.tool !== 'revoke') return fail('Agents are stopped. The user must resume them in snowy.')
     try {
       if (request.tool === 'connect') return { id: request.id, ok: true, result: await connect(request.args, gone) }
       if (request.tool === 'revoke') return { id: request.id, ok: true, result: revoke(request.args) }
@@ -198,6 +207,12 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
     server.listen(path, () => {
       chmodSync(path, 0o600)
       resolve({
+        setPaused(next) {
+          paused = next
+          if (!next) return
+          for (const conn of open.keys()) conn.destroy()
+          for (const state of clients.values()) state.gate = new WriteGate()
+        },
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {
           for (const conn of open.keys()) conn.destroy()

@@ -15,7 +15,8 @@ const api: SnowyApi = {
   navigate: (tabId, input) => ipcRenderer.send('navigate', tabId, input),
   back: (tabId) => ipcRenderer.send('back', tabId),
   forward: (tabId) => ipcRenderer.send('forward', tabId),
-  reload: (tabId) => ipcRenderer.send('reload', tabId)
+  reload: (tabId) => ipcRenderer.send('reload', tabId),
+  resumeAgents: () => ipcRenderer.send('resume-agents')
 }
 
 contextBridge.exposeInMainWorld('snowy', api)

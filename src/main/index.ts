@@ -2,10 +2,11 @@ import { app, BrowserWindow, ipcMain, Menu, WebContentsView, type IpcMainEvent }
 import { readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { socketPath } from '../shared/socket'
+import type { AppState } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
-import { startAgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
+import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
 import { Overlay } from './overlay'
 import { askUser } from './prompt'
@@ -34,8 +35,12 @@ const views = new Map<string, WebContentsView>()
 const lastActive = new Map<string, number>()
 let shownId: string | null = null
 
+let agentsStopped = false
+
+const appState = (): AppState => ({ ...store.snapshot(), agentsStopped })
+
 function emit(): void {
-  if (!win.isDestroyed()) win.webContents.send('state', store.snapshot())
+  if (!win.isDestroyed()) win.webContents.send('state', appState())
 }
 
 /**
@@ -174,7 +179,10 @@ const isStr = (value: unknown): value is string => typeof value === 'string'
 const fromChrome = (e: IpcMainEvent) => e.sender === win.webContents
 
 function wireIpc(): void {
-  ipcMain.handle('state', (e) => (e.sender === win.webContents ? store.snapshot() : null))
+  ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
+  ipcMain.on('resume-agents', (e) => {
+    if (fromChrome(e)) setAgentsStopped(false)
+  })
   ipcMain.on('open', (e, input, profileId, groupId, reuse) => {
     if (!fromChrome(e) || !isStr(input) || !isStr(profileId) || !isStr(groupId)) return
     const url = toUrl(input)
@@ -232,9 +240,29 @@ function buildMenu(): void {
       },
       { role: 'editMenu' },
       { role: 'viewMenu' },
+      {
+        label: 'Agents',
+        submenu: [
+          {
+            label: 'Stop All Agents',
+            accelerator: 'CmdOrCtrl+Shift+.',
+            enabled: !agentsStopped,
+            click: () => setAgentsStopped(true)
+          },
+          { label: 'Resume Agents', enabled: agentsStopped, click: () => setAgentsStopped(false) }
+        ]
+      },
       { role: 'windowMenu' }
     ])
   )
+}
+
+/** The kill switch. Stopping cuts every agent at once. Only the user resumes, from inside snowy. */
+function setAgentsStopped(stopped: boolean): void {
+  agentsStopped = stopped
+  agentServer?.setPaused(stopped)
+  buildMenu()
+  emit()
 }
 
 function createWindow(): void {
@@ -355,7 +383,7 @@ function confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean
   )
 }
 
-let agentServer: { stop(): void } | undefined
+let agentServer: AgentServer | undefined
 
 async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())

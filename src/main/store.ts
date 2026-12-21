@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AppState, ClosedTab, Group, Profile, Tab } from '../shared/types'
+import type { ClosedTab, Group, Profile, Tab, TabState } from '../shared/types'
 import { sameUrl } from '../shared/url'
 
 export const CLOSED_LIMIT = 5
@@ -103,7 +103,7 @@ export class TabStore {
     return true
   }
 
-  snapshot(): AppState {
+  snapshot(): TabState {
     return {
       profiles: this.profiles,
       groups: this.groups,

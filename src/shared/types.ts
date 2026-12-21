@@ -15,13 +15,16 @@ export type Tab = {
 
 export type ClosedTab = { url: string; title: string; groupId: string }
 
-export type AppState = {
+export type TabState = {
   profiles: Profile[]
   groups: Group[]
   tabs: Tab[]
   activeTabId: string | null
   closedCount: Record<string, number>
 }
+
+/** The tabs, plus whether the user has stopped every agent. */
+export type AppState = TabState & { agentsStopped: boolean }
 
 export type SnowyApi = {
   getState(): Promise<AppState>
@@ -34,6 +37,8 @@ export type SnowyApi = {
   back(tabId: string): void
   forward(tabId: string): void
   reload(tabId: string): void
+  /** Lets agents connect again after the user stopped them. */
+  resumeAgents(): void
 }
 
 /** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */
