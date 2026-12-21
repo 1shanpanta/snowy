@@ -39,6 +39,7 @@ const connectShape = z.object({
   from: z.object({ cwd: z.string().max(300), parent: z.string().max(100) }).optional()
 })
 const helloShape = z.object({ client: z.string(), key: z.string() })
+const revokeShape = z.object({ client: z.string() })
 
 export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop(): void }> {
   const clients = new Map<string, ClientState>()
@@ -85,6 +86,20 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
     return { key, profiles: known, expiresAt: Date.now() + GRANT_TTL_MS }
   }
 
+  const open = new Map<net.Socket, { current: AgentSession | null }>()
+
+  /** Removes the grant, cuts the client's live connections and forgets its tabs. Only ever less access. */
+  function revoke(raw: unknown): { revoked: boolean } {
+    const parsed = revokeShape.safeParse(raw)
+    if (!parsed.success) throw new ToolError('Give the client name to revoke.')
+    const { client } = parsed.data
+    const revoked = deps.grants.revoke(client)
+    if (revoked) deps.saveGrants()
+    clients.delete(client)
+    for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
+    return { revoked }
+  }
+
   async function handle(
     line: string,
     session: { current: AgentSession | null },
@@ -99,6 +114,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
     const fail = (error: string): WireResponse => ({ id: request.id, ok: false, error })
     try {
       if (request.tool === 'connect') return { id: request.id, ok: true, result: await connect(request.args, gone) }
+      if (request.tool === 'revoke') return { id: request.id, ok: true, result: revoke(request.args) }
       if (request.tool === 'hello') {
         const hello = helloShape.safeParse(request.args)
         const grant = hello.success ? deps.grants.verify(hello.data.client, hello.data.key) : null
@@ -124,15 +140,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
     }
   }
 
-  const open = new Set<net.Socket>()
   const server = net.createServer((conn) => {
-    open.add(conn)
+    const session = { current: null as AgentSession | null }
+    open.set(conn, session)
     const gone = new AbortController()
     conn.on('close', () => {
       open.delete(conn)
       gone.abort()
     })
-    const session = { current: null as AgentSession | null }
     const feed = lineSplitter((line) => {
       void handle(line, session, gone.signal).then((response) => {
         if (response && !conn.destroyed) conn.write(JSON.stringify(response) + '\n')
@@ -158,7 +173,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
       resolve({
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {
-          for (const conn of open) conn.destroy()
+          for (const conn of open.keys()) conn.destroy()
           server.close()
           rmSync(path, { force: true })
         }

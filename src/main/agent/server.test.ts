@@ -1,0 +1,112 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import net from 'node:net'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { lineSplitter } from '../../shared/socket'
+import type { WireResponse } from '../../shared/tools'
+import { GrantStore } from './grants'
+import { startAgentServer } from './server'
+import type { Host } from './tools'
+
+const host = { profiles: () => [{ id: 'a', name: 'A' }] } as unknown as Host
+
+class Peer {
+  closed = false
+  private pending = new Map<number, (r: WireResponse) => void>()
+  private nextId = 1
+
+  private constructor(private conn: net.Socket) {
+    conn.on(
+      'data',
+      lineSplitter((line) => {
+        const response = JSON.parse(line) as WireResponse
+        this.pending.get(response.id)?.(response)
+      })
+    )
+    conn.on('close', () => (this.closed = true))
+  }
+
+  static open(path: string): Promise<Peer> {
+    return new Promise((resolve) => {
+      const conn = net.connect(path, () => resolve(new Peer(conn)))
+    })
+  }
+
+  send(tool: string, args: unknown): Promise<WireResponse> {
+    const id = this.nextId++
+    return new Promise((resolve) => {
+      this.pending.set(id, resolve)
+      this.conn.write(JSON.stringify({ id, tool, args }) + '\n')
+    })
+  }
+
+  close(): void {
+    this.conn.destroy()
+  }
+}
+
+let dir: string
+let path: string
+let stop: () => void
+let saves: number
+
+beforeEach(async () => {
+  dir = mkdtempSync('/tmp/snowy-test-')
+  path = join(dir, 'agent.sock')
+  saves = 0
+  const server = await startAgentServer(
+    { host, grants: new GrantStore(), saveGrants: () => saves++, confirmConnect: async () => true, writeEnabled: false },
+    path
+  )
+  stop = () => server.stop()
+})
+
+afterEach(() => {
+  stop()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+async function pair(client: string): Promise<{ key: string; live: Peer }> {
+  const asker = await Peer.open(path)
+  const granted = await asker.send('connect', { client, from: { cwd: '/x', parent: 'test' } })
+  asker.close()
+  const key = (granted.ok ? (granted.result as { key: string }) : { key: '' }).key
+  const live = await Peer.open(path)
+  expect((await live.send('hello', { client, key })).ok).toBe(true)
+  return { key, live }
+}
+
+describe('revoke', () => {
+  it('rejects the old key and cuts the live connection of that client', async () => {
+    const { key, live } = await pair('claude-code')
+    const admin = await Peer.open(path)
+    const response = await admin.send('revoke', { client: 'claude-code' })
+    expect(response).toMatchObject({ ok: true, result: { revoked: true } })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(live.closed).toBe(true)
+    const again = await Peer.open(path)
+    expect((await again.send('hello', { client: 'claude-code', key })).ok).toBe(false)
+    expect(saves).toBeGreaterThan(1)
+    admin.close()
+    again.close()
+  })
+
+  it('leaves another client connected', async () => {
+    const first = await pair('first-agent')
+    const second = await pair('second-agent')
+    const admin = await Peer.open(path)
+    await admin.send('revoke', { client: 'first-agent' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(first.live.closed).toBe(true)
+    expect(second.live.closed).toBe(false)
+    expect((await second.live.send('list_profiles', {})).ok).toBe(true)
+    admin.close()
+    second.live.close()
+  })
+
+  it('says so when the client had no access', async () => {
+    const admin = await Peer.open(path)
+    expect(await admin.send('revoke', { client: 'nobody' })).toMatchObject({ ok: true, result: { revoked: false } })
+    admin.close()
+  })
+})

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { parseToolArgs } from '../shared/args'
 import { clientKeyPath } from '../shared/socket'
@@ -11,6 +11,7 @@ import { requestOnce, SnowyClient } from './client'
 const USAGE = `snowy: drive the snowy browser from a terminal or an agent.
 
   snowy connect <client> [--profiles work,personal]   ask the user for access (one time)
+  snowy revoke <client>                                remove its access and close its connections
   snowy mcp --client <client>                          serve the tools over stdio MCP
   snowy tools                                          list the tools
   snowy <tool> key=value ... [--client <client>]       call a tool, print JSON
@@ -73,6 +74,26 @@ async function main(argv: string[]): Promise<number> {
     writeFileSync(path, grant.key + '\n', { mode: 0o600 })
     console.log(`Connected as "${name}" to ${grant.profiles.join(', ')} until ${new Date(grant.expiresAt).toLocaleString()}.`)
     console.log(`MCP command for an agent: snowy mcp --client ${name}`)
+    return 0
+  }
+
+  if (command === 'revoke') {
+    const name = words[0]
+    if (!name) {
+      console.error('Usage: snowy revoke <client>')
+      return 2
+    }
+    const response = await requestOnce('revoke', { client: name })
+    if (!response.ok) {
+      console.error(response.error)
+      return 1
+    }
+    rmSync(clientKeyPath(name), { force: true })
+    console.log(
+      (response.result as { revoked: boolean }).revoked
+        ? `Revoked "${name}". Its open connections are closed.`
+        : `"${name}" had no access.`
+    )
     return 0
   }
 
