@@ -126,6 +126,10 @@ function ensureView(id: string): WebContentsView | undefined {
     }
   })
   const wc = view.webContents
+  wc.setAudioMuted(tab.muted)
+  wc.on('audio-state-changed', ({ audible }) => {
+    if (store.update(id, { audible })) emit()
+  })
   wc.on('page-title-updated', (_e, title) => {
     if (store.update(id, { title })) emit()
   })
@@ -427,6 +431,13 @@ function wireIpc(): void {
   })
   ipcMain.on('activate', (e, id) => {
     if (fromChrome(e) && isStr(id) && store.activate(id)) showActive()
+  })
+  ipcMain.on('tab-mute', (e, id, muted) => {
+    if (!fromChrome(e) || !isStr(id) || typeof muted !== 'boolean') return
+    const wc = views.get(id)?.webContents
+    if (!wc || !store.update(id, { muted })) return
+    wc.setAudioMuted(muted)
+    emit()
   })
   ipcMain.on('close', (e, id) => {
     if (fromChrome(e) && isStr(id)) closeTab(id)

@@ -10,7 +10,7 @@ const MAX_NAME = 40
 /** A space name: trimmed, one line, at most 40 characters. Empty text gives null. */
 const cleanName = (name: string): string | null => name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) || null
 
-type TabPatch = Partial<Pick<Tab, 'url' | 'title' | 'favicon' | 'sleeping'>>
+type TabPatch = Partial<Pick<Tab, 'url' | 'title' | 'favicon' | 'sleeping' | 'audible' | 'muted'>>
 
 /** Pure tab model: no Electron imports, so it can be tested alone. */
 export class TabStore {
@@ -170,7 +170,7 @@ export class TabStore {
         this.groups.find((g) => g.id === tab.groupId && g.profileId === tab.profileId) ??
         this.groups.find((g) => g.profileId === tab.profileId)
       if (!group || !known(tab.profileId) || this.get(tab.id)) continue
-      this.tabs.push({ ...tab, groupId: group.id, sleeping: true, owner: null })
+      this.tabs.push({ ...tab, groupId: group.id, sleeping: true, owner: null, audible: false, muted: false })
     }
     const active = saved.activeTabId ? this.get(saved.activeTabId) : undefined
     this.activeTabId = active?.id ?? this.tabs.at(-1)?.id ?? null
@@ -207,7 +207,9 @@ export class TabStore {
       title,
       favicon: null,
       sleeping: false,
-      owner
+      owner,
+      audible: false,
+      muted: owner !== null
     }
     this.tabs.push(tab)
     return tab

@@ -11,6 +11,10 @@ export type Tab = {
   sleeping: boolean
   /** Name of the agent that opened the tab, or null for a tab the user opened. */
   owner: string | null
+  /** The page makes sound now. Set by main from the page's audio state. */
+  audible: boolean
+  /** The page's sound is off. A tab an agent opened starts muted. */
+  muted: boolean
 }
 
 export type ClosedTab = { url: string; title: string; groupId: string }
@@ -61,6 +65,7 @@ export type SnowyApi = {
   back(tabId: string): void
   forward(tabId: string): void
   reload(tabId: string): void
+  setTabMuted(tabId: string, muted: boolean): void
   /** Lets agents connect again after the user stopped them. */
   resumeAgents(): void
   setHome(open: boolean): void

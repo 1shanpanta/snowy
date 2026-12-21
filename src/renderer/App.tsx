@@ -14,6 +14,8 @@ import {
   RotateCw,
   Snowflake,
   Undo2,
+  Volume2,
+  VolumeX,
   X
 } from 'lucide-react'
 import type { AppState, Tab } from '../shared/types'
@@ -186,6 +188,18 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
         <Globe size={14} />
       )}
       <span className="title">{tab.title || tab.url}</span>
+      {tab.audible && (
+        <button
+          className="icon sound"
+          aria-label={tab.muted ? 'Unmute tab' : 'Mute tab'}
+          onClick={(e) => {
+            e.stopPropagation()
+            window.snowy.setTabMuted(tab.id, !tab.muted)
+          }}
+        >
+          {tab.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+        </button>
+      )}
       <button
         className="icon close"
         aria-label="Close tab"

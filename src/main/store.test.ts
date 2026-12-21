@@ -52,6 +52,19 @@ describe('agent tabs', () => {
     expect(store.ensureGroup('work', 'Agent: claude')?.id).toBe(first?.id)
     expect(store.ensureGroup('nope', 'Agent: claude')).toBeNull()
   })
+  it('starts an agent tab muted and a user tab with sound', () => {
+    const mine = store.open('https://a.com', 'work', 'work-main', false)!
+    const group = store.ensureGroup('work', 'Agent: claude')!
+    const agent = store.open('https://b.com', 'work', group.id, false, { activate: false, owner: 'claude' })!
+    expect(agent.muted).toBe(true)
+    expect(mine.muted).toBe(false)
+  })
+  it('opens a reopened agent tab with sound, because the user owns it now', () => {
+    const group = store.ensureGroup('work', 'Agent: claude')!
+    const tab = store.open('https://b.com', 'work', group.id, false, { owner: 'claude' })!
+    store.close(tab.id)
+    expect(store.reopen('work', 1)[0]?.muted).toBe(false)
+  })
   it('restores a closed agent tab as a tab the user owns', () => {
     const group = store.ensureGroup('work', 'Agent: claude')!
     const tab = store.open('https://b.com', 'work', group.id, false, { owner: 'claude' })!
