@@ -14,6 +14,7 @@ import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
+import { createTabSaver, readTabs } from './persist'
 import { askUser } from './prompt'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
@@ -34,6 +35,11 @@ function loadSpaces(): Profile[] {
 
 const initialSpaces = loadSpaces()
 const store = new TabStore(initialSpaces, mainGroups(initialSpaces))
+
+const tabsFile = () => join(app.getPath('userData'), 'tabs.json')
+const tabsError = (error: unknown) => console.error('snowy: tabs file', error)
+store.restore(readTabs(tabsFile(), tabsError))
+const tabSaver = createTabSaver(tabsFile(), () => store.saveState(), 1000, tabsError)
 
 function saveSpaces(): void {
   writeFileSync(spacesFile(), JSON.stringify(store.snapshot().profiles), { mode: 0o600 })
@@ -59,6 +65,7 @@ const appState = (): AppState => ({
 })
 
 function emit(): void {
+  tabSaver.schedule()
   if (!win.isDestroyed()) win.webContents.send('state', appState())
 }
 
@@ -524,7 +531,10 @@ function createWindow(): void {
   if (devUrl) void win.loadURL(devUrl)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
   win.webContents.once('did-finish-load', () => {
-    store.open(NEW_TAB_URL, 'personal', 'personal-main', false)
+    if (store.snapshot().tabs.length === 0) {
+      const profileId = store.activeProfileId()
+      store.open(NEW_TAB_URL, profileId, `${profileId}-main`, false)
+    }
     showActive()
   })
 }
@@ -635,5 +645,8 @@ if (!app.requestSingleInstanceLock()) {
     setInterval(sleepIdleTabs, 30_000)
   })
 }
-app.on('before-quit', () => agentServer?.stop())
+app.on('before-quit', () => {
+  tabSaver.flush()
+  agentServer?.stop()
+})
 app.on('window-all-closed', () => app.quit())
