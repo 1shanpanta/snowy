@@ -12,8 +12,8 @@ import { eligibleAgents } from './agent/inbox'
 import { loadRecipes } from './agent/recipes'
 import { agentCommand } from '../shared/agents'
 import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
-import { searchBookmarks, type Bookmark } from '../shared/bookmarks'
-import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile } from './bookmarks'
+import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
+import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
 import { opensInTab } from '../shared/filetype'
 import { localPort, sameSource } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
@@ -585,8 +585,49 @@ function importBookmarks(path: string, from: string): void {
   }
 }
 
+/** Saves the list first, so the panel never shows a change that is not on disk. */
+function setBookmarks(next: Bookmark[]): boolean {
+  try {
+    saveBookmarks(bookmarksFile(), next)
+  } catch (error) {
+    notify(`Could not save the bookmarks: ${(error as Error).message}`)
+    return false
+  }
+  bookmarks = next
+  win.webContents.send('bookmarks:changed')
+  return true
+}
+
+/** One press can remove many bookmarks, so a folder asks first. */
+async function removeBookmarkFolder(folder: string[]): Promise<void> {
+  const count = bookmarks.filter((bookmark) => inFolder(bookmark, folder)).length
+  if (count === 0) return
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: `Delete the folder "${folder.at(-1)}"?`,
+    detail: `Its ${count} bookmark${count === 1 ? ' is' : 's are'} removed from snowy. This cannot be undone.`,
+    buttons: ['Cancel', 'Delete'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  if (response === 1) setBookmarks(bookmarks.filter((bookmark) => !inFolder(bookmark, folder)))
+}
+
 function wireBookmarksIpc(): void {
   ipcMain.handle('bookmarks:list', (e) => (fromChrome(e) ? bookmarks : []))
+  ipcMain.on('bookmarks:remove', (e, key) => {
+    if (fromChrome(e) && isStr(key)) setBookmarks(removeBookmark(bookmarks, key))
+  })
+  ipcMain.on('bookmarks:remove-folder', (e, folder) => {
+    if (fromChrome(e) && Array.isArray(folder) && folder.every(isStr)) void removeBookmarkFolder(folder)
+  })
+  ipcMain.handle('bookmarks:edit', (e, key, title, url) => {
+    if (!fromChrome(e) || !isStr(key) || !isStr(title) || !isStr(url)) return false
+    const result = editBookmark(bookmarks, key, title, url)
+    if ('all' in result) return setBookmarks(result.all)
+    notify(result.error)
+    return false
+  })
   ipcMain.on('bookmarks:import-menu', (e) => {
     if (!fromChrome(e)) return
     const sources = findBookmarkSources(app.getPath('appData'))

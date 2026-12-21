@@ -61,6 +61,7 @@
 | `App.tsx` | Sidebar, spaces, tabs, toolbar. |
 | `Home.tsx` | Agents, questions, the Review queue and recipe progress. |
 | `ReviewQueue.tsx`, `RecipeRuns.tsx` | The two Home lists. |
+| `BookmarksPanel.tsx` | Bookmark folders, search, import, edit and delete. |
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
 | `VideoViewer.tsx` | The video review page. |
