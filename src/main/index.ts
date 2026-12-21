@@ -231,11 +231,13 @@ async function loadRoots(): Promise<void> {
 
 const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
 
-function openFileTab(path: string): void {
+function openUrlTab(url: string): void {
   const profileId = store.activeProfileId()
   const active = store.activeId ? store.get(store.activeId) : undefined
-  openTab(pathToFileURL(path).href, profileId, active?.groupId ?? `${profileId}-main`, true)
+  openTab(url, profileId, active?.groupId ?? `${profileId}-main`, true)
 }
+
+const openFileTab = (path: string): void => openUrlTab(pathToFileURL(path).href)
 
 function togglePalette(): void {
   const snapshot = store.snapshot()
@@ -404,7 +406,8 @@ function wireIpc(): void {
     agents: () => agentServer?.agents() ?? [],
     attached: (client) => agentServer?.attached(client).length ?? 0,
     attach: (client, file) => agentServer?.attach(client, file) ?? { ok: false, error: 'snowy is not ready.' },
-    confirm: (data) => askUser(data, new AbortController().signal)
+    confirm: (data) => askUser(data, new AbortController().signal),
+    openUrl: openUrlTab
   })
   wireTabMenu()
   wireSpacesIpc()

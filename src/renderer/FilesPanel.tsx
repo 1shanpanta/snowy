@@ -68,7 +68,12 @@ export default function FilesPanel() {
           roots.map((root) => (
             <section key={root}>
               <div className="root">
-                <button className="root-name" onClick={() => void toggle(root)} title={root}>
+                <button
+                  className="root-name"
+                  onClick={() => void toggle(root)}
+                  onContextMenu={() => window.snowy.filesMenu(root)}
+                  title={root}
+                >
                   {open[root] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                   {baseOf(root)}
                 </button>
@@ -125,7 +130,7 @@ function Row({ entry, depth = 0, hint, onFolder, expanded }: RowProps) {
         e.preventDefault()
         window.snowy.filesDrag(entry.path)
       }}
-      onContextMenu={() => !entry.dir && window.snowy.filesMenu(entry.path)}
+      onContextMenu={() => window.snowy.filesMenu(entry.path)}
       title={entry.path}
     >
       {entry.dir ? <Chevron size={14} /> : <File size={14} />}

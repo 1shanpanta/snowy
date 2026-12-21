@@ -1,9 +1,11 @@
+import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { dialog, ipcMain, Menu, type BrowserWindow, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import type { AgentInfo, PromptData } from '../shared/types'
 import { AttachError, resolveAttachable } from './agent/attachment-files'
 import { MAX_ATTACHMENTS, type AttachResult } from './agent/attachments'
 import { isInside } from './files'
+import { githubRepoUrl, openInCursor } from './folder-actions'
 import { plain } from './plain'
 
 /** What the right-click menus of the files panel need from the app. */
@@ -17,6 +19,8 @@ export type FileMenuDeps = {
   attach(client: string, file: { path: string; size: number }): AttachResult
   /** Shows a card without taking focus. Resolves true only on Allow. */
   confirm(data: PromptData): Promise<boolean>
+  /** Opens a page as a tab in the active space. */
+  openUrl(url: string): void
 }
 
 type Item = MenuItemConstructorOptions
@@ -54,9 +58,27 @@ export function wireFileMenu(deps: FileMenuDeps): void {
     }
   }
 
+  async function folderItems(path: string): Promise<Item[]> {
+    const items: Item[] = [
+      {
+        label: 'Open in Cursor',
+        click: () =>
+          void openInCursor(path).catch(() =>
+            dialog.showMessageBox(deps.win(), { type: 'warning', message: 'Cursor did not open. Is it installed?' })
+          )
+      }
+    ]
+    const repo = await githubRepoUrl(path)
+    if (repo) items.push({ label: 'Open repo on GitHub', click: () => deps.openUrl(repo) })
+    return items
+  }
+
   ipcMain.on('files:menu', async (e, path) => {
     if (!deps.fromChrome(e.sender) || typeof path !== 'string' || !(await isInside(deps.roots(), path))) return
-    const items = [await attachItem(path)]
+    // The row's own claim of file or folder is not trusted: the disk decides.
+    const info = await stat(path).catch(() => null)
+    if (!info) return
+    const items = info.isDirectory() ? await folderItems(path) : [await attachItem(path)]
     Menu.buildFromTemplate(items).popup({ window: deps.win() })
   })
 }
