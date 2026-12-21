@@ -1,0 +1,28 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { SnowyClient } from '../cli/client'
+import { TOOLS, toolDef, type ToolName } from '../shared/tools'
+
+/** Serves the snowy tools over stdio MCP. Each call is forwarded to the app over the private socket. */
+export async function runMcp(clientName: string): Promise<void> {
+  const snowy = new SnowyClient(clientName)
+  const server = new McpServer({ name: 'snowy', version: '0.1.0' })
+
+  for (const name of Object.keys(TOOLS) as ToolName[]) {
+    const def = toolDef(name)
+    server.registerTool(name, { description: def.description, inputSchema: def.input }, async (args: Record<string, unknown>) => {
+      try {
+        const response = await snowy.call(name, args)
+        const text = response.ok
+          ? JSON.stringify({ ...(response.actionId ? { actionId: response.actionId } : {}), result: response.result })
+          : response.error
+        return { content: [{ type: 'text' as const, text }], isError: !response.ok }
+      } catch (error) {
+        return { content: [{ type: 'text' as const, text: (error as Error).message }], isError: true }
+      }
+    })
+  }
+
+  await server.connect(new StdioServerTransport())
+  process.stdin.once('end', () => process.exit(0))
+}
