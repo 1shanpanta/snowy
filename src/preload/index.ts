@@ -30,7 +30,12 @@ const api: SnowyApi = {
   tabMenu: (tabId) => ipcRenderer.send('tab-menu', tabId),
   addSpace: (name) => ipcRenderer.send('space-add', name),
   renameSpace: (id, name) => ipcRenderer.send('space-rename', id, name),
-  spaceMenu: (id) => ipcRenderer.send('space-menu', id)
+  spaceMenu: (id) => ipcRenderer.send('space-menu', id),
+  onNotice(cb) {
+    const handler = (_e: unknown, text: string) => cb(text)
+    ipcRenderer.on('notice', handler)
+    return () => ipcRenderer.removeListener('notice', handler)
+  }
 }
 
 contextBridge.exposeInMainWorld('snowy', api)

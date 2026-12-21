@@ -62,6 +62,30 @@ export async function pageText(wc: WebContents): Promise<string> {
   })
 }
 
+/** Runs in an isolated world, so a page that replaces getSelection cannot change the answer. */
+const SELECTION_JS = `(() => {
+  const field = document.activeElement
+  if (field instanceof HTMLInputElement && field.type === 'password') return ''
+  return String(getSelection())
+})()`
+
+/** The text the user has selected in the page, empty when nothing is. A password field never counts. */
+export async function selectedText(wc: WebContents): Promise<string> {
+  return withCdp(wc, async (send) => {
+    const { frameTree } = (await send('Page.getFrameTree')) as { frameTree: { frame: { id: string } } }
+    const { executionContextId } = (await send('Page.createIsolatedWorld', {
+      frameId: frameTree.frame.id,
+      worldName: 'snowy'
+    })) as { executionContextId: number }
+    const out = await send('Runtime.evaluate', {
+      contextId: executionContextId,
+      expression: SELECTION_JS,
+      returnByValue: true
+    })
+    return String(out.result?.value ?? '')
+  })
+}
+
 /** A socket line may be 1 MB, and base64 is a third larger than the bytes. */
 const MAX_IMAGE_BASE64 = 700_000
 const SHOT_STEPS = [

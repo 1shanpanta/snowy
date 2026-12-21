@@ -83,6 +83,8 @@ export type SnowyApi = {
   renameSpace(id: string, name: string): void
   /** Opens the space's right-click menu, which deletes it after a confirmation. */
   spaceMenu(id: string): void
+  /** Short confirmations from main, such as "Sent to claude-code". */
+  onNotice(cb: (text: string) => void): () => void
 }
 
 /** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */

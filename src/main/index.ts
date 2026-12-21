@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { socketPath } from '../shared/socket'
 import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
+import { selectedText } from './agent/cdp'
 import { GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
@@ -15,6 +16,7 @@ import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palett
 import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { askUser } from './prompt'
+import { sendToAgent } from './send'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
 
@@ -60,6 +62,30 @@ const appState = (): AppState => ({
 
 function emit(): void {
   if (!win.isDestroyed()) win.webContents.send('state', appState())
+}
+
+/** A short confirmation in the window, such as "Sent to claude-code". */
+function notify(text: string): void {
+  if (!win.isDestroyed()) win.webContents.send('notice', text)
+}
+
+/** Sends the active tab: its address, title and the text the user selected. */
+async function sendActiveTab(): Promise<void> {
+  const tab = store.activeId ? store.get(store.activeId) : undefined
+  if (!tab || homeOpen) return notify('Open a tab to send')
+  if (!agentServer || agentsStopped) return notify('Agents are stopped')
+  const wc = views.get(tab.id)?.webContents
+  let selection = ''
+  let detail = ''
+  if (wc) {
+    try {
+      selection = await selectedText(wc)
+    } catch (error) {
+      console.error('could not read the selection', error)
+      detail = ' (selection not read)'
+    }
+  }
+  sendToAgent(win, agentServer, tab.profileId, { kind: 'tab', url: tab.url, title: tab.title, selection }, { notify, detail })
 }
 
 /**
@@ -466,7 +492,9 @@ function buildMenu(): void {
             label: 'Reopen Closed Tab',
             accelerator: 'CmdOrCtrl+Shift+T',
             click: () => reopen(store.activeProfileId(), 1)
-          }
+          },
+          { type: 'separator' },
+          { label: 'Send Tab to Agent', accelerator: 'CmdOrCtrl+Shift+S', click: () => void sendActiveTab() }
         ]
       },
       { role: 'editMenu' },
