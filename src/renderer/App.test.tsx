@@ -63,6 +63,17 @@ describe('address bar', () => {
   })
 })
 
+describe('the current space', () => {
+  it('with no tab open, is the one main reports and not the first', async () => {
+    const reopen = vi.fn()
+    const state = appState({ tabs: [], activeTabId: null, closedCount: { work: 2 }, profiles: [{ id: 'personal', name: 'Personal' }, { id: 'work', name: 'Work' }] })
+    const page = await openApp({ ...state, activeProfileId: 'work' } as AppState)
+    Object.assign(window.snowy, { reopen })
+    await page.act(() => propsOf(byText(page.container, 'button', 'Reopen')).onClick(event()))
+    expect(reopen).toHaveBeenCalledWith('work', 5)
+  })
+})
+
 describe('toolbar buttons', () => {
   it('Point is off while the Devices panel covers the page', async () => {
     const page = await openApp(appState({ devices: true }))

@@ -42,9 +42,13 @@ export default function App() {
   return state ? <Shell state={state} /> : null
 }
 
+/** The space of the tab in front. With no tab, the space main reports, which is the one last used. */
+const currentSpace = (state: AppState, active: Tab | undefined): string =>
+  active?.profileId ?? (state as AppState & { activeProfileId?: string }).activeProfileId ?? state.profiles[0]?.id ?? ''
+
 function Shell({ state }: { state: AppState }) {
   const active = state.tabs.find((tab) => tab.id === state.activeTabId)
-  const profileId = active?.profileId ?? state.profiles[0]?.id ?? ''
+  const profileId = currentSpace(state, active)
   return (
     <div className="app">
       <Sidebar state={state} />
@@ -98,9 +102,9 @@ function Sidebar({ state }: { state: AppState }) {
     setView(next)
     if (state.devices) window.snowy.setDevices(false)
   }
-  // A bookmark opens in the space of the tab in front, or in the first space.
+  // A bookmark opens in the current space.
   const activeTab = state.tabs.find((tab) => tab.id === state.activeTabId)
-  const bookmarkProfile = activeTab?.profileId ?? state.profiles[0]?.id ?? ''
+  const bookmarkProfile = currentSpace(state, activeTab)
   const bookmarkGroup = activeTab?.groupId ?? `${bookmarkProfile}-main`
   return (
     <aside className="sidebar">
