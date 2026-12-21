@@ -119,6 +119,12 @@ function Row({ entry, depth = 0, hint, onFolder, expanded }: RowProps) {
       className="file"
       style={{ paddingLeft: 6 + depth * 12 }}
       onClick={() => (entry.dir ? onFolder?.() : window.snowy.openFile(entry.path))}
+      draggable={!entry.dir}
+      onDragStart={(e) => {
+        // The page-level drag is replaced by a native file drag that main starts.
+        e.preventDefault()
+        window.snowy.filesDrag(entry.path)
+      }}
       onContextMenu={() => !entry.dir && window.snowy.filesMenu(entry.path)}
       title={entry.path}
     >

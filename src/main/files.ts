@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { readdir, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import type { FileEntry } from '../shared/types'
@@ -24,6 +25,16 @@ export async function isInside(roots: string[], path: string): Promise<boolean> 
     return false
   }
   return withinRoots(roots, real)
+}
+
+/** The real path of `path` when it is inside a root, else null. It does not wait, for a caller that must act inside a native event. */
+export function realInsideSync(roots: string[], path: string): string | null {
+  try {
+    const real = realpathSync(path)
+    return withinRoots(roots, real) ? real : null
+  } catch {
+    return null
+  }
 }
 
 /** The folders and files directly inside `dir`. Names that start with a dot are left out. */

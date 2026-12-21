@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { isInside, listDir, searchFiles } from './files'
+import { isInside, listDir, realInsideSync, searchFiles } from './files'
 
 let root: string
 
@@ -53,6 +53,38 @@ describe('searchFiles', () => {
     touch('deep', 'a.txt')
     const hits = await searchFiles(root, 'a', slowClock)
     expect(hits.length).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('realInsideSync', () => {
+  it('returns the real path of a file inside the root, through a symlink that stays inside', () => {
+    touch('real.txt')
+    symlinkSync(join(root, 'real.txt'), join(root, 'alias.txt'))
+    expect(realInsideSync([root], join(root, 'alias.txt'))).toBe(join(root, 'real.txt'))
+  })
+
+  it('returns null for a path outside, a symlink out of the root and a missing file', () => {
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'snowy-outside-')))
+    try {
+      writeFileSync(join(outside, 'secret.txt'), 's')
+      symlinkSync(join(outside, 'secret.txt'), join(root, 'link.txt'))
+      expect(realInsideSync([root], join(outside, 'secret.txt'))).toBeNull()
+      expect(realInsideSync([root], join(root, 'link.txt'))).toBeNull()
+      expect(realInsideSync([root], join(root, 'missing.txt'))).toBeNull()
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('does not treat a sibling folder with the same prefix as inside', () => {
+    const sibling = `${root}-extra`
+    mkdirSync(sibling)
+    try {
+      writeFileSync(join(sibling, 'a.txt'), 'x')
+      expect(realInsideSync([root], join(sibling, 'a.txt'))).toBeNull()
+    } finally {
+      rmSync(sibling, { recursive: true, force: true })
+    }
   })
 })
 

@@ -14,6 +14,7 @@ import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
+import { wireFileDrag } from './file-drag'
 import { wireFileMenu } from './file-menu'
 import { plain } from './plain'
 import { askUser } from './prompt'
@@ -395,6 +396,7 @@ function wireTabMenu(): void {
 
 function wireIpc(): void {
   wireFilesIpc()
+  wireFileDrag({ fromChrome: (sender) => sender === win.webContents, roots: () => fileRoots })
   wireFileMenu({
     win: () => win,
     fromChrome: (sender) => sender === win.webContents,

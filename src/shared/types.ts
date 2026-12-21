@@ -76,6 +76,8 @@ export type SnowyApi = {
   reveal(path: string): void
   /** Opens the right-click menu of a files panel row. */
   filesMenu(path: string): void
+  /** Starts a native drag of a file, so a page can take it. Call it from the row's dragstart. */
+  filesDrag(path: string): void
   /** Opens the tab's right-click menu: share it with an agent, or take it back. */
   tabMenu(tabId: string): void
   /** Makes a space and opens a tab in it. */
