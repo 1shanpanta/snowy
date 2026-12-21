@@ -1,0 +1,20 @@
+import { describe, expect, it } from 'vitest'
+import { parseToolArgs } from './args'
+
+describe('parseToolArgs', () => {
+  it('keeps text as text', () => {
+    expect(parseToolArgs('navigate', ['tabId=abc', 'url=https://a.com'])).toEqual({ tabId: 'abc', url: 'https://a.com' })
+  })
+  it('turns a numeric ref into a number', () => {
+    expect(parseToolArgs('click', ['tabId=abc', 'ref=42'])).toEqual({ tabId: 'abc', ref: 42 })
+  })
+  it('keeps a numeric string when the field is text', () => {
+    expect(parseToolArgs('type', ['tabId=1', 'ref=2', 'text=123'])).toEqual({ tabId: '1', ref: 2, text: '123' })
+  })
+  it('turns submit=true into a boolean', () => {
+    expect(parseToolArgs('type', ['tabId=a', 'ref=2', 'text=x', 'submit=true']).submit).toBe(true)
+  })
+  it('rejects a word with no equals sign', () => {
+    expect(() => parseToolArgs('navigate', ['oops'])).toThrow('key=value')
+  })
+})

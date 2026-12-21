@@ -1,0 +1,38 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+
+export type Grant = { client: string; keyHash: string; profiles: string[]; expiresAt: number }
+
+export const CLIENT_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
+
+const hash = (key: string) => createHash('sha256').update(key).digest('hex')
+
+/** One grant per client. Only the hash of the key is stored, so a leaked grants file is no key. */
+export class GrantStore {
+  private grants = new Map<string, Grant>()
+
+  constructor(initial: Grant[] = []) {
+    for (const grant of initial) this.grants.set(grant.client, grant)
+  }
+
+  create(client: string, profiles: string[], ttlMs: number, now = Date.now()): string {
+    const key = randomBytes(32).toString('base64url')
+    this.grants.set(client, { client, keyHash: hash(key), profiles, expiresAt: now + ttlMs })
+    return key
+  }
+
+  verify(client: string, key: string, now = Date.now()): Grant | null {
+    const grant = this.grants.get(client)
+    if (!grant || grant.expiresAt <= now) return null
+    const a = Buffer.from(grant.keyHash)
+    const b = Buffer.from(hash(key))
+    return a.length === b.length && timingSafeEqual(a, b) ? grant : null
+  }
+
+  revoke(client: string): boolean {
+    return this.grants.delete(client)
+  }
+
+  list(): Grant[] {
+    return [...this.grants.values()]
+  }
+}
