@@ -3,7 +3,7 @@ import { matchesGlob, relative, resolve } from 'node:path'
 import { expect, it, vi } from 'vitest'
 
 const fake = vi.hoisted(() => ({
-  drag: (_event: unknown, _path: string): void => undefined,
+  drag: undefined as unknown as (event: unknown, path: string) => void,
   icons: [] as string[]
 }))
 vi.mock('electron', () => ({
