@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type { PaletteApi } from '../shared/palette'
 import type { OverlayApi, PromptApi, SnowyApi } from '../shared/types'
 
 declare global {
@@ -6,5 +7,6 @@ declare global {
     snowy: SnowyApi
     snowyPrompt: PromptApi
     snowyOverlay: OverlayApi
+    snowyPalette: PaletteApi
   }
 }

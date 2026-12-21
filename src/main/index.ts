@@ -11,7 +11,9 @@ import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
 import { isInside, listDir, searchFiles } from './files'
+import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
+import { Palette } from './palette'
 import { askUser } from './prompt'
 import { CLOSED_LIMIT, TabStore } from './store'
 
@@ -34,6 +36,7 @@ const store = new TabStore(
 
 let win: BrowserWindow
 let overlay: Overlay
+const palette = new Palette()
 const views = new Map<string, WebContentsView>()
 const lastActive = new Map<string, number>()
 let shownId: string | null = null
@@ -225,6 +228,65 @@ function openFileTab(path: string): void {
   openTab(pathToFileURL(path).href, profileId, active?.groupId ?? `${profileId}-main`, true)
 }
 
+function togglePalette(): void {
+  const snapshot = store.snapshot()
+  const names = Object.fromEntries(snapshot.profiles.map((profile) => [profile.id, profile.name]))
+  const recent = (id: string) => (id === store.activeId ? Infinity : (lastActive.get(id) ?? 0))
+  const tabs = snapshot.tabs
+    .toSorted((a, b) => recent(b.id) - recent(a.id))
+    .slice(0, 60)
+    .map((tab) => ({ id: tab.id, title: tab.title, url: tab.url, profile: names[tab.profileId] ?? tab.profileId }))
+  const available: CommandName[] = ['new-tab']
+  if ((snapshot.closedCount[store.activeProfileId()] ?? 0) > 0) available.push('reopen-tab')
+  available.push('home', agentsStopped ? 'resume-agents' : 'stop-agents')
+  palette.toggle(win, { tabs, available })
+}
+
+function runPaletteAction(action: PaletteAction): void {
+  if (action.type === 'activate') {
+    if (store.activate(action.tabId)) showActive()
+    return
+  }
+  if (action.type === 'open') {
+    const url = toUrl(action.input)
+    const profileId = store.activeProfileId()
+    const group = store.activeId ? store.get(store.activeId)?.groupId : undefined
+    if (url) openTab(url, profileId, group ?? `${profileId}-main`, true)
+    return
+  }
+  if (action.name === 'new-tab') newTab()
+  else if (action.name === 'reopen-tab') reopen(store.activeProfileId(), 1)
+  else if (action.name === 'home') {
+    homeOpen = true
+    layout()
+    emit()
+  } else setAgentsStopped(action.name === 'stop-agents')
+}
+
+/** Accepts only the three action shapes the command bar sends. */
+function parsePaletteAction(value: unknown): PaletteAction | null {
+  if (typeof value !== 'object' || value === null) return null
+  const v = value as Record<string, unknown>
+  if (v['type'] === 'open' && isStr(v['input'])) return { type: 'open', input: v['input'] }
+  if (v['type'] === 'activate' && isStr(v['tabId'])) return { type: 'activate', tabId: v['tabId'] }
+  if (v['type'] === 'command' && isStr(v['name']) && Object.hasOwn(COMMANDS, v['name'])) {
+    return { type: 'command', name: v['name'] as CommandName }
+  }
+  return null
+}
+
+function wirePaletteIpc(): void {
+  ipcMain.on('palette:close', (e) => {
+    if (palette.owns(e.sender)) palette.close()
+  })
+  ipcMain.on('palette:run', (e, raw) => {
+    if (!palette.owns(e.sender)) return
+    const action = parsePaletteAction(raw)
+    palette.close()
+    if (action) runPaletteAction(action)
+  })
+}
+
 function wireFilesIpc(): void {
   ipcMain.handle('files:roots', (e) => (fromChrome(e) ? fileRoots : []))
   ipcMain.handle('files:add-root', async (e) => {
@@ -261,6 +323,7 @@ function wireFilesIpc(): void {
 
 function wireIpc(): void {
   wireFilesIpc()
+  wirePaletteIpc()
   ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
   ipcMain.on('resume-agents', (e) => {
     if (fromChrome(e)) setAgentsStopped(false)
@@ -322,6 +385,7 @@ function buildMenu(): void {
         label: 'File',
         submenu: [
           { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
+          { label: 'Command Bar', accelerator: 'CmdOrCtrl+K', click: togglePalette },
           {
             label: 'Close Tab',
             accelerator: 'CmdOrCtrl+W',

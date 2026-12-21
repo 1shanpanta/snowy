@@ -11,5 +11,5 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["src/renderer", "src/shared/types.ts", "src/shared/url.ts"]
+  "include": ["src/renderer", "src/shared/types.ts", "src/shared/url.ts", "src/shared/palette.ts"]
 }

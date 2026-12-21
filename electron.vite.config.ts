@@ -13,7 +13,8 @@ export default defineConfig({
         input: {
           index: 'src/preload/index.ts',
           prompt: 'src/preload/prompt.ts',
-          overlay: 'src/preload/overlay.ts'
+          overlay: 'src/preload/overlay.ts',
+          palette: 'src/preload/palette.ts'
         }
       }
     }
@@ -25,7 +26,8 @@ export default defineConfig({
         input: {
           index: 'src/renderer/index.html',
           prompt: 'src/renderer/prompt.html',
-          overlay: 'src/renderer/overlay.html'
+          overlay: 'src/renderer/overlay.html',
+          palette: 'src/renderer/palette.html'
         }
       }
     }

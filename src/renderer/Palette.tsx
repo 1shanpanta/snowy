@@ -1,0 +1,55 @@
+import { useState, type KeyboardEvent } from 'react'
+import { Command, Globe, Search } from 'lucide-react'
+import { buildResults, type PaletteData } from '../shared/palette'
+
+export default function Palette({ data }: { data: PaletteData }) {
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState(0)
+  const items = buildResults(query, data.tabs, data.available)
+  const pick = Math.min(selected, Math.max(items.length - 1, 0))
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') window.snowyPalette.close()
+    else if (e.key === 'ArrowDown') setSelected((pick + 1) % Math.max(items.length, 1))
+    else if (e.key === 'ArrowUp') setSelected((pick - 1 + items.length) % Math.max(items.length, 1))
+    else if (e.key === 'Enter' && items[pick]) window.snowyPalette.run(items[pick].action)
+    else return
+    e.preventDefault()
+  }
+
+  return (
+    <main className="palette" onKeyDown={onKeyDown}>
+      <div className="entry">
+        <Search size={16} />
+        <input
+          autoFocus
+          value={query}
+          spellCheck={false}
+          placeholder="Search, open a site, switch tab, or type ! for a shortcut"
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setSelected(0)
+          }}
+        />
+      </div>
+      <ul>
+        {items.map((item, index) => {
+          const Icon = item.action.type === 'command' ? Command : item.action.type === 'open' ? Search : Globe
+          return (
+            <li
+              key={item.id}
+              className={index === pick ? 'on' : ''}
+              onMouseMove={() => setSelected(index)}
+              onClick={() => window.snowyPalette.run(item.action)}
+            >
+              <Icon size={15} />
+              <span className="label">{item.label}</span>
+              <span className="hint">{item.hint}</span>
+            </li>
+          )
+        })}
+        {items.length === 0 && <li className="none">Nothing matches</li>}
+      </ul>
+    </main>
+  )
+}
