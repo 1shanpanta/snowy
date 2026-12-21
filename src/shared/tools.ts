@@ -68,6 +68,14 @@ export const TOOLS = {
       options: z.array(z.string().min(1).max(80)).max(4).optional()
     }
   },
+  wait_for_signin: {
+    description:
+      'Wait for the user to sign in. Call it when a tab shows a login, 2FA or CAPTCHA page. snowy shows "waiting on you: sign in" on Home and returns when the page is no longer a login page, or after the timeout. It never reads or sends a password. Returns { status: "signed-in" | "continued" | "timeout", url }.',
+    input: {
+      tabId,
+      timeout: z.number().int().min(1).max(600).optional().describe('Seconds to wait. Default 300, at most 600.')
+    }
+  },
   action_status: {
     description: 'Result of an earlier call by its action ID. Use it after a dropped connection.',
     input: { actionId: z.string().min(1) }

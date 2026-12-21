@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import net from 'node:net'
 import { join } from 'node:path'
@@ -13,7 +14,24 @@ let existing: string[] = []
 const tabIn = (id: string, profile = 'a') => ({ id, profile, title: id, url: 'https://a.test/', owner: null, sleeping: false })
 /** Spaces the fake browser has. A test adds one to act as a space made after the grant. */
 let spaces = [{ id: 'a', name: 'A' }]
+/** The page of a tab, as far as a tool looks at it. */
+class FakePage extends EventEmitter {
+  url = 'https://a.test/login'
+  hasPassword = true
+  isDestroyed = () => false
+  isLoading = () => false
+  getURL = () => this.url
+  executeJavaScript = async () => this.hasPassword
+  /** The user signs in: the form goes and the page moves on. */
+  signIn() {
+    this.hasPassword = false
+    this.url = 'https://a.test/home?token=secret'
+    this.emit('did-stop-loading')
+  }
+}
+let page = new FakePage()
 const host = {
+  wc: () => page,
   profiles: () => spaces,
   tabs: (ids: Iterable<string>) => [...ids].filter((id) => existing.includes(id)).map((id) => tabIn(id))
 } as unknown as Host
@@ -65,6 +83,7 @@ beforeEach(async () => {
   saves = 0
   existing = []
   spaces = [{ id: 'a', name: 'A' }]
+  page = new FakePage()
   const server = await startAgentServer(
     {
       host,
@@ -150,6 +169,61 @@ describe('sharing a tab', () => {
     await pair('claude-code')
     expect(agents.setShared('claude-code', 'gone', true)).toBe(false)
     expect(agents.setShared('stranger', 'mine', true)).toBe(false)
+  })
+})
+
+describe('wait_for_signin', () => {
+  async function sharedTab() {
+    existing = ['login-tab']
+    const { live } = await pair('claude-code')
+    agents.setShared('claude-code', 'login-tab', true)
+    return live
+  }
+
+  it('shows the agent as waiting, then returns by itself after the user signs in', async () => {
+    const live = await sharedTab()
+    const waiting = live.send('wait_for_signin', { tabId: 'login-tab' })
+    await tick()
+    expect(agents.agents()[0]).toMatchObject({ waiting: 'signin', step: 'waiting on you: sign in' })
+    page.signIn()
+    // The query of the page address, which can carry a token, never reaches the agent.
+    expect(await waiting).toMatchObject({ ok: true, result: { status: 'signed-in', url: 'https://a.test/home' } })
+    expect(agents.agents()[0]).toMatchObject({ waiting: null, step: null })
+  })
+
+  it('returns at once when the page is not a login wall', async () => {
+    const live = await sharedTab()
+    page.hasPassword = false
+    page.url = 'https://a.test/home'
+    expect(await live.send('wait_for_signin', { tabId: 'login-tab' })).toMatchObject({
+      ok: true,
+      result: { status: 'signed-in' }
+    })
+  })
+
+  it('goes on when the user presses Continue on a page the guess got wrong', async () => {
+    const live = await sharedTab()
+    const waiting = live.send('wait_for_signin', { tabId: 'login-tab' })
+    await tick()
+    expect(agents.releaseWait('claude-code')).toBe(true)
+    expect(await waiting).toMatchObject({ ok: true, result: { status: 'continued' } })
+    expect(agents.releaseWait('claude-code')).toBe(false)
+  })
+
+  it('stops waiting when the agent disconnects', async () => {
+    const live = await sharedTab()
+    void live.send('wait_for_signin', { tabId: 'login-tab' })
+    await tick()
+    live.close()
+    await tick()
+    expect(agents.agents()[0]?.waiting).toBeNull()
+    expect(page.listenerCount('did-stop-loading')).toBe(0)
+  })
+
+  it('refuses a timeout over 600 seconds and a tab the agent may not use', async () => {
+    const live = await sharedTab()
+    expect((await live.send('wait_for_signin', { tabId: 'login-tab', timeout: 601 })).ok).toBe(false)
+    expect((await live.send('wait_for_signin', { tabId: 'not-mine' })).ok).toBe(false)
   })
 })
 

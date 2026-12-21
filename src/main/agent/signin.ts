@@ -29,6 +29,18 @@ export function looksLikeSignin({ url, passwordField }: PageFacts): boolean {
   return passwordField || signinUrl(url)
 }
 
+/** The page address without its query and fragment, which can carry a sign-in token. */
+export function withoutQuery(url: string): string {
+  try {
+    const parsed = new URL(url)
+    parsed.search = ''
+    parsed.hash = ''
+    return parsed.href
+  } catch {
+    return ''
+  }
+}
+
 /** Runs in the page. It returns only a boolean, so no field value can leave the page. */
 export const PASSWORD_FIELD_PROBE = `(() => {
   const shown = (el) =>

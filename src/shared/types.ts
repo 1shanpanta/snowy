@@ -40,6 +40,8 @@ export type AgentInfo = {
   tabs: number
   lastAt: number
   stopped: boolean
+  /** Set while the agent waits for the user to sign in. Home shows a Continue button. */
+  waiting: 'signin' | null
 }
 
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */

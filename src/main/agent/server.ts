@@ -12,6 +12,7 @@ import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
 import { callTool, ToolError, type Host, type RequireWrite } from './tools'
+import { WaitBoard } from './waits'
 
 const GRANT_TTL_MS = 12 * 3_600_000
 const CONNECT_COOLDOWN_MS = 10_000
@@ -31,6 +32,7 @@ function tabSites(tabs: { url: string }[]): string[] {
 /** A short line for Home: what the agent is doing right now. */
 function stepText(tool: string, args: Record<string, unknown>): string {
   if (tool === 'ask_user') return 'asking you a question'
+  if (tool === 'wait_for_signin') return 'waiting on you: sign in'
   if (tool === 'new_tab' || tool === 'navigate') {
     try {
       return `${tool} ${new URL(String(args['url'])).hostname}`
@@ -105,6 +107,8 @@ export type AgentServer = {
   revokeClient(client: string): boolean
   /** Adds a space to an agent's grant, for its live connections too. The expiry stays. False when it cannot. */
   addProfile(client: string, profile: string): boolean
+  /** The user says an agent that waits for a sign-in may go on. False when it was not waiting. */
+  releaseWait(client: string): boolean
   /** Every agent that has access, for Home. */
   agents(): AgentInfo[]
   /** Lets an agent use one of the user's own tabs, or takes it back. False when the grant does not cover the tab. */
@@ -121,6 +125,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   let lastDenied = 0
   let paused = false
   const board = new QuestionBoard(() => deps.onChange())
+  const waits = new WaitBoard(() => deps.onChange())
   const activity = new Map<string, { step: string | null; lastAt: number }>()
   const stopped = new Set<string>()
 
@@ -249,7 +254,9 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
           requireWrite,
           pace: (site, guarded) => state.pacer.pace(site, guarded),
-          askUser
+          askUser,
+          beginWait: (kind) => waits.begin(current.client, kind),
+          gone
         })
       } finally {
         note(current.client, null)
@@ -337,9 +344,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
               step: activity.get(grant.client)?.step ?? null,
               tabs: deps.host.tabs(clients.get(grant.client)?.scope ?? []).length,
               lastAt: activity.get(grant.client)?.lastAt ?? 0,
-              stopped: stopped.has(grant.client)
+              stopped: stopped.has(grant.client),
+              waiting: waits.kindOf(grant.client)
             }))
         },
+        releaseWait: (client) => waits.release(client),
         setShared(client, tabId, shared) {
           const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
           const tab = deps.host.tabs([tabId])[0]

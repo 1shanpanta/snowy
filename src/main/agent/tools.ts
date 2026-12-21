@@ -4,6 +4,7 @@ import type { Reply } from '../../shared/types'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
+import { looksLikeSignin, PASSWORD_FIELD_PROBE, waitForSignin, withoutQuery } from './signin'
 import { siteFacts } from './sites'
 
 export type TabInfo = {
@@ -49,6 +50,39 @@ export type Hooks = {
   /** Resolves after a random pause, or throws when the site is over its per-minute cap. */
   pace: (site: string, guarded: boolean) => Promise<void>
   askUser: (question: string, options: string[]) => Promise<Reply>
+  /** Shows the agent as waiting on the user until `end` runs. `released` fires when the user presses Continue. */
+  beginWait: (kind: 'signin') => { released: AbortSignal; end: () => void }
+  /** Fires when the agent's connection closes. */
+  gone: AbortSignal
+}
+
+const SIGNIN_DEFAULT_S = 300
+const SIGNIN_RECHECK_MS = 2000
+
+/** Whether the page is a login wall now. Null while it loads, because a half-loaded page says nothing. */
+async function wallOnPage(wc: WebContents): Promise<boolean | null> {
+  if (wc.isDestroyed()) throw new ToolError('That tab no longer exists.')
+  if (wc.isLoading()) return null
+  try {
+    const passwordField = (await wc.executeJavaScript(PASSWORD_FIELD_PROBE)) === true
+    return looksLikeSignin({ url: wc.getURL(), passwordField })
+  } catch (error) {
+    // The script fails when the page starts to navigate under it. The load event asks again.
+    if (wc.isLoading()) return null
+    throw error
+  }
+}
+
+/** A load, a same-page navigation or the tab closing can all change the answer. */
+function onPageChange(wc: WebContents, cb: () => void): () => void {
+  wc.on('did-stop-loading', cb)
+  wc.on('did-navigate-in-page', cb)
+  wc.on('destroyed', cb)
+  return () => {
+    wc.off('did-stop-loading', cb)
+    wc.off('did-navigate-in-page', cb)
+    wc.off('destroyed', cb)
+  }
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
@@ -72,7 +106,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, pace, askUser }: Hooks
+  { requireWrite, pace, askUser, beginWait, gone }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -146,6 +180,24 @@ export async function callTool(
     case 'ask_user': {
       const options = Array.isArray(args['options']) ? args['options'].map(String) : []
       return askUser(String(args['question']), options)
+    }
+    case 'wait_for_signin': {
+      const { wc } = tabArg()
+      const wait = beginWait('signin')
+      try {
+        const outcome = await waitForSignin({
+          isWall: () => wallOnPage(wc),
+          onPageChange: (cb) => onPageChange(wc, cb),
+          released: wait.released,
+          gone,
+          timeoutMs: Number(args['timeout'] ?? SIGNIN_DEFAULT_S) * 1000,
+          recheckMs: SIGNIN_RECHECK_MS
+        })
+        const status = outcome === 'clear' ? 'signed-in' : outcome
+        return { status, url: withoutQuery(wc.getURL()) }
+      } finally {
+        wait.end()
+      }
     }
     case 'action_status': {
       const found = results.get(String(args['actionId']))

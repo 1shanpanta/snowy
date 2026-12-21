@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it } from 'vitest'
-import { looksLikeSignin, signinUrl, waitForSignin, type WaitOptions } from './signin'
+import { looksLikeSignin, signinUrl, waitForSignin, withoutQuery, type WaitOptions } from './signin'
 
 describe('signinUrl', () => {
   it('flags a sign-in path word as a whole segment', () => {
@@ -35,6 +35,15 @@ describe('signinUrl', () => {
 
   it('never judges the query string or the fragment', () => {
     expect(signinUrl('https://example.com/home?redirect=/login#/signin')).toBe(false)
+  })
+})
+
+describe('withoutQuery', () => {
+  it('drops the query and the fragment, which can hold a token', () => {
+    expect(withoutQuery('https://example.com/cb?code=secret#token=abc')).toBe('https://example.com/cb')
+  })
+  it('gives nothing for a string that is no URL', () => {
+    expect(withoutQuery('nope')).toBe('')
   })
 })
 
