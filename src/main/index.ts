@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
@@ -7,6 +7,7 @@ import { socketPath } from '../shared/socket'
 import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { GrantStore, type Grant } from './agent/grants'
+import { localPort, sameSource } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
@@ -14,6 +15,8 @@ import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
+import { lookupLocal } from './local'
+import { createTabSaver, readTabs } from './persist'
 import { askUser } from './prompt'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
@@ -35,6 +38,11 @@ function loadSpaces(): Profile[] {
 
 const initialSpaces = loadSpaces()
 const store = new TabStore(initialSpaces, mainGroups(initialSpaces))
+
+const tabsFile = () => join(app.getPath('userData'), 'tabs.json')
+const tabsError = (error: unknown) => console.error('snowy: tabs file', error)
+store.restore(readTabs(tabsFile(), tabsError))
+const tabSaver = createTabSaver(tabsFile(), () => store.saveState(), 1000, tabsError)
 
 function saveSpaces(): void {
   writeFileSync(spacesFile(), JSON.stringify(store.snapshot().profiles), { mode: 0o600 })
@@ -60,6 +68,7 @@ const appState = (): AppState => ({
 })
 
 function emit(): void {
+  tabSaver.schedule()
   if (!win.isDestroyed()) win.webContents.send('state', appState())
 }
 
@@ -120,11 +129,17 @@ function ensureView(id: string): WebContentsView | undefined {
     }
   })
   const wc = view.webContents
+  wc.setAudioMuted(tab.muted)
+  wc.on('audio-state-changed', ({ audible }) => {
+    if (store.update(id, { audible })) emit()
+  })
   wc.on('page-title-updated', (_e, title) => {
     if (store.update(id, { title })) emit()
   })
   wc.on('did-navigate', (_e, url) => {
-    if (store.update(id, { url })) emit()
+    if (!store.update(id, { url })) return
+    refreshSource(id)
+    emit()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (isMainFrame && store.update(id, { url })) emit()
@@ -146,6 +161,24 @@ function ensureView(id: string): WebContentsView | undefined {
   return view
 }
 
+/** Looks up the repo and branch behind a localhost tab. It runs off the main loop, and the sidebar updates when the answer comes. */
+function refreshSource(id: string): void {
+  const port = localPort(store.get(id)?.url ?? '')
+  if (port === null) {
+    if (store.get(id)?.source && store.update(id, { source: null })) emit()
+    return
+  }
+  lookupLocal(port).then(
+    (source) => {
+      const tab = store.get(id)
+      if (!tab || localPort(tab.url) !== port || sameSource(tab.source, source)) return
+      store.update(id, { source })
+      emit()
+    },
+    (error: unknown) => console.error('snowy: local server lookup', error)
+  )
+}
+
 function destroyView(id: string): void {
   const view = views.get(id)
   if (!view) return
@@ -165,6 +198,7 @@ function showActive(): void {
     view?.webContents.focus()
     store.update(id, { sleeping: false })
     lastActive.set(id, Date.now())
+    refreshSource(id)
   } else {
     layout()
   }
@@ -411,6 +445,12 @@ function wireIpc(): void {
     const { kind, text } = reply as { kind?: unknown; text?: unknown }
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
+  ipcMain.handle('question-copy', (e, id) => {
+    const question = fromChrome(e) && isStr(id) ? agentServer?.questions().find((q) => q.id === id) : undefined
+    if (!question) return false
+    clipboard.writeText(question.text)
+    return true
+  })
   ipcMain.on('agent-stop', (e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
   })
@@ -421,6 +461,13 @@ function wireIpc(): void {
   })
   ipcMain.on('activate', (e, id) => {
     if (fromChrome(e) && isStr(id) && store.activate(id)) showActive()
+  })
+  ipcMain.on('tab-mute', (e, id, muted) => {
+    if (!fromChrome(e) || !isStr(id) || typeof muted !== 'boolean') return
+    const wc = views.get(id)?.webContents
+    if (!wc || !store.update(id, { muted })) return
+    wc.setAudioMuted(muted)
+    emit()
   })
   ipcMain.on('close', (e, id) => {
     if (fromChrome(e) && isStr(id)) closeTab(id)
@@ -528,8 +575,11 @@ function createWindow(): void {
   // --background opens the window without taking focus from the app in front, for scripted runs.
   win.once('ready-to-show', () => (BACKGROUND_START ? win.showInactive() : win.show()))
   win.webContents.once('did-finish-load', () => {
-    const first = store.snapshot().profiles[0]
-    if (first) store.open(NEW_TAB_URL, first.id, `${first.id}-main`, false)
+    if (store.snapshot().tabs.length === 0) {
+      const profileId = store.activeProfileId()
+      store.open(NEW_TAB_URL, profileId, `${profileId}-main`, false)
+    }
+    store.snapshot().tabs.forEach((tab) => refreshSource(tab.id))
     showActive()
   })
 }
@@ -640,5 +690,8 @@ if (!app.requestSingleInstanceLock()) {
     setInterval(sleepIdleTabs, 30_000)
   })
 }
-app.on('before-quit', () => agentServer?.stop())
+app.on('before-quit', () => {
+  tabSaver.flush()
+  agentServer?.stop()
+})
 app.on('window-all-closed', () => app.quit())

@@ -11,7 +11,16 @@ export type Tab = {
   sleeping: boolean
   /** Name of the agent that opened the tab, or null for a tab the user opened. */
   owner: string | null
+  /** The page makes sound now. Set by main from the page's audio state. */
+  audible: boolean
+  /** The page's sound is off. A tab an agent opened starts muted. */
+  muted: boolean
+  /** For a localhost tab: the repo and branch of the program that serves it, when main could find them. */
+  source: LocalSource | null
 }
+
+/** Where a local server runs from. `branch` is null on a detached HEAD or a repo with no commit. */
+export type LocalSource = { repo: string; branch: string | null }
 
 export type ClosedTab = { url: string; title: string; groupId: string }
 
@@ -61,10 +70,13 @@ export type SnowyApi = {
   back(tabId: string): void
   forward(tabId: string): void
   reload(tabId: string): void
+  setTabMuted(tabId: string, muted: boolean): void
   /** Lets agents connect again after the user stopped them. */
   resumeAgents(): void
   setHome(open: boolean): void
   answerQuestion(id: string, reply: Reply): void
+  /** Puts the text of an open question on the clipboard. Gives false when the question is gone. */
+  copyQuestion(id: string): Promise<boolean>
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void
   filesRoots(): Promise<string[]>
