@@ -5,7 +5,7 @@ import type { DownloadToast } from '../shared/types'
 import {
   AgentDownloads,
   downloadFolder,
-  mediaMenuItem,
+  mediaMenuTemplate,
   safeFileName,
   sidecarPath,
   ToastSlot,
@@ -47,13 +47,11 @@ export class Downloads {
       wc.session.on('will-download', (_e, item, source) => this.begin(item, source))
     }
     wc.on('context-menu', (_e, params) => {
-      const entry = mediaMenuItem(params.mediaType, params.srcURL)
-      if (!entry) return
-      const save = () => {
-        this.media.add(entry.url)
-        wc.downloadURL(entry.url)
-      }
-      Menu.buildFromTemplate([{ label: entry.label, click: save }]).popup({ window: this.deps.window() })
+      const items = mediaMenuTemplate(params.mediaType, params.srcURL, (url) => {
+        this.media.add(url)
+        wc.downloadURL(url)
+      })
+      if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: this.deps.window() })
     })
   }
 

@@ -11,6 +11,7 @@ import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
 import { Downloads } from './downloads'
+import { downloadsRoot } from './downloads-plan'
 import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
@@ -52,8 +53,10 @@ let agentsStopped = false
 let homeOpen = false
 let agentServer: AgentServer | undefined
 
+const downloadsDir = () => downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
+
 const downloads = new Downloads({
-  downloadsDir: () => app.getPath('downloads'),
+  downloadsDir,
   ownerOf(wc) {
     const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
     return (id && store.get(id)?.owner) || null
@@ -234,7 +237,7 @@ async function loadRoots(): Promise<void> {
   } catch {
     // first run: start with Downloads
   }
-  const wanted = Array.isArray(saved) ? saved.filter(isStr) : [app.getPath('downloads')]
+  const wanted = Array.isArray(saved) ? saved.filter(isStr) : [downloadsDir()]
   const real = await Promise.all(wanted.map((path) => realpath(path).catch(() => null)))
   fileRoots = real.filter((path): path is string => path !== null)
 }

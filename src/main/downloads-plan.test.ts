@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AgentDownloads, downloadFolder, mediaMenuItem, safeFileName, sidecarPath, ToastSlot, uniquePath } from './downloads-plan'
+import { AgentDownloads, downloadFolder, downloadsRoot, mediaMenuTemplate, safeFileName, sidecarPath, ToastSlot, uniquePath } from './downloads-plan'
 
 describe('safeFileName', () => {
   it('keeps a plain name', () => {
@@ -31,6 +31,15 @@ describe('downloadFolder', () => {
   })
 })
 
+describe('downloadsRoot', () => {
+  it('uses the override only when it is an absolute path', () => {
+    expect(downloadsRoot('/tmp/x', '/home/Downloads')).toBe('/tmp/x')
+    expect(downloadsRoot('relative/x', '/home/Downloads')).toBe('/home/Downloads')
+    expect(downloadsRoot('', '/home/Downloads')).toBe('/home/Downloads')
+    expect(downloadsRoot(undefined, '/home/Downloads')).toBe('/home/Downloads')
+  })
+})
+
 describe('uniquePath', () => {
   it('uses the name when it is free', () => {
     expect(uniquePath('/d', 'a.pdf', () => false)).toBe('/d/a.pdf')
@@ -52,18 +61,24 @@ describe('sidecarPath', () => {
   })
 })
 
-describe('mediaMenuItem', () => {
-  it('names the action by the kind of media', () => {
-    expect(mediaMenuItem('image', 'https://a.test/c.png')).toEqual({ label: 'Save image', url: 'https://a.test/c.png' })
-    expect(mediaMenuItem('video', 'http://a.test/c.mp4')?.label).toBe('Save video')
+describe('mediaMenuTemplate', () => {
+  it('names the action by the kind of media and saves its address on click', () => {
+    const saved: string[] = []
+    const image = mediaMenuTemplate('image', 'https://a.test/c.png', (url) => saved.push(url))
+    expect(image.map((item) => item.label)).toEqual(['Save image'])
+    expect(saved).toEqual([])
+    image[0]?.click()
+    expect(saved).toEqual(['https://a.test/c.png'])
+    expect(mediaMenuTemplate('video', 'http://a.test/c.mp4', () => undefined)[0]?.label).toBe('Save video')
   })
 
   it('offers nothing for other media or non-web addresses', () => {
-    expect(mediaMenuItem('audio', 'https://a.test/c.mp3')).toBeNull()
-    expect(mediaMenuItem('none', 'https://a.test/')).toBeNull()
-    expect(mediaMenuItem('video', 'blob:https://a.test/1')).toBeNull()
-    expect(mediaMenuItem('image', 'data:image/png;base64,AA')).toBeNull()
-    expect(mediaMenuItem('image', 'not a url')).toBeNull()
+    const none = (type: string, url: string) => mediaMenuTemplate(type, url, () => undefined)
+    expect(none('audio', 'https://a.test/c.mp3')).toEqual([])
+    expect(none('none', 'https://a.test/')).toEqual([])
+    expect(none('video', 'blob:https://a.test/1')).toEqual([])
+    expect(none('image', 'data:image/png;base64,AA')).toEqual([])
+    expect(none('image', 'not a url')).toEqual([])
   })
 })
 

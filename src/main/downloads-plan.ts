@@ -1,4 +1,4 @@
-import { extname, join } from 'node:path'
+import { extname, isAbsolute, join } from 'node:path'
 import type { DownloadToast } from '../shared/types'
 
 /** A server picks the file name, so it is cut down to one plain path segment. */
@@ -9,6 +9,10 @@ export function safeFileName(raw: string): string {
     .trim()
   return (cleaned || 'download').slice(-200)
 }
+
+/** SNOWY_DOWNLOADS_DIR moves the downloads folder, for scripted runs. Only an absolute path counts. */
+export const downloadsRoot = (override: string | undefined, fallback: string): string =>
+  override && isAbsolute(override) ? override : fallback
 
 /** An agent saves under Downloads/snowy/<client>. The user's own tabs save in Downloads itself. */
 export const downloadFolder = (downloads: string, owner: string | null): string =>
@@ -26,15 +30,22 @@ export function uniquePath(dir: string, name: string, taken: (path: string) => b
 /** The line that records where a saved image or video came from. */
 export const sidecarPath = (file: string): string => `${file}.source.txt`
 
-/** Only http and https media can be saved: a blob or data address has no source worth keeping. */
-export function mediaMenuItem(mediaType: string, srcURL: string): { label: string; url: string } | null {
+/**
+ * The right-click menu for media. Only http and https media can be saved: a blob or data
+ * address has no source worth keeping. The list is empty when there is nothing to offer.
+ */
+export function mediaMenuTemplate(
+  mediaType: string,
+  srcURL: string,
+  save: (url: string) => void
+): { label: string; click: () => void }[] {
   const label = mediaType === 'image' ? 'Save image' : mediaType === 'video' ? 'Save video' : null
-  if (!label) return null
+  if (!label) return []
   try {
     const { protocol } = new URL(srcURL)
-    return protocol === 'http:' || protocol === 'https:' ? { label, url: srcURL } : null
+    return protocol === 'http:' || protocol === 'https:' ? [{ label, click: () => save(srcURL) }] : []
   } catch {
-    return null
+    return []
   }
 }
 
