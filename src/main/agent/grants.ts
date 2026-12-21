@@ -20,9 +20,15 @@ export class GrantStore {
     return key
   }
 
-  verify(client: string, key: string, now = Date.now()): Grant | null {
+  /** The grant of a client while it lasts, or null. */
+  live(client: string, now = Date.now()): Grant | null {
     const grant = this.grants.get(client)
-    if (!grant || grant.expiresAt <= now) return null
+    return grant && grant.expiresAt > now ? grant : null
+  }
+
+  verify(client: string, key: string, now = Date.now()): Grant | null {
+    const grant = this.live(client, now)
+    if (!grant) return null
     const a = Buffer.from(grant.keyHash)
     const b = Buffer.from(hash(key))
     return a.length === b.length && timingSafeEqual(a, b) ? grant : null

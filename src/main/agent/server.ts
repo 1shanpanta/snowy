@@ -227,6 +227,10 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       throw new ToolError('The user denied the connection.')
     }
     const key = deps.grants.create(client, known, GRANT_TTL_MS)
+    // A new approval replaces the old one, for the connections that are open now too.
+    narrow(client, known)
+    const state = clients.get(client)
+    if (state) closeWindows(state)
     deps.saveGrants()
     return { key, profiles: known, expiresAt: Date.now() + GRANT_TTL_MS }
   }
@@ -240,6 +244,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       link.gone.abort()
       conn.destroy()
     }
+  }
+
+  /** Puts what a client holds now inside the spaces of its grant: its live connections and its tabs. */
+  function narrow(client: string, profiles: string[]): void {
+    for (const link of open.values()) if (link.current?.client === client) link.current.setProfiles(profiles)
+    const scope = clients.get(client)?.scope
+    if (!scope) return
+    for (const tab of deps.host.tabs(scope)) if (!profiles.includes(tab.profile)) scope.delete(tab.id)
   }
 
   /** Removes the grant, cuts the client's live connections and forgets its tabs. Only ever less access. */
@@ -291,6 +303,13 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       }
       const current = link.current
       if (!current) return fail('Not connected. Send hello first, or run: snowy connect <client-name>')
+      // A connection can outlive its grant. The abort also closes it, once this answer is out.
+      const stillGranted = () => {
+        if (deps.grants.live(current.client)) return
+        link.gone.abort()
+        throw new ToolError('Access ended. Run: snowy connect <client-name>')
+      }
+      stillGranted()
       if (!isTool(request.tool)) return fail(`Unknown tool. Known tools: ${Object.keys(TOOLS).join(', ')}`)
       const args = z.object(TOOLS[request.tool].input).strict().safeParse(request.args ?? {})
       if (!args.success) return fail(`Bad arguments: ${args.error.issues.map((i) => i.message).join('; ')}`)
@@ -335,6 +354,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         try {
           const value = await deps.askSecret({ client: current.client, ...field }, gone)
           if (value === null && !gone.aborted) state.secretCancelledAt = Date.now()
+          stillGranted()
           return value
         } finally {
           state.secretOpen = false
@@ -346,7 +366,10 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
           requireWrite,
           requireDevice,
-          pace: (site, guarded) => state.pacer.pace(site, guarded),
+          pace: async (site, guarded) => {
+            await state.pacer.pace(site, guarded)
+            stillGranted()
+          },
           askUser,
           beginWait: (kind) => waits.begin(current.client, kind),
           gone,
@@ -386,7 +409,9 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     })
     const feed = lineSplitter((line) => {
       void handle(line, link).then((response) => {
-        if (response && !conn.destroyed) conn.write(JSON.stringify(response) + '\n')
+        if (!response || conn.destroyed) return
+        conn.write(JSON.stringify(response) + '\n')
+        if (link.gone.signal.aborted) conn.end()
       })
     })
     conn.on('data', (chunk) => {

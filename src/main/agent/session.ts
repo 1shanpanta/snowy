@@ -21,6 +21,11 @@ export class AgentSession {
     this.granted.add(profile)
   }
 
+  /** The grant changed while this connection is live. */
+  setProfiles(profiles: Iterable<string>): void {
+    this.granted = new Set(profiles)
+  }
+
   allows(tabId: string): boolean {
     return this.scope.has(tabId)
   }

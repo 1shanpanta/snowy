@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeviceInfo } from '../../shared/devices'
 import { callDeviceTool, type DeviceAccess } from './device-tools'
 import { Rig, tick, type Peer } from './test-kit'
@@ -39,6 +39,58 @@ describe('a click that waits when access ends', () => {
     rig.agents.setPaused(true)
     await tick(600)
     expect(rig.page.writes).toEqual([])
+  })
+})
+
+describe('a connection that outlives its grant', () => {
+  const HALF_A_DAY_AND_MORE = 13 * 3_600_000
+  afterEach(() => vi.useRealTimers())
+
+  it('is refused and closed on its next call', async () => {
+    const live = await rig.agent()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + HALF_A_DAY_AND_MORE)
+    expect(await live.send('read_page', { tabId: 'tab' })).toMatchObject({ ok: false })
+    await tick()
+    expect(live.closed).toBe(true)
+  })
+
+  it('does not click when the grant ends while the click waits', async () => {
+    const live = await rig.agent()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    await secondClickWaits(live)
+    vi.setSystemTime(Date.now() + HALF_A_DAY_AND_MORE)
+    await tick(1200)
+    expect(rig.page.writes).toHaveLength(1)
+  })
+})
+
+describe('a new approval with fewer spaces', () => {
+  beforeEach(() => {
+    rig.spaces = [{ id: 'a', name: 'Work' }, { id: 'b', name: 'Bank' }]
+    rig.tabs = [{ id: 'bank-tab', profile: 'b', owner: null }]
+  })
+
+  it('narrows a connection that is already open, and takes its tabs of the other space', async () => {
+    const old = await rig.hello('bot', await rig.connect('bot', ['a', 'b']))
+    expect(rig.agents.setShared('bot', 'bank-tab', true)).toBe(true)
+    await rig.connect('bot', ['a'])
+    expect(await old.send('list_profiles')).toMatchObject({ result: [{ id: 'a' }] })
+    expect(await old.send('list_tabs')).toMatchObject({ result: [] })
+    expect(await old.send('read_page', { tabId: 'bank-tab' })).toMatchObject({ ok: false })
+  })
+
+  it('ends the write window', async () => {
+    let cards = 0
+    rig.stop()
+    rig = await new Rig().start({ confirmWrite: async () => ++cards > 0 })
+    const key = await rig.connect('bot')
+    const live = await rig.hello('bot', key)
+    rig.agents.setShared('bot', 'tab', true)
+    await live.send('click', { tabId: 'tab', ref: 7 })
+    await rig.connect('bot')
+    await live.send('click', { tabId: 'tab', ref: 7 })
+    expect(cards).toBe(2)
   })
 })
 
