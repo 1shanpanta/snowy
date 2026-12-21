@@ -42,12 +42,16 @@ export type AgentInfo = {
   stopped: boolean
 }
 
+/** A download that ended. `by` is the agent that made it, or null for the user's own tab. */
+export type DownloadToast = { id: number; name: string; path: string; ok: boolean; by: string | null }
+
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */
 export type AppState = TabState & {
   agentsStopped: boolean
   home: boolean
   agents: AgentInfo[]
   questions: Question[]
+  toast: DownloadToast | null
 }
 
 export type SnowyApi = {
@@ -74,6 +78,7 @@ export type SnowyApi = {
   filesSearch(root: string, query: string): Promise<FileEntry[]>
   openFile(path: string): void
   reveal(path: string): void
+  dismissToast(id: number): void
   /** Opens the tab's right-click menu: share it with an agent, or take it back. */
   tabMenu(tabId: string): void
   /** Makes a space and opens a tab in it. */
