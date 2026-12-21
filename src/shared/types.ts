@@ -114,6 +114,12 @@ export type SnowyApi = {
   openFile(path: string): void
   reveal(path: string): void
   dismissToast(id: number): void
+  /** Opens the right-click menu of a files panel row. `compareFirst` is the video picked earlier for a compare, if any. */
+  filesMenu(path: string, compareFirst: string | null): void
+  /** Tells the panel which video starts a compare, or null when the compare ended. */
+  onFilesCompare(cb: (first: string | null) => void): () => void
+  /** Starts a native drag of a file, so a page can take it. Call it from the row's dragstart. */
+  filesDrag(path: string): void
   /** Opens the tab's right-click menu: share it with an agent, or take it back. */
   tabMenu(tabId: string): void
   /** Makes a space and opens a tab in it. */
@@ -134,6 +140,7 @@ export type PromptData =
   | { kind: 'connect'; client: string; profiles: string[]; hours: number; from: string; folder: string }
   | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null }
   | { kind: 'secret'; client: string; site: string; field: string; label: string }
+  | { kind: 'attach'; client: string; name: string; size: number }
 
 export type PromptApi = {
   answer(allow: boolean): void

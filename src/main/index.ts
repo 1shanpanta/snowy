@@ -28,8 +28,11 @@ import { availableCommands, COMMANDS, type CommandName, type PaletteAction } fro
 import { Inspector } from './inspect'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
+import { wireFileDrag } from './file-drag'
+import { wireFileMenu } from './file-menu'
 import { lookupLocal } from './local'
 import { createTabSaver, readTabs } from './persist'
+import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { sendToAgent } from './send'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
@@ -367,10 +370,10 @@ async function loadRoots(): Promise<void> {
 
 const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
 
-function openFileTab(path: string): void {
+function openUrlTab(url: string): void {
   const profileId = store.activeProfileId()
   const active = store.activeId ? store.get(store.activeId) : undefined
-  openTab(pathToFileURL(path).href, profileId, active?.groupId ?? `${profileId}-main`, true)
+  openTab(url, profileId, active?.groupId ?? `${profileId}-main`, true)
 }
 
 /** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front. */
@@ -388,6 +391,8 @@ function openMention(mention: Mention): void {
   }
   showActive()
 }
+
+const openFileTab = (path: string): void => openUrlTab(pathToFileURL(path).href)
 
 function togglePalette(): void {
   const snapshot = store.snapshot()
@@ -553,6 +558,17 @@ function wireTabMenu(): void {
 
 function wireIpc(): void {
   wireFilesIpc()
+  wireFileDrag({ fromChrome: (sender) => sender === win.webContents, roots: () => fileRoots })
+  wireFileMenu({
+    win: () => win,
+    fromChrome: (sender) => sender === win.webContents,
+    roots: () => fileRoots,
+    agents: () => agentServer?.agents() ?? [],
+    attached: (client) => agentServer?.attached(client).length ?? 0,
+    attach: (client, file) => agentServer?.attach(client, file) ?? { ok: false, error: 'snowy is not ready.' },
+    confirm: (data) => askUser(data, new AbortController().signal),
+    openUrl: openUrlTab
+  })
   wireTabMenu()
   wireSpacesIpc()
   wirePaletteIpc()
@@ -789,8 +805,6 @@ const host: Host = {
   },
   lastDownload: (client) => downloads.last(client)
 }
-
-const plain = (text: string) => text.replace(/\p{Cc}/gu, ' ').trim() || 'unknown'
 
 async function confirmConnect(
   client: string,

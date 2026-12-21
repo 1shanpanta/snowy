@@ -8,6 +8,7 @@ import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
 import { lineSplitter } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
+import { type Attachment, type AttachResult, AttachmentStore } from './attachments'
 import { WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
 import { Inbox, type InboxItem } from './inbox'
@@ -135,6 +136,10 @@ export type AgentServer = {
   setShared(client: string, tabId: string, shared: boolean): boolean
   /** The agents that can use this tab now. */
   sharedWith(tabId: string): string[]
+  /** Gives one agent a file the user approved. `file.path` must already be a checked real path. */
+  attach(client: string, file: { path: string; size: number }): AttachResult
+  /** The files attached to one agent. */
+  attached(client: string): Attachment[]
   questions(): Question[]
   /** What agents mentioned, newest first. */
   mentions(): Mention[]
@@ -160,6 +165,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const activity = new Map<string, { step: string | null; lastAt: number }>()
   const stopped = new Set<string>()
   const inbox = new Inbox()
+  const attachments = new AttachmentStore()
 
   const note = (client: string, step: string | null) => {
     activity.set(client, { step, lastAt: Date.now() })
@@ -224,6 +230,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     clients.delete(client)
     stopped.delete(client)
     activity.delete(client)
+    attachments.clear(client)
     board.drop(client)
     inbox.drop(client)
     mentions.drop(client)
@@ -321,6 +328,10 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
             library: () => deps.recipes(),
             current: (name) => runs.current(current.client, name),
             record: (recipe, step) => runs.record(current.client, recipe, step)
+          },
+          attachments: {
+            list: () => attachments.list(current.client),
+            find: (name) => attachments.find(current.client, name)
           }
         })
       } finally {
@@ -372,6 +383,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           if (!next) return
           for (const conn of open.keys()) conn.destroy()
           for (const state of clients.values()) closeWindows(state)
+          attachments.clear()
           board.drop()
           runs.drop()
           deps.onChange()
@@ -385,6 +397,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           stopped.add(client)
           const state = clients.get(client)
           if (state) closeWindows(state)
+          attachments.clear(client)
           board.drop(client)
           runs.drop(client)
           for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
@@ -435,6 +448,12 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           return true
         },
         sharedWith: (tabId) => [...clients].filter(([, state]) => state.scope.has(tabId)).map(([client]) => client),
+        attach(client, file) {
+          const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
+          if (!grant || paused || stopped.has(client)) return { ok: false, error: `${client} cannot receive files now.` }
+          return attachments.add(client, file)
+        },
+        attached: (client) => attachments.list(client),
         questions: () => board.list(),
         mentions: () => mentions.list(),
         recipeRuns: () => runs.list(),

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
@@ -180,6 +181,46 @@ export async function clickRef(wc: WebContents, ref: number, who: string): Promi
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
   })
   await settle(wc)
+}
+
+/** What happened to a file given to an input: it took the file, or why it did not. */
+export type UploadOutcome = 'attached' | 'gone' | 'not-a-file-input' | 'not-attached'
+
+/**
+ * Sets a file on a file input by ref, with no picker. The debugger sets it on the node itself, so an
+ * input the page hides works too. The input is read back, so a page that dropped the file is noticed.
+ */
+export async function uploadFile(wc: WebContents, ref: number, path: string, who: string): Promise<UploadOutcome> {
+  const outcome = await withCdp(wc, async (send): Promise<UploadOutcome> => {
+    await send('DOM.enable')
+    let objectId: string
+    try {
+      const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
+      objectId = object.objectId
+    } catch {
+      // The debugger refuses a node id that no longer exists in the page.
+      return 'gone'
+    }
+    const kind = await send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: 'function(){return this instanceof HTMLInputElement && this.type === "file"}',
+      returnByValue: true
+    })
+    if (kind.result?.value !== true) return 'not-a-file-input'
+    // A hidden input has no box, and the pointer only decorates the action.
+    const point = await boxCenter(send, ref).catch(() => null)
+    if (point) await showPointer(wc, point, who)
+    await send('DOM.setFileInputFiles', { files: [path], backendNodeId: ref })
+    const held = await send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: 'function(){return Array.from(this.files, (file) => file.name)}',
+      returnByValue: true
+    })
+    const names = held.result?.value as string[] | undefined
+    return names?.includes(basename(path)) ? 'attached' : 'not-attached'
+  })
+  await settle(wc)
+  return outcome
 }
 
 export async function typeRef(wc: WebContents, ref: number, text: string, submit: boolean, who: string): Promise<void> {

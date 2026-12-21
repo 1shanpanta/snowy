@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { PromptData } from '../shared/types'
+import AttachCard from './AttachCard'
 import ConnectCard from './ConnectCard'
 import SecretCard from './SecretCard'
 import WriteCard from './WriteCard'
@@ -24,6 +25,8 @@ createRoot(document.getElementById('root')!).render(
       <WriteCard data={data} />
     ) : data?.kind === 'secret' ? (
       <SecretCard data={data} />
+    ) : data?.kind === 'attach' ? (
+      <AttachCard data={data} />
     ) : null}
   </StrictMode>
 )
