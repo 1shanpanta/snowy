@@ -46,6 +46,8 @@ export type AgentInfo = {
 export type AppState = TabState & {
   agentsStopped: boolean
   home: boolean
+  /** The Devices panel is open. It fills the page area, like Home. */
+  devices: boolean
   agents: AgentInfo[]
   questions: Question[]
 }
@@ -64,6 +66,7 @@ export type SnowyApi = {
   /** Lets agents connect again after the user stopped them. */
   resumeAgents(): void
   setHome(open: boolean): void
+  setDevices(open: boolean): void
   answerQuestion(id: string, reply: Reply): void
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void

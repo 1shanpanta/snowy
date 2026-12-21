@@ -10,6 +10,7 @@ import { GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
+import { startDevices } from './devices/ipc'
 import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
@@ -49,12 +50,15 @@ let shownId: string | null = null
 
 let agentsStopped = false
 let homeOpen = false
+let devicesOpen = false
 let agentServer: AgentServer | undefined
+const devices = startDevices(() => win)
 
 const appState = (): AppState => ({
   ...store.snapshot(),
   agentsStopped,
   home: homeOpen,
+  devices: devicesOpen,
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? []
 })
@@ -72,7 +76,7 @@ function layout(): void {
   const shown = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
   const parked = { ...shown, x: -shown.width - 200 }
   for (const [id, view] of views) {
-    const front = id === store.activeId && !homeOpen
+    const front = id === store.activeId && !homeOpen && !devicesOpen
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
     view.setBounds(front ? shown : parked)
@@ -82,7 +86,7 @@ function layout(): void {
 
 const watchedAgentTab = (): WebContentsView | undefined => {
   const active = store.activeId ? store.get(store.activeId) : undefined
-  return !homeOpen && active && active.owner !== null ? views.get(active.id) : undefined
+  return !homeOpen && !devicesOpen && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
 let seenQuestions = 0
@@ -156,6 +160,7 @@ function destroyView(id: string): void {
 
 function showActive(): void {
   homeOpen = false
+  devicesOpen = false
   const id = store.activeId
   if (shownId && shownId !== id) lastActive.set(shownId, Date.now())
   shownId = id
@@ -264,6 +269,7 @@ function runPaletteAction(action: PaletteAction): void {
   else if (action.name === 'reopen-tab') reopen(store.activeProfileId(), 1)
   else if (action.name === 'home') {
     homeOpen = true
+    devicesOpen = false
     layout()
     emit()
   } else setAgentsStopped(action.name === 'stop-agents')
@@ -403,6 +409,14 @@ function wireIpc(): void {
   ipcMain.on('home', (e, open) => {
     if (!fromChrome(e) || typeof open !== 'boolean') return
     homeOpen = open
+    if (open) devicesOpen = false
+    layout()
+    emit()
+  })
+  ipcMain.on('devices-open', (e, open) => {
+    if (!fromChrome(e) || typeof open !== 'boolean') return
+    devicesOpen = open
+    if (open) homeOpen = false
     layout()
     emit()
   })
@@ -516,6 +530,8 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
+  // A reload drops the panel without telling main, so the capture must not keep running.
+  win.webContents.on('did-start-loading', () => devices.stop())
   overlay = new Overlay(win)
   win.on('move', placeOverlay)
   setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
@@ -641,4 +657,5 @@ if (!app.requestSingleInstanceLock()) {
   })
 }
 app.on('before-quit', () => agentServer?.stop())
+app.on('before-quit', () => devices.stop())
 app.on('window-all-closed', () => app.quit())

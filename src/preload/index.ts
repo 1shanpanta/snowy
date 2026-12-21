@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AppState, SnowyApi } from '../shared/types'
+import { devicesApi } from './devices'
 
 const api: SnowyApi = {
   getState: () => ipcRenderer.invoke('state'),
@@ -18,6 +19,7 @@ const api: SnowyApi = {
   reload: (tabId) => ipcRenderer.send('reload', tabId),
   resumeAgents: () => ipcRenderer.send('resume-agents'),
   setHome: (open) => ipcRenderer.send('home', open),
+  setDevices: (open) => ipcRenderer.send('devices-open', open),
   answerQuestion: (id, reply) => ipcRenderer.send('answer-question', id, reply),
   stopAgent: (client, stop) => ipcRenderer.send('agent-stop', client, stop),
   filesRoots: () => ipcRenderer.invoke('files:roots'),
@@ -34,3 +36,4 @@ const api: SnowyApi = {
 }
 
 contextBridge.exposeInMainWorld('snowy', api)
+contextBridge.exposeInMainWorld('snowyDevices', devicesApi)
