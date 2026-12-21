@@ -1,0 +1,36 @@
+export const NEW_TAB_URL = 'https://duckduckgo.com'
+
+const SEARCH = 'https://duckduckgo.com/?q='
+const HOSTLIKE = /^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#].*)?$/i
+
+/** Turns address-bar text into a loadable URL. Returns null for blocked schemes. */
+export function toUrl(input: string): string | null {
+  const text = input.trim()
+  if (!text) return null
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^localhost:\d/i.test(text)) {
+    try {
+      const url = new URL(text)
+      return ['http:', 'https:', 'file:'].includes(url.protocol) ? url.href : null
+    } catch {
+      return null
+    }
+  }
+  if (!/\s/.test(text) && HOSTLIKE.test(text)) {
+    return /^localhost/i.test(text) ? `http://${text}` : `https://${text}`
+  }
+  return SEARCH + encodeURIComponent(text)
+}
+
+/** Two URLs count as the same page when only the hash or a trailing slash differs. */
+export function sameUrl(a: string, b: string): boolean {
+  const norm = (value: string) => {
+    try {
+      const url = new URL(value)
+      url.hash = ''
+      return url.href.replace(/\/$/, '')
+    } catch {
+      return value
+    }
+  }
+  return norm(a) === norm(b)
+}

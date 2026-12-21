@@ -1,0 +1,35 @@
+export type Profile = { id: string; name: string }
+export type Group = { id: string; profileId: string; name: string }
+
+export type Tab = {
+  id: string
+  profileId: string
+  groupId: string
+  url: string
+  title: string
+  favicon: string | null
+  sleeping: boolean
+}
+
+export type ClosedTab = { url: string; title: string; groupId: string }
+
+export type AppState = {
+  profiles: Profile[]
+  groups: Group[]
+  tabs: Tab[]
+  activeTabId: string | null
+  closedCount: Record<string, number>
+}
+
+export type SnowyApi = {
+  getState(): Promise<AppState>
+  onState(cb: (state: AppState) => void): () => void
+  open(input: string, profileId: string, groupId: string, reuse: boolean): void
+  activate(tabId: string): void
+  close(tabId: string): void
+  reopen(profileId: string, count: number): void
+  navigate(tabId: string, input: string): void
+  back(tabId: string): void
+  forward(tabId: string): void
+  reload(tabId: string): void
+}
