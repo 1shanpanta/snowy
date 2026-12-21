@@ -3,11 +3,13 @@ import type { DownloadToast } from '../shared/types'
 
 /** A server picks the file name, so it is cut down to one plain path segment. */
 export function safeFileName(raw: string): string {
+  // The cut comes before the leading dots go, because it can bring a dot to the front.
   const cleaned = raw
     .replace(/[\p{Cc}/\\:]/gu, '_')
-    .replace(/^\.+/, '')
     .trim()
-  return (cleaned || 'download').slice(-200)
+    .slice(-200)
+    .replace(/^[.\s]+/, '')
+  return cleaned || 'download'
 }
 
 /** SNOWY_DOWNLOADS_DIR moves the downloads folder, for scripted runs. Only an absolute path counts. */

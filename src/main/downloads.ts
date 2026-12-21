@@ -32,10 +32,10 @@ export class Downloads {
   private hooked = new WeakSet<Session>()
   private agents = new AgentDownloads()
   private toasts = new ToastSlot()
-  /** Paths picked but not yet on disk, so two downloads of one name never share a path. */
+  /** Paths picked but not yet on disk, in lower case: the macOS file system does not tell case apart. */
   private reserved = new Set<string>()
-  /** Addresses the user asked to save from the menu, until their download starts. */
-  private media = new Set<string>()
+  /** How many saves the user asked for from the menu, per address, that have not started to download. */
+  private media = new Map<string, number>()
   private timer: NodeJS.Timeout | undefined
 
   constructor(private deps: DownloadDeps) {}
@@ -48,7 +48,7 @@ export class Downloads {
     }
     wc.on('context-menu', (_e, params) => {
       const items = mediaMenuTemplate(params.mediaType, params.srcURL, (url) => {
-        this.media.add(url)
+        this.media.set(url, (this.media.get(url) ?? 0) + 1)
         wc.downloadURL(url)
       })
       if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: this.deps.window() })
@@ -76,13 +76,16 @@ export class Downloads {
 
   private begin(item: DownloadItem, source: WebContents): void {
     const url = item.getURLChain()[0] ?? item.getURL()
-    const isMedia = this.media.delete(url)
+    const saves = this.media.get(url) ?? 0
+    const isMedia = saves > 0
+    if (saves > 1) this.media.set(url, saves - 1)
+    else this.media.delete(url)
     const owner = isMedia ? null : this.deps.ownerOf(source)
     const dir = downloadFolder(this.deps.downloadsDir(), owner)
     let path: string
     try {
       mkdirSync(dir, { recursive: true })
-      const taken = (p: string) => this.reserved.has(p) || existsSync(p) || (isMedia && existsSync(sidecarPath(p)))
+      const taken = (p: string) => this.reserved.has(p.toLowerCase()) ||existsSync(p) || (isMedia && existsSync(sidecarPath(p)))
       path = uniquePath(dir, safeFileName(item.getFilename()), taken)
     } catch (error) {
       // No save path would open a Save As dialog, which takes focus.
@@ -90,11 +93,11 @@ export class Downloads {
       item.cancel()
       return
     }
-    this.reserved.add(path)
+    this.reserved.add(path.toLowerCase())
     item.setSavePath(path)
     if (owner) this.agents.start(owner)
     item.once('done', (_e, state) => {
-      this.reserved.delete(path)
+      this.reserved.delete(path.toLowerCase())
       const ok = state === 'completed'
       if (owner) this.agents.finish(owner, ok ? path : null)
       if (ok && isMedia) this.writeSource(path, url)
