@@ -6,6 +6,8 @@ directories:
 files:
   - out/**
   - package.json
+  # The image under the pointer in a file drag. The app reads it at this path.
+  - assets/icon-512.png
 # No native modules, so there is nothing to rebuild.
 npmRebuild: false
 mac:
