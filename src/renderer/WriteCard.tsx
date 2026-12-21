@@ -42,7 +42,10 @@ export default function WriteCard({ data }: { data: Write }) {
         <dt>Now</dt>
         <dd>{data.what}</dd>
         <dt>Then</dt>
-        <dd>Click and type in its own tabs for {data.minutes} minutes</dd>
+        <dd>
+          Click and type in its own tabs for {data.minutes} minutes
+          {data.guard ? `, on ${data.guard} only` : ''}
+        </dd>
         <dt>On</dt>
         <dd>{data.sites.length ? data.sites.join(', ') : 'its tabs'}</dd>
       </dl>
@@ -52,7 +55,11 @@ export default function WriteCard({ data }: { data: Write }) {
         </button>
         <HoldButton onDone={() => window.snowyPrompt.answer(true)} />
       </footer>
-      <p className="note">It can open other sites inside that time. Run snowy revoke {data.client} to stop it.</p>
+      <p className="note">
+        {data.guard
+          ? `${data.guard} can ban an account for automated actions. Reading needs no approval. Allow only what you need.`
+          : `It can open other sites inside that time. Run snowy revoke ${data.client} to stop it.`}
+      </p>
     </main>
   )
 }

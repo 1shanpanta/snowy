@@ -4,6 +4,7 @@ import type { Reply } from '../../shared/types'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, typeRef } from './cdp'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
+import { siteFacts } from './sites'
 
 export type TabInfo = {
   id: string
@@ -36,12 +37,17 @@ export function webUrl(input: string): string {
   throw new ToolError('Give a full http or https URL, for example https://example.com')
 }
 
-/** Called before a click or type. It resolves when the user allows, and throws when not. */
-export type RequireWrite = (describe: () => Promise<string>) => Promise<void>
+/**
+ * Called before a click or type. It resolves when the user allows, and throws when not.
+ * `guard` names a guarded site such as Instagram, where the approval covers that site only.
+ */
+export type RequireWrite = (describe: () => Promise<string>, guard: string | null) => Promise<void>
 
 /** What a tool call may ask of the app: the user's permission to write, and the user's answer to a question. */
 export type Hooks = {
   requireWrite: RequireWrite
+  /** Resolves after a random pause, or throws when the site is over its per-minute cap. */
+  pace: (site: string, guarded: boolean) => Promise<void>
   askUser: (question: string, options: string[]) => Promise<Reply>
 }
 
@@ -66,7 +72,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, askUser }: Hooks
+  { requireWrite, pace, askUser }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -119,13 +125,17 @@ export async function callTool(
     }
     case 'click': {
       const { wc } = tabArg()
-      await requireWrite(() => describeWrite(tool, wc, args))
+      const site = siteFacts(wc.getURL())
+      await requireWrite(() => describeWrite(tool, wc, args), site.guard)
+      await pace(site.host, site.guard !== null)
       await clickRef(wc, Number(args['ref']), session.client)
       return pageState(wc)
     }
     case 'type': {
       const { wc } = tabArg()
-      await requireWrite(() => describeWrite(tool, wc, args))
+      const site = siteFacts(wc.getURL())
+      await requireWrite(() => describeWrite(tool, wc, args), site.guard)
+      await pace(site.host, site.guard !== null)
       await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client)
       return pageState(wc)
     }

@@ -8,6 +8,7 @@ import { lineSplitter } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
 import { WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
+import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
 import { callTool, ToolError, type Host, type RequireWrite } from './tools'
@@ -58,12 +59,32 @@ export type ServerDeps = {
   onChange(): void
 }
 
-export type WriteRequest = { client: string; what: string; sites: string[]; minutes: number }
+export type WriteRequest = {
+  client: string
+  what: string
+  sites: string[]
+  minutes: number
+  /** The guarded site this approval covers, or null for an ordinary window. */
+  guard: string | null
+}
 
 /** What the program says about itself. snowy cannot check it, so the box labels it as a claim. */
 export type ConnectOrigin = { cwd: string; parent: string }
 
-type ClientState = { scope: Set<string>; results: ResultLog; gate: WriteGate }
+type ClientState = {
+  scope: Set<string>
+  results: ResultLog
+  gate: WriteGate
+  /** One gate per guarded site, so a window on one site never reaches another. */
+  guards: Map<string, WriteGate>
+  pacer: Pacer
+}
+
+/** Ends every write window the client holds. */
+function closeWindows(state: ClientState): void {
+  state.gate = new WriteGate()
+  state.guards.clear()
+}
 
 const requestShape = z.object({ id: z.number().int(), tool: z.string(), args: z.unknown().optional() })
 const connectShape = z.object({
@@ -103,7 +124,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const stateFor = (client: string): ClientState => {
     let state = clients.get(client)
     if (!state) {
-      state = { scope: new Set(), results: new ResultLog(), gate: new WriteGate() }
+      state = { scope: new Set(), results: new ResultLog(), gate: new WriteGate(), guards: new Map(), pacer: new Pacer() }
       clients.set(client, state)
     }
     return state
@@ -193,22 +214,32 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       if (!args.success) return fail(`Bad arguments: ${args.error.issues.map((i) => i.message).join('; ')}`)
       const actionId = randomUUID()
       const state = stateFor(current.client)
-      const requireWrite: RequireWrite = (describe) =>
-        state.gate.require(async () => {
+      const requireWrite: RequireWrite = (describe, guard) => {
+        let gate = state.gate
+        if (guard) {
+          gate = state.guards.get(guard) ?? new WriteGate()
+          state.guards.set(guard, gate)
+        }
+        return gate.require(async () => {
           const what = await describe()
-          const sites = tabSites(deps.host.tabs(current.scope))
+          const sites = guard ? [guard] : tabSites(deps.host.tabs(current.scope))
           const allowed = await deps.confirmWrite(
-            { client: current.client, what, sites, minutes: WRITE_WINDOW_MS / 60_000 },
+            { client: current.client, what, sites, minutes: WRITE_WINDOW_MS / 60_000, guard },
             gone
           )
           if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
           return allowed
         })
+      }
       const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
       note(current.client, stepText(request.tool, args.data))
       let result: unknown
       try {
-        result = await callTool(deps.host, current, state.results, request.tool, args.data, { requireWrite, askUser })
+        result = await callTool(deps.host, current, state.results, request.tool, args.data, {
+          requireWrite,
+          pace: (site, guarded) => state.pacer.pace(site, guarded),
+          askUser
+        })
       } finally {
         note(current.client, null)
       }
@@ -257,7 +288,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           paused = next
           if (!next) return
           for (const conn of open.keys()) conn.destroy()
-          for (const state of clients.values()) state.gate = new WriteGate()
+          for (const state of clients.values()) closeWindows(state)
           board.drop()
           deps.onChange()
         },
@@ -269,7 +300,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           }
           stopped.add(client)
           const state = clients.get(client)
-          if (state) state.gate = new WriteGate()
+          if (state) closeWindows(state)
           board.drop(client)
           for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
           deps.onChange()
