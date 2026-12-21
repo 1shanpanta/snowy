@@ -217,6 +217,31 @@ it('makes an agent tab that takes no focus and opens no dialog', async () => {
   expect(viewOn(B).options.webPreferences).toMatchObject({ focusOnNavigation: false, disableDialogs: true })
 })
 
+describe('closing the main window', () => {
+  it('quits, even with an approval card open', async () => {
+    await start()
+    void (server.deps as ServerDeps).confirmWrite(
+      { client: 'bot', what: 'Click', sites: [], minutes: 10, guard: null, device: null },
+      new AbortController().signal
+    )
+    main().destroy()
+    expect(fake.quits).toBe(1)
+  })
+
+  it('saves the recording that runs', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('recording:toggle')
+    await settle()
+    const encoder = fake.windows.at(-1)
+    main().destroy()
+    expect(encoder.webContents.sent.map(([channel]: [string]) => channel)).toContain('recorder:stop')
+    encoder.destroy()
+    await settle()
+  })
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()

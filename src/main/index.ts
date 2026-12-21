@@ -985,6 +985,9 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
+  // An open card or the hidden recording window would keep snowy running with no window.
+  // before-quit saves a recording first.
+  win.on('closed', () => app.quit())
   // A reload drops the panel without telling main, so the capture must not keep running.
   win.webContents.on('did-start-loading', () => devices.stop())
   overlay = new Overlay(win)
