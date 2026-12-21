@@ -163,6 +163,18 @@ describe('Home and Devices', () => {
   })
 })
 
+describe('a page that calls window.close()', () => {
+  it('closes its tab, and the sleep timer goes on', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('activate', 'b')
+    viewOn(A).webContents.close()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['b'])
+    expect(() => vi.advanceTimersByTime(30_000)).not.toThrow()
+  })
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()

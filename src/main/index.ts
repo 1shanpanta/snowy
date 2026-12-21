@@ -101,6 +101,7 @@ const palette = new Palette()
 const views = new Map<string, WebContentsView>()
 const lastActive = new Map<string, number>()
 let shownId: string | null = null
+let quitting = false
 
 let agentsStopped = false
 let update: UpdateInfo | null = null
@@ -331,6 +332,14 @@ function ensureView(id: string): WebContentsView | undefined {
     if (current && current.owner === null && target) openTab(target, current.profileId, current.groupId, true)
     return { action: 'deny' }
   })
+  // window.close() in the page destroys it and leaves a dead view, so the tab closes like any other.
+  wc.once('destroyed', () => {
+    // Not when snowy destroyed the view itself, or quits.
+    if (views.get(id) !== view || quitting || win.isDestroyed()) return
+    views.delete(id)
+    win.contentView.removeChildView(view)
+    closeTab(id)
+  })
   win.contentView.addChildView(view)
   views.set(id, view)
   layout()
@@ -359,9 +368,9 @@ function refreshSource(id: string): void {
 function destroyView(id: string): void {
   const view = views.get(id)
   if (!view) return
+  views.delete(id)
   win.contentView.removeChildView(view)
   view.webContents.close()
-  views.delete(id)
 }
 
 function showActive(): void {
@@ -1125,6 +1134,7 @@ app.on('before-quit', (event) => {
     void recorder.stop().finally(() => app.quit())
     return
   }
+  quitting = true
   tabSaver.flush()
   agentServer?.stop()
 })
