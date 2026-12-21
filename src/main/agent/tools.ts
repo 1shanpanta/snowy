@@ -1,6 +1,7 @@
 import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
 import type { Reply } from '../../shared/types'
+import { httpUrl } from '../../shared/url'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
@@ -28,12 +29,8 @@ export type Host = {
 export class ToolError extends Error {}
 
 export function webUrl(input: string): string {
-  try {
-    const url = new URL(input)
-    if (url.protocol === 'http:' || url.protocol === 'https:') return url.href
-  } catch {
-    // falls through to the error below
-  }
+  const url = httpUrl(input)
+  if (url) return url
   throw new ToolError('Give a full http or https URL, for example https://example.com')
 }
 

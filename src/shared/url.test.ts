@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { sameUrl, toUrl } from './url'
+import { httpUrl, sameUrl, toUrl } from './url'
+
+describe('httpUrl', () => {
+  it('accepts http and https and normalizes', () => {
+    expect(httpUrl('https://example.com')).toBe('https://example.com/')
+    expect(httpUrl('http://localhost:3000/a')).toBe('http://localhost:3000/a')
+  })
+  it('refuses other schemes, bare hosts and junk', () => {
+    for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,x', 'example.com', '']) {
+      expect(httpUrl(bad)).toBeNull()
+    }
+  })
+})
 
 describe('toUrl', () => {
   it('adds https to a bare host', () => {
