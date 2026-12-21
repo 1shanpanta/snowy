@@ -5,6 +5,11 @@ import { buildResults, type PaletteData } from '../shared/palette'
 import { googleSearch } from '../shared/url'
 import { composing } from './ime'
 
+/** A stable ref callback, so it runs only when another row becomes the selected one. */
+const keepInView = (row: HTMLLIElement | null) => {
+  row?.scrollIntoView({ block: 'nearest' })
+}
+
 export default function Palette({ data }: { data: PaletteData }) {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
@@ -56,6 +61,7 @@ export default function Palette({ data }: { data: PaletteData }) {
           return (
             <li
               key={item.id}
+              ref={index === pick ? keepInView : undefined}
               className={index === pick ? 'on' : ''}
               onMouseMove={() => setSelected(index)}
               onClick={() => window.snowyPalette.run(item.action)}
