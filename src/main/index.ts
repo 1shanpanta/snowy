@@ -39,7 +39,7 @@ import { wireFileDrag } from './file-drag'
 import { wireFileMenu } from './file-menu'
 import { lookupLocal } from './local'
 import { guardPermissions } from './permissions'
-import { createTabSaver, readTabs, writeFileAtomic } from './persist'
+import { createTabSaver, readTabs, setAside, writeFileAtomic } from './persist'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
@@ -59,12 +59,30 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 
 const spacesFile = () => join(app.getPath('userData'), 'spaces.json')
 
+/** Saved files that could not be used. Each was set aside, and the user is told once the window is up. */
+const badFiles: string[] = []
+const badFile = (name: string) => (error: unknown) => {
+  console.error(`snowy: ${name}`, error)
+  badFiles.push(name)
+}
+
+const tabsFile = () => join(app.getPath('userData'), 'tabs.json')
+const savedTabs = readTabs(tabsFile(), badFile('tabs.json'))
+
+/** When spaces.json cannot be used, the spaces come from the saved tabs, so no tab is lost. */
 function loadSpaces(): Profile[] {
+  let problem: unknown = new Error('not a list of spaces')
   try {
-    return parseSpaces(readFileSync(spacesFile(), 'utf8'))
-  } catch {
-    return DEFAULT_SPACES
+    const spaces = parseSpaces(readFileSync(spacesFile(), 'utf8'))
+    // parseSpaces gives the default list itself only for a file with no usable space.
+    if (spaces !== DEFAULT_SPACES) return spaces
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return DEFAULT_SPACES
+    problem = error
   }
+  setAside(spacesFile(), problem, badFile('spaces.json'))
+  const ids = [...new Set(savedTabs.tabs.map((tab) => tab.profileId))]
+  return ids.length ? ids.map((id) => DEFAULT_SPACES.find((space) => space.id === id) ?? { id, name: id }) : DEFAULT_SPACES
 }
 
 const retiredFile = () => join(app.getPath('userData'), 'retired-spaces.json')
@@ -81,19 +99,20 @@ function loadRetired(): string[] {
 const initialSpaces = loadSpaces()
 const store = new TabStore(initialSpaces, mainGroups(initialSpaces), loadRetired())
 
-const tabsFile = () => join(app.getPath('userData'), 'tabs.json')
+store.restore(savedTabs)
 const tabsError = (error: unknown) => console.error('snowy: tabs file', error)
-store.restore(readTabs(tabsFile(), tabsError))
 const tabSaver = createTabSaver(tabsFile(), () => store.saveState(), 1000, tabsError)
 
 const bookmarksFile = () => join(app.getPath('userData'), 'bookmarks.json')
-let bookmarks: Bookmark[] = loadBookmarks(bookmarksFile())
+let bookmarks: Bookmark[] = loadBookmarks(bookmarksFile(), badFile('bookmarks.json'))
 
 function saveSpaces(): void {
   // Retired ids first: after a crash between the two, a space comes back, and no id is free again.
   writeFileAtomic(retiredFile(), JSON.stringify(store.retiredIds()))
   writeFileAtomic(spacesFile(), JSON.stringify(store.snapshot().profiles))
 }
+// Written at once, or the next start would find no spaces.json and drop the recovered tabs.
+if (badFiles.includes('spaces.json')) saveSpaces()
 
 let win: BrowserWindow
 let overlay: Overlay
@@ -1011,6 +1030,9 @@ function createWindow(): void {
     homeOpen = true
     layout()
     emit()
+    if (badFiles.length) {
+      notify(`Could not read ${badFiles.splice(0).join(' and ')}. The old file is kept with .bad at the end.`)
+    }
   })
 }
 

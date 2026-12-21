@@ -65,14 +65,42 @@ export function parseTabs(text: string): SavedState {
   return { groups, tabs, activeTabId: typeof active === 'string' && tabIds.has(active) ? active : null }
 }
 
-/** Reads the saved tabs. A missing file is a first start. Any other read error goes to `onError`. Both give an empty state. */
-export function readTabs(file: string, onError: (error: unknown) => void): SavedState {
+/** Moves a file that cannot be used to `<name>.bad`, so the next save does not destroy it. */
+export function setAside(file: string, error: unknown, onBad: (error: unknown) => void): void {
   try {
-    return parseTabs(readFileSync(file, 'utf8'))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') onError(error)
-    return empty()
+    renameSync(file, `${file}.bad`)
+  } catch (failed) {
+    console.error('snowy: could not set the file aside', failed)
   }
+  onBad(error)
+}
+
+/** A whole saved file is a JSON object of this version with a list under `key`. */
+function holdsList(text: string, key: string): boolean {
+  try {
+    const root = JSON.parse(text) as Record<string, unknown> | null
+    return root?.['version'] === VERSION && Array.isArray(root[key])
+  } catch {
+    return false
+  }
+}
+
+/** The text of a saved file, or null when there is none. A file that cannot be used is set aside. */
+export function readSaved(file: string, key: string, onBad: (error: unknown) => void): string | null {
+  try {
+    const text = readFileSync(file, 'utf8')
+    if (holdsList(text, key)) return text
+    setAside(file, new Error('not a saved file'), onBad)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, error, onBad)
+  }
+  return null
+}
+
+/** Reads the saved tabs. A missing file is a first start. A file that cannot be used is set aside. Both give an empty state. */
+export function readTabs(file: string, onBad: (error: unknown) => void): SavedState {
+  const text = readSaved(file, 'tabs', onBad)
+  return text === null ? empty() : parseTabs(text)
 }
 
 /** Writes through a temp file, so a crash leaves the old file whole. The file is private to the user. */

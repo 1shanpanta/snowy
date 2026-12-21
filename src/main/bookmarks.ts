@@ -7,7 +7,7 @@ import {
   parseSavedBookmarks,
   type Bookmark
 } from '../shared/bookmarks'
-import { writeFileAtomic } from './persist'
+import { readSaved, writeFileAtomic } from './persist'
 
 /** One `Bookmarks` file of a Chromium browser, with the name the import menu shows. */
 export type BookmarkSource = { label: string; path: string }
@@ -51,12 +51,9 @@ export function readBookmarksFile(path: string): Bookmark[] {
   return /^\s*\{/.test(text) ? parseChromiumBookmarks(text) : parseBookmarksHtml(text)
 }
 
-export function loadBookmarks(file: string): Bookmark[] {
-  try {
-    return parseSavedBookmarks(readFileSync(file, 'utf8'))
-  } catch {
-    return []
-  }
+export function loadBookmarks(file: string, onBad: (error: unknown) => void): Bookmark[] {
+  const text = readSaved(file, 'bookmarks', onBad)
+  return text === null ? [] : parseSavedBookmarks(text)
 }
 
 export function saveBookmarks(file: string, list: Bookmark[]): void {

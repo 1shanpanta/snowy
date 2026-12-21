@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -92,8 +92,23 @@ describe('readTabs', () => {
 
   it('reports a read error that is not a missing file', () => {
     const onError = vi.fn()
-    expect(readTabs(dir, onError).tabs).toEqual([])
+    const folder = join(dir, 'tabs.json')
+    mkdirSync(folder)
+    expect(readTabs(folder, onError).tabs).toEqual([])
     expect(onError).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['is cut off', '{"version":1,"tabs":[{'],
+    ['has another version', serializeTabs(state).replace('"version":1', '"version":2')]
+  ])('keeps a file that %s as .bad', (_name, text) => {
+    const file = join(dir, 'tabs.json')
+    writeFileSync(file, text)
+    const onBad = vi.fn()
+    readTabs(file, onBad)
+    expect(readFileSync(`${file}.bad`, 'utf8')).toBe(text)
+    expect(existsSync(file)).toBe(false)
+    expect(onBad).toHaveBeenCalledTimes(1)
   })
 
   it('reads back a saved state', () => {

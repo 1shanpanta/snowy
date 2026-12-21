@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -239,6 +239,30 @@ describe('closing the main window', () => {
     expect(encoder.webContents.sent.map(([channel]: [string]) => channel)).toContain('recorder:stop')
     encoder.destroy()
     await settle()
+  })
+})
+
+describe('a saved file that cannot be used', () => {
+  const onDisk = (name: string) => readFileSync(file(name), 'utf8')
+
+  it('keeps the tabs of every space when spaces.json is cut off', async () => {
+    put('spaces.json', '[{"id":"personal","na')
+    putTabs(saved('a', A), saved('w', B, 'work'))
+    await start()
+    expect(onDisk('spaces.json.bad')).toBe('[{"id":"personal","na')
+    await start()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a', 'w'])
+  })
+
+  it('keeps a bookmarks.json that is cut off, and tells the user', async () => {
+    const cut = '{"version":1,"bookmarks":[{"title":"Old","url":"https://old.test/"'
+    put('bookmarks.json', cut)
+    put('tabs.json', 'x')
+    await start()
+    expect(onDisk('bookmarks.json.bad')).toBe(cut)
+    expect(notices()).toEqual([
+      ['notice', 'Could not read tabs.json and bookmarks.json. The old file is kept with .bad at the end.']
+    ])
   })
 })
 
