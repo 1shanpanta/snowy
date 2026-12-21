@@ -266,6 +266,15 @@ describe('a saved file that cannot be used', () => {
   })
 })
 
+it('keeps a Files folder on a disk that is not mounted', async () => {
+  const away = '/Volumes/snowy-not-mounted/work'
+  put('files-roots.json', [away])
+  fake.openPaths = [dir]
+  await start()
+  await ipc('files:add-root')
+  expect(JSON.parse(readFileSync(file('files-roots.json'), 'utf8'))).toEqual([away, dir])
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()

@@ -485,8 +485,8 @@ async function loadRoots(): Promise<void> {
     // first run: start with Downloads
   }
   const wanted = Array.isArray(saved) ? saved.filter(isStr) : [downloadsDir()]
-  const real = await Promise.all(wanted.map((path) => realpath(path).catch(() => null)))
-  fileRoots = real.filter((path): path is string => path !== null)
+  // A folder on a disk that is not mounted keeps its saved path, so it is still there next time.
+  fileRoots = await Promise.all(wanted.map((path) => realpath(path).catch(() => path)))
 }
 
 const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
