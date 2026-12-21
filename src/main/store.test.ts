@@ -245,4 +245,9 @@ describe('spaces', () => {
     expect(store.removeProfile('personal')).toBeNull()
     expect(store.snapshot().profiles).toHaveLength(1)
   })
+  it('never gives a new space the id of a deleted one', () => {
+    store.removeProfile('work')
+    expect(store.addProfile('Work')?.id).toBe('work-2')
+    expect(store.retiredIds()).toEqual(['work'])
+  })
 })

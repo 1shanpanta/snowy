@@ -20,10 +20,17 @@ export class TabStore {
 
   private profiles: Profile[]
   private groups: Group[]
+  /** Ids of deleted spaces. An agent grant or saved data may still name one, so none is used again. */
+  private retired: Set<string>
 
-  constructor(profiles: Profile[], groups: Group[]) {
+  constructor(profiles: Profile[], groups: Group[], retired: string[] = []) {
     this.profiles = profiles.map((p) => ({ ...p }))
     this.groups = groups.map((g) => ({ ...g }))
+    this.retired = new Set(retired)
+  }
+
+  retiredIds(): string[] {
+    return [...this.retired]
   }
 
   /** Adds a space with a Main group. The id comes from the name, and is made unique. Returns null for an empty name. */
@@ -32,7 +39,7 @@ export class TabStore {
     if (!clean) return null
     const base = clean.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'space'
     let id = base
-    for (let n = 2; this.profiles.some((p) => p.id === id); n++) id = `${base}-${n}`
+    for (let n = 2; this.retired.has(id) || this.profiles.some((p) => p.id === id); n++) id = `${base}-${n}`
     const profile: Profile = { id, name: clean }
     this.profiles.push(profile)
     this.groups.push({ id: `${id}-main`, profileId: id, name: 'Main' })
@@ -55,6 +62,7 @@ export class TabStore {
     this.profiles = this.profiles.filter((p) => p.id !== id)
     this.groups = this.groups.filter((g) => g.profileId !== id)
     this.closed.delete(id)
+    this.retired.add(id)
     if (this.activeTabId && gone.includes(this.activeTabId)) this.activeTabId = this.tabs.at(-1)?.id ?? null
     return gone
   }

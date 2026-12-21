@@ -95,6 +95,19 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+describe('deleted spaces', () => {
+  it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
+    await start()
+    fake.clearStorage = () => new Promise<void>(() => undefined)
+    ipc('space-delete', 'work')
+    await settle()
+    await start()
+    expect(state().profiles.map((profile) => profile.id)).toEqual(['personal'])
+    ipc('space-add', 'Work')
+    expect(state().profiles.at(-1)?.id).toBe('work-2')
+  })
+})
+
 describe('web page permissions', () => {
   const request = (page: any, permission: string, details: object = {}) =>
     new Promise<boolean>((resolve) => page.session.request(page, permission, resolve, { requestingUrl: A, ...details }))

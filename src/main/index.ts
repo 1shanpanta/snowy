@@ -39,7 +39,7 @@ import { wireFileDrag } from './file-drag'
 import { wireFileMenu } from './file-menu'
 import { lookupLocal } from './local'
 import { guardPermissions } from './permissions'
-import { createTabSaver, readTabs } from './persist'
+import { createTabSaver, readTabs, writeFileAtomic } from './persist'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
@@ -67,8 +67,19 @@ function loadSpaces(): Profile[] {
   }
 }
 
+const retiredFile = () => join(app.getPath('userData'), 'retired-spaces.json')
+
+function loadRetired(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(retiredFile(), 'utf8'))
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 const initialSpaces = loadSpaces()
-const store = new TabStore(initialSpaces, mainGroups(initialSpaces))
+const store = new TabStore(initialSpaces, mainGroups(initialSpaces), loadRetired())
 
 const tabsFile = () => join(app.getPath('userData'), 'tabs.json')
 const tabsError = (error: unknown) => console.error('snowy: tabs file', error)
@@ -79,7 +90,9 @@ const bookmarksFile = () => join(app.getPath('userData'), 'bookmarks.json')
 let bookmarks: Bookmark[] = loadBookmarks(bookmarksFile())
 
 function saveSpaces(): void {
-  writeFileSync(spacesFile(), JSON.stringify(store.snapshot().profiles), { mode: 0o600 })
+  // Retired ids first: after a crash between the two, a space comes back, and no id is free again.
+  writeFileAtomic(retiredFile(), JSON.stringify(store.retiredIds()))
+  writeFileAtomic(spacesFile(), JSON.stringify(store.snapshot().profiles))
 }
 
 let win: BrowserWindow
@@ -575,9 +588,10 @@ async function deleteSpace(id: string): Promise<void> {
     destroyView(tabId)
     lastActive.delete(tabId)
   }
-  await session.fromPartition(`persist:${id}`).clearStorageData()
+  // Saved before the wipe, so a quit during it cannot bring the space back.
   saveSpaces()
   showActive()
+  await session.fromPartition(`persist:${id}`).clearStorageData()
 }
 
 /** Reads one file, merges it into the saved bookmarks and tells the panel. A failure shows as a notice. */
