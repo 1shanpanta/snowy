@@ -1,12 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { ConnectPrompt } from '../shared/types'
+import type { PromptData } from '../shared/types'
 import ConnectCard from './ConnectCard'
+import WriteCard from './WriteCard'
 import './prompt.css'
 
-function readData(): ConnectPrompt | null {
+function readData(): PromptData | null {
   try {
-    return JSON.parse(new URLSearchParams(location.search).get('data') ?? '') as ConnectPrompt
+    return JSON.parse(new URLSearchParams(location.search).get('data') ?? '') as PromptData
   } catch {
     return null
   }
@@ -15,5 +16,7 @@ function readData(): ConnectPrompt | null {
 const data = readData()
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>{data ? <ConnectCard data={data} /> : null}</StrictMode>
+  <StrictMode>
+    {data?.kind === 'connect' ? <ConnectCard data={data} /> : data?.kind === 'write' ? <WriteCard data={data} /> : null}
+  </StrictMode>
 )

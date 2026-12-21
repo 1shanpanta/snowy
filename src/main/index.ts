@@ -5,10 +5,10 @@ import { socketPath } from '../shared/socket'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
-import { startAgentServer, type ConnectOrigin } from './agent/server'
+import { startAgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
 import { Overlay } from './overlay'
-import { askConnect } from './prompt'
+import { askUser } from './prompt'
 import { CLOSED_LIMIT, TabStore } from './store'
 
 const SIDEBAR_W = 240
@@ -270,7 +270,6 @@ function createWindow(): void {
   })
 }
 
-const WRITE_ENABLED = process.env['SNOWY_AGENT_WRITE'] === '1'
 const grantsFile = () => join(app.getPath('userData'), 'grants.json')
 
 function loadGrants(): Grant[] {
@@ -334,15 +333,24 @@ async function confirmConnect(
 ): Promise<boolean> {
   // A request must be seen, but it must not pull the window in front of what the user is doing.
   app.dock?.bounce('critical')
-  return askConnect(
+  return askUser(
     {
+      kind: 'connect',
       client,
       profiles: names,
       hours,
       from: plain(from.parent),
-      folder: basename(plain(from.cwd)),
-      canWrite: WRITE_ENABLED
+      folder: basename(plain(from.cwd))
     },
+    gone
+  )
+}
+
+/** The element name in `what` comes from the page, so control characters are removed. */
+function confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean> {
+  app.dock?.bounce('critical')
+  return askUser(
+    { kind: 'write', ...request, what: plain(request.what), sites: request.sites.map(plain) },
     gone
   )
 }
@@ -353,7 +361,7 @@ async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
   const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
   agentServer = await startAgentServer(
-    { host, grants, saveGrants, confirmConnect, writeEnabled: WRITE_ENABLED },
+    { host, grants, saveGrants, confirmConnect, confirmWrite },
     socketPath()
   )
 }

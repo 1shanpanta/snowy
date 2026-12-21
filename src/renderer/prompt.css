@@ -22,4 +22,16 @@ footer button:hover { background: rgba(255, 255, 255, 0.15); }
 footer button:focus-visible { outline: 2px solid var(--ice); outline-offset: 1px; }
 footer .primary { background: var(--ice); color: #0b1220; font-weight: 600; }
 footer .primary:hover { background: #a9d1ff; }
+footer .hold { position: relative; overflow: hidden; }
+footer .hold span { position: relative; }
+footer .hold::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #5d9fe6;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 150ms ease-out;
+}
+footer .hold:active::before { transform: scaleX(1); transition: transform var(--hold) linear; }
 .note { margin: 10px 0 0; color: var(--dim); font-size: 11.5px; }

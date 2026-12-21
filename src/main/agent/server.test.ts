@@ -55,7 +55,13 @@ beforeEach(async () => {
   path = join(dir, 'agent.sock')
   saves = 0
   const server = await startAgentServer(
-    { host, grants: new GrantStore(), saveGrants: () => saves++, confirmConnect: async () => true, writeEnabled: false },
+    {
+      host,
+      grants: new GrantStore(),
+      saveGrants: () => saves++,
+      confirmConnect: async () => true,
+      confirmWrite: async () => true
+    },
     path
   )
   stop = () => server.stop()

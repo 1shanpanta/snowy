@@ -1,5 +1,5 @@
 import type { WebContents } from 'electron'
-import { toolDef, type ToolName } from '../../shared/tools'
+import type { ToolName } from '../../shared/tools'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, typeRef } from './cdp'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
@@ -35,20 +35,32 @@ export function webUrl(input: string): string {
   throw new ToolError('Give a full http or https URL, for example https://example.com')
 }
 
+/** Called before a click or type. It resolves when the user allows, and throws when not. */
+export type RequireWrite = (describe: () => Promise<string>) => Promise<void>
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
+
+/** One line for the approval card, for example: Click "Learn more" on example.com */
+async function describeWrite(tool: ToolName, wc: WebContents, args: Record<string, unknown>): Promise<string> {
+  const name = (await readOutline(wc)).find((entry) => entry.ref === Number(args['ref']))?.name || 'an element'
+  let site = 'this page'
+  try {
+    site = new URL(wc.getURL()).hostname
+  } catch {
+    // keeps the generic wording
+  }
+  const verb = tool === 'type' ? `Type "${clip(String(args['text']), 60)}" in` : 'Click'
+  return `${verb} "${clip(name, 60)}" on ${site}`
+}
+
 export async function callTool(
   host: Host,
   session: AgentSession,
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  writeEnabled: boolean
+  requireWrite: RequireWrite
 ): Promise<unknown> {
-  if (toolDef(tool).write === true && !writeEnabled) {
-    throw new ToolError(
-      `READ ONLY: ${tool} changes a page, and snowy blocks that until the approval gate ships. Read tools still work.`
-    )
-  }
-
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
     if (!session.allows(id)) {
@@ -100,11 +112,13 @@ export async function callTool(
     }
     case 'click': {
       const { wc } = tabArg()
+      await requireWrite(() => describeWrite(tool, wc, args))
       await clickRef(wc, Number(args['ref']), session.client)
       return pageState(wc)
     }
     case 'type': {
       const { wc } = tabArg()
+      await requireWrite(() => describeWrite(tool, wc, args))
       await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client)
       return pageState(wc)
     }

@@ -3,7 +3,7 @@ import { z } from 'zod'
 export type ToolDef = {
   description: string
   input: z.ZodRawShape
-  /** A write tool changes a page. It is blocked while snowy is READ ONLY. */
+  /** A write tool changes a page. The user must allow it first. */
   write?: boolean
 }
 

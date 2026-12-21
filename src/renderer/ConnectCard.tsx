@@ -1,10 +1,12 @@
 import type { KeyboardEvent } from 'react'
 import { Snowflake } from 'lucide-react'
-import type { ConnectPrompt } from '../shared/types'
+import type { PromptData } from '../shared/types'
+
+type Connect = Extract<PromptData, { kind: 'connect' }>
 
 const list = (items: string[]) => items.join(', ')
 
-export default function ConnectCard({ data }: { data: ConnectPrompt }) {
+export default function ConnectCard({ data }: { data: Connect }) {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') window.snowyPrompt.answer(false)
   }
@@ -16,10 +18,7 @@ export default function ConnectCard({ data }: { data: ConnectPrompt }) {
       </header>
       <dl>
         <dt>Can</dt>
-        <dd>
-          Read pages in {list(data.profiles)}.{' '}
-          {data.canWrite ? 'It can also click and type.' : 'It cannot click or type.'}
-        </dd>
+        <dd>Read pages in {list(data.profiles)}. To click or type, it must ask you first.</dd>
         <dt>From</dt>
         <dd>
           {data.from}, in {data.folder}

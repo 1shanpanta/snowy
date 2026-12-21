@@ -36,15 +36,10 @@ export type SnowyApi = {
   reload(tabId: string): void
 }
 
-/** What the connection card shows. `from` and `folder` are the program's own words. */
-export type ConnectPrompt = {
-  client: string
-  profiles: string[]
-  hours: number
-  from: string
-  folder: string
-  canWrite: boolean
-}
+/** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */
+export type PromptData =
+  | { kind: 'connect'; client: string; profiles: string[]; hours: number; from: string; folder: string }
+  | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number }
 
 export type PromptApi = { answer(allow: boolean): void }
 

@@ -5,11 +5,24 @@ import { dirname } from 'node:path'
 import { z } from 'zod'
 import { isTool, TOOLS, type WireRequest, type WireResponse } from '../../shared/tools'
 import { lineSplitter } from '../../shared/socket'
+import { WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
 import { AgentSession, ResultLog } from './session'
-import { callTool, ToolError, type Host } from './tools'
+import { callTool, ToolError, type Host, type RequireWrite } from './tools'
 
 const GRANT_TTL_MS = 12 * 3_600_000
+
+/** The sites the agent's tabs are on, so the card shows where a write window would reach. */
+function tabSites(tabs: { url: string }[]): string[] {
+  const hosts = tabs.map((tab) => {
+    try {
+      return new URL(tab.url).hostname
+    } catch {
+      return ''
+    }
+  })
+  return [...new Set(hosts.filter(Boolean))]
+}
 const CONNECT_COOLDOWN_MS = 10_000
 
 export type ServerDeps = {
@@ -24,13 +37,16 @@ export type ServerDeps = {
     from: ConnectOrigin,
     gone: AbortSignal
   ): Promise<boolean>
-  writeEnabled: boolean
+  /** Asks the user to let one client click and type for a while. Resolves true only on an explicit hold. */
+  confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean>
 }
+
+export type WriteRequest = { client: string; what: string; sites: string[]; minutes: number }
 
 /** What the program says about itself. snowy cannot check it, so the box labels it as a claim. */
 export type ConnectOrigin = { cwd: string; parent: string }
 
-type ClientState = { scope: Set<string>; results: ResultLog }
+type ClientState = { scope: Set<string>; results: ResultLog; gate: WriteGate }
 
 const requestShape = z.object({ id: z.number().int(), tool: z.string(), args: z.unknown().optional() })
 const connectShape = z.object({
@@ -49,7 +65,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
   const stateFor = (client: string): ClientState => {
     let state = clients.get(client)
     if (!state) {
-      state = { scope: new Set(), results: new ResultLog() }
+      state = { scope: new Set(), results: new ResultLog(), gate: new WriteGate() }
       clients.set(client, state)
     }
     return state
@@ -130,7 +146,18 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<{ stop
       if (!args.success) return fail(`Bad arguments: ${args.error.issues.map((i) => i.message).join('; ')}`)
       const actionId = randomUUID()
       const state = stateFor(current.client)
-      const result = await callTool(deps.host, current, state.results, request.tool, args.data, deps.writeEnabled)
+      const requireWrite: RequireWrite = (describe) =>
+        state.gate.require(async () => {
+          const what = await describe()
+          const sites = tabSites(deps.host.tabs(current.scope))
+          const allowed = await deps.confirmWrite(
+            { client: current.client, what, sites, minutes: WRITE_WINDOW_MS / 60_000 },
+            gone
+          )
+          if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
+          return allowed
+        })
+      const result = await callTool(deps.host, current, state.results, request.tool, args.data, requireWrite)
       if (request.tool !== 'action_status') state.results.put(actionId, result)
       return { id: request.id, ok: true, result, actionId }
     } catch (error) {
