@@ -104,7 +104,7 @@ export class Inspector {
     mode.phase = 'resolving'
     const send = (method: string, params?: object) => mode.wc.debugger.sendCommand(method, params)
     try {
-      await send('Overlay.setInspectMode', { mode: 'none' })
+      await send('Overlay.setInspectMode', { mode: 'none', highlightConfig: {} })
       const { root } = (await send('DOM.getDocument', { depth: -1 })) as { root: DomNode }
       const found = locate(root, backendNodeId)
       const ax = (await send('Accessibility.getPartialAXTree', { backendNodeId, fetchRelatives: false })) as {
