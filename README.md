@@ -6,7 +6,6 @@
 
 **A keyboard-first browser for macOS that coding agents can drive without taking your focus.**
 
-[![CI](https://github.com/1shanpanta/snowy/actions/workflows/ci.yml/badge.svg)](https://github.com/1shanpanta/snowy/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)
 ![Electron 45](https://img.shields.io/badge/electron-45-47848f.svg)
@@ -91,6 +90,7 @@ Run `node out/main/snowy.js tools` for the full list. To remove access, run `sno
 - [Architecture](docs/architecture.md): processes, the agent door, write control, with diagrams
 - [Components](docs/components.md): files, tools and keys
 - [Data model](docs/data-model.md): state in memory and files on disk
+- [Decisions](docs/decisions.md): what we chose, and what we changed
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 
