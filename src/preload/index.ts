@@ -20,6 +20,7 @@ const api: SnowyApi = {
   setHome: (open) => ipcRenderer.send('home', open),
   answerQuestion: (id, reply) => ipcRenderer.send('answer-question', id, reply),
   stopAgent: (client, stop) => ipcRenderer.send('agent-stop', client, stop),
+  revokeAgent: (client) => ipcRenderer.send('agent-revoke', client),
   filesRoots: () => ipcRenderer.invoke('files:roots'),
   filesAddRoot: () => ipcRenderer.invoke('files:add-root'),
   filesRemoveRoot: (root) => ipcRenderer.invoke('files:remove-root', root),

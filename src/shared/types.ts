@@ -67,6 +67,8 @@ export type SnowyApi = {
   answerQuestion(id: string, reply: Reply): void
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void
+  /** Ends an agent's access: removes its grant and key file and closes its connections. */
+  revokeAgent(client: string): void
   filesRoots(): Promise<string[]>
   filesAddRoot(): Promise<string[]>
   filesRemoveRoot(root: string): Promise<string[]>

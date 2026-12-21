@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Pause, Play } from 'lucide-react'
+import { Pause, Play, ShieldOff } from 'lucide-react'
 import type { AgentInfo, AppState, Question } from '../shared/types'
 
 export default function Home({ state }: { state: AppState }) {
@@ -57,6 +57,7 @@ function QuestionCard({ question }: { question: Question }) {
 }
 
 function AgentRow({ agent, names }: { agent: AgentInfo; names: Record<string, string> }) {
+  const [confirming, setConfirming] = useState(false)
   const status = agent.stopped ? 'Stopped' : (agent.step ?? (agent.connected ? 'Idle' : 'Not connected'))
   const tone = agent.stopped ? 'is-stopped' : agent.step ? 'is-working' : agent.connected ? 'is-idle' : 'is-away'
   return (
@@ -68,14 +69,32 @@ function AgentRow({ agent, names }: { agent: AgentInfo; names: Record<string, st
           {status} · {agent.profiles.map((id) => names[id] ?? id).join(', ')} · {agent.tabs} {agent.tabs === 1 ? 'tab' : 'tabs'}
         </div>
       </div>
-      <button
-        className="stop"
-        onClick={() => window.snowy.stopAgent(agent.client, !agent.stopped)}
-        aria-label={agent.stopped ? `Resume ${agent.client}` : `Stop ${agent.client}`}
-      >
-        {agent.stopped ? <Play size={13} /> : <Pause size={13} />}
-        {agent.stopped ? 'Resume' : 'Stop'}
-      </button>
+      {confirming ? (
+        <>
+          <span className="dim">Revoke {agent.client}?</span>
+          <button className="stop" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+          <button className="stop danger" onClick={() => window.snowy.revokeAgent(agent.client)}>
+            Revoke
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            className="stop"
+            onClick={() => window.snowy.stopAgent(agent.client, !agent.stopped)}
+            aria-label={agent.stopped ? `Resume ${agent.client}` : `Stop ${agent.client}`}
+          >
+            {agent.stopped ? <Play size={13} /> : <Pause size={13} />}
+            {agent.stopped ? 'Resume' : 'Stop'}
+          </button>
+          <button className="stop" onClick={() => setConfirming(true)} aria-label={`Revoke ${agent.client}`}>
+            <ShieldOff size={13} />
+            Revoke
+          </button>
+        </>
+      )}
     </div>
   )
 }

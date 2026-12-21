@@ -1,12 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { socketPath } from '../shared/socket'
+import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
-import { GrantStore, type Grant } from './agent/grants'
+import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
@@ -412,6 +412,11 @@ function wireIpc(): void {
   })
   ipcMain.on('agent-stop', (e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
+  })
+  ipcMain.on('agent-revoke', (e, client) => {
+    if (!fromChrome(e) || !isStr(client) || !CLIENT_NAME.test(client)) return
+    agentServer?.revokeClient(client)
+    rmSync(clientKeyPath(client), { force: true })
   })
   ipcMain.on('open', (e, input, profileId, groupId, reuse) => {
     if (!fromChrome(e) || !isStr(input) || !isStr(profileId) || !isStr(groupId)) return

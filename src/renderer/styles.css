@@ -51,6 +51,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 @keyframes pulse { 50% { opacity: 0.35; } }
 .agent .stop { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.09); }
 .agent .stop:hover { background: rgba(255, 255, 255, 0.16); }
+.agent .stop.danger { color: #0b1220; background: #e0836a; font-weight: 600; }
+.agent .stop.danger:hover { background: #eb9a84; }
 
 .switch { flex: none; display: flex; gap: 4px; margin: 0 8px 8px; padding: 3px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); }
 .switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 26px; border-radius: 6px; color: var(--dim); }
