@@ -39,8 +39,42 @@ function Shell({ state }: { state: AppState }) {
   )
 }
 
+/** A one-line name field. Enter saves, Escape or leaving the field cancels. */
+function NameInput({
+  initial = '',
+  placeholder,
+  onSave,
+  onDone
+}: {
+  initial?: string
+  placeholder?: string
+  onSave: (name: string) => void
+  onDone: () => void
+}) {
+  return (
+    <input
+      className="name-input"
+      autoFocus
+      defaultValue={initial}
+      placeholder={placeholder}
+      maxLength={40}
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={onDone}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onDone()
+        if (e.key === 'Enter') {
+          onSave(e.currentTarget.value)
+          onDone()
+        }
+      }}
+    />
+  )
+}
+
 function Sidebar({ state }: { state: AppState }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const [view, setView] = useState<'tabs' | 'files'>('tabs')
   return (
     <aside className="sidebar">
@@ -62,14 +96,24 @@ function Sidebar({ state }: { state: AppState }) {
           return (
             <section key={profile.id}>
               <div className="profile">
-                <button
-                  className="profile-name"
-                  onClick={() => setCollapsed({ ...collapsed, [profile.id]: !closed })}
-                >
-                  <Chevron size={14} />
-                  {profile.name}
-                  <span className="count">{count}</span>
-                </button>
+                {renaming === profile.id ? (
+                  <NameInput
+                    initial={profile.name}
+                    onSave={(name) => window.snowy.renameSpace(profile.id, name)}
+                    onDone={() => setRenaming(null)}
+                  />
+                ) : (
+                  <button
+                    className="profile-name"
+                    onClick={() => setCollapsed({ ...collapsed, [profile.id]: !closed })}
+                    onDoubleClick={() => setRenaming(profile.id)}
+                    onContextMenu={() => window.snowy.spaceMenu(profile.id)}
+                  >
+                    <Chevron size={14} />
+                    {profile.name}
+                    <span className="count">{count}</span>
+                  </button>
+                )}
                 <button
                   className="icon"
                   aria-label={`New tab in ${profile.name}`}
@@ -92,6 +136,18 @@ function Sidebar({ state }: { state: AppState }) {
             </section>
           )
         })}
+        {adding ? (
+          <NameInput
+            placeholder="Space name"
+            onSave={(name) => window.snowy.addSpace(name)}
+            onDone={() => setAdding(false)}
+          />
+        ) : (
+          <button className="add-space" onClick={() => setAdding(true)}>
+            <Plus size={14} />
+            New space
+          </button>
+        )}
       </nav>
       )}
       <div className="switch">

@@ -1,10 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, WebContentsView, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { socketPath } from '../shared/socket'
-import type { AppState } from '../shared/types'
+import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
@@ -15,24 +15,29 @@ import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palett
 import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { askUser } from './prompt'
+import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
 
 const SIDEBAR_W = 240
 const TOOLBAR_H = 48
 const SLEEP_AFTER_MS = 10 * 60_000
 
-const store = new TabStore(
-  [
-    { id: 'work', name: 'Work' },
-    { id: 'personal', name: 'Personal' },
-    { id: 'passion', name: 'Passion' }
-  ],
-  [
-    { id: 'work-main', profileId: 'work', name: 'Main' },
-    { id: 'personal-main', profileId: 'personal', name: 'Main' },
-    { id: 'passion-main', profileId: 'passion', name: 'Main' }
-  ]
-)
+const spacesFile = () => join(app.getPath('userData'), 'spaces.json')
+
+function loadSpaces(): Profile[] {
+  try {
+    return parseSpaces(readFileSync(spacesFile(), 'utf8'))
+  } catch {
+    return DEFAULT_SPACES
+  }
+}
+
+const initialSpaces = loadSpaces()
+const store = new TabStore(initialSpaces, mainGroups(initialSpaces))
+
+function saveSpaces(): void {
+  writeFileSync(spacesFile(), JSON.stringify(store.snapshot().profiles), { mode: 0o600 })
+}
 
 let win: BrowserWindow
 let overlay: Overlay
@@ -321,6 +326,50 @@ function wireFilesIpc(): void {
   })
 }
 
+/** Deleting a space removes its tabs and wipes its logins and cookies, so it asks first. */
+async function deleteSpace(id: string): Promise<void> {
+  const space = store.snapshot().profiles.find((p) => p.id === id)
+  if (!space || store.snapshot().profiles.length < 2) return
+  const tabs = store.snapshot().tabs.filter((tab) => tab.profileId === id).length
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: `Delete the space "${space.name}"?`,
+    detail: `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins and cookies are removed. This cannot be undone.`,
+    buttons: ['Cancel', 'Delete'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  if (response !== 1) return
+  const ids = store.removeProfile(id)
+  if (!ids) return
+  for (const tabId of ids) {
+    destroyView(tabId)
+    lastActive.delete(tabId)
+  }
+  await session.fromPartition(`persist:${id}`).clearStorageData()
+  saveSpaces()
+  showActive()
+}
+
+function wireSpacesIpc(): void {
+  ipcMain.on('space-add', (e, name) => {
+    if (!fromChrome(e) || !isStr(name)) return
+    const space = store.addProfile(name)
+    if (!space) return
+    saveSpaces()
+    openTab(NEW_TAB_URL, space.id, `${space.id}-main`, false)
+  })
+  ipcMain.on('space-rename', (e, id, name) => {
+    if (!fromChrome(e) || !isStr(id) || !isStr(name) || !store.renameProfile(id, name)) return
+    saveSpaces()
+    emit()
+  })
+  ipcMain.on('space-menu', (e, id) => {
+    if (!fromChrome(e) || !isStr(id)) return
+    Menu.buildFromTemplate([{ label: 'Delete space...', click: () => void deleteSpace(id) }]).popup({ window: win })
+  })
+}
+
 /** Right-click on a tab: share it with an agent that has access to its profile, or take it back. */
 function wireTabMenu(): void {
   ipcMain.on('tab-menu', (e, id) => {
@@ -344,6 +393,7 @@ function wireTabMenu(): void {
 function wireIpc(): void {
   wireFilesIpc()
   wireTabMenu()
+  wireSpacesIpc()
   wirePaletteIpc()
   ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
   ipcMain.on('resume-agents', (e) => {

@@ -27,7 +27,10 @@ const api: SnowyApi = {
   filesSearch: (root, query) => ipcRenderer.invoke('files:search', root, query),
   openFile: (path) => ipcRenderer.send('files:open', path),
   reveal: (path) => ipcRenderer.send('files:reveal', path),
-  tabMenu: (tabId) => ipcRenderer.send('tab-menu', tabId)
+  tabMenu: (tabId) => ipcRenderer.send('tab-menu', tabId),
+  addSpace: (name) => ipcRenderer.send('space-add', name),
+  renameSpace: (id, name) => ipcRenderer.send('space-rename', id, name),
+  spaceMenu: (id) => ipcRenderer.send('space-menu', id)
 }
 
 contextBridge.exposeInMainWorld('snowy', api)

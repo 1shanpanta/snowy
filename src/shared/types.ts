@@ -76,6 +76,11 @@ export type SnowyApi = {
   reveal(path: string): void
   /** Opens the tab's right-click menu: share it with an agent, or take it back. */
   tabMenu(tabId: string): void
+  /** Makes a space and opens a tab in it. */
+  addSpace(name: string): void
+  renameSpace(id: string, name: string): void
+  /** Opens the space's right-click menu, which deletes it after a confirmation. */
+  spaceMenu(id: string): void
 }
 
 /** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */
