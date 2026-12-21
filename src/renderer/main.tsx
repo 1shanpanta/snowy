@@ -1,7 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
+// First, so a component's own rules win over the shared ones.
 import './styles.css'
+import App from './App'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

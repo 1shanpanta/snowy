@@ -136,4 +136,4 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .sidebar { position: relative; }
 .toast-slot { position: absolute; left: 8px; right: 8px; bottom: 48px; pointer-events: none; }
-.toast { padding: 8px 10px; border-radius: 8px; color: #0b1220; background: var(--ice); font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.notice { padding: 8px 10px; border-radius: 8px; color: #0b1220; background: var(--ice); font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
