@@ -1041,9 +1041,10 @@ if (!app.requestSingleInstanceLock()) {
     wireIpc()
     buildMenu()
     createWindow()
-    await startAgent()
     startUpdateChecks()
     setInterval(sleepIdleTabs, 30_000)
+    // Last, because it can fail (a bad socket path, for example) and the lines above must still run.
+    await startAgent()
   })
 }
 app.on('before-quit', (event) => {
