@@ -4,9 +4,11 @@ import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
 import type { Reply } from '../../shared/types'
 import { httpUrl } from '../../shared/url'
+import { DeviceError } from '../devices/types'
 import { AttachError, readAttachmentText, verifyAttached } from './attachment-files'
 import type { Attachment } from './attachments'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef, uploadFile } from './cdp'
+import { callDeviceTool, type DeviceAccess, type RequireDevice } from './device-tools'
 import type { InboxItem } from './inbox'
 import { prepareMention, type MentionDraft, type MentionInput } from './mentions'
 import { checkStep, type Recipe, type RecipeLibrary } from './recipes'
@@ -34,6 +36,8 @@ export type Host = {
   wc(id: string): WebContents | undefined
   /** The newest finished download of this agent's tabs, and how many are still running. */
   lastDownload(client: string): { path: string | null; pending: number }
+  /** The simulators and emulators the user opened in the Devices panel. */
+  devices: DeviceAccess
 }
 
 /** An error the agent can read and act on. Anything else is hidden behind a generic message. */
@@ -58,6 +62,8 @@ export type Attached = { list(): Attachment[]; find(name: string): Attachment | 
 export type Hooks = {
   requireWrite: RequireWrite
   attachments: Attached
+  /** Called before any use of a device, a read too. The approval covers that device only. */
+  requireDevice: RequireDevice
   /** Resolves after a random pause, or throws when the site is over its per-minute cap. */
   pace: (site: string, guarded: boolean) => Promise<void>
   askUser: (question: string, options: string[]) => Promise<Reply>
@@ -142,7 +148,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, pace, askUser, beginWait, gone, askSecret, takeInbox, mention, recipes, attachments }: Hooks
+  { requireWrite, requireDevice, pace, askUser, beginWait, gone, askSecret, takeInbox, mention, recipes, attachments }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -247,6 +253,17 @@ export async function callTool(
       if (outcome === 'not-attached') throw new ToolError('The page did not take the file.')
       return pageState(wc)
     }
+    case 'device_list':
+    case 'device_screenshot':
+    case 'device_tap':
+    case 'device_swipe':
+    case 'device_type':
+    case 'device_key':
+      try {
+        return await callDeviceTool(host.devices, tool, args, { requireDevice, pace })
+      } catch (error) {
+        throw error instanceof DeviceError ? new ToolError(error.message) : error
+      }
     case 'ask_user': {
       const options = Array.isArray(args['options']) ? args['options'].map(String) : []
       return askUser(String(args['question']), options)

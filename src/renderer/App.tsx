@@ -12,6 +12,7 @@ import {
   Pause,
   Plus,
   RotateCw,
+  Smartphone,
   Snowflake,
   Undo2,
   Volume2,
@@ -21,6 +22,8 @@ import {
 import type { AppState, Tab } from '../shared/types'
 import { localLabel, localPort } from '../shared/local'
 import { NEW_TAB_URL } from '../shared/url'
+import DeviceScreen from './DeviceScreen'
+import DevicesPanel from './DevicesPanel'
 import DownloadToast from './DownloadToast'
 import FilesPanel from './FilesPanel'
 import Home from './Home'
@@ -42,6 +45,7 @@ function Shell({ state }: { state: AppState }) {
       <Sidebar state={state} />
       <Toolbar state={state} active={active} profileId={profileId} />
       {state.home && <Home state={state} />}
+      {state.devices && <DeviceScreen />}
       <DownloadToast toast={state.toast} />
     </div>
   )
@@ -84,10 +88,16 @@ function Sidebar({ state }: { state: AppState }) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [view, setView] = useState<'tabs' | 'files'>('tabs')
+  const show = (next: 'tabs' | 'files') => {
+    setView(next)
+    if (state.devices) window.snowy.setDevices(false)
+  }
   return (
     <aside className="sidebar">
       <div className="sidebar-top" />
-      {view === 'files' ? (
+      {state.devices ? (
+        <DevicesPanel />
+      ) : view === 'files' ? (
         <FilesPanel />
       ) : (
       <nav className="tree">
@@ -160,13 +170,17 @@ function Sidebar({ state }: { state: AppState }) {
       )}
       <Toast />
       <div className="switch">
-        <button className={view === 'tabs' ? 'on' : ''} aria-label="Tabs" onClick={() => setView('tabs')}>
+        <button className={!state.devices && view === 'tabs' ? 'on' : ''} aria-label="Tabs" onClick={() => show('tabs')}>
           <Layers size={15} />
           Tabs
         </button>
-        <button className={view === 'files' ? 'on' : ''} aria-label="Files" onClick={() => setView('files')}>
+        <button className={!state.devices && view === 'files' ? 'on' : ''} aria-label="Files" onClick={() => show('files')}>
           <Folder size={15} />
           Files
+        </button>
+        <button className={state.devices ? 'on' : ''} aria-label="Devices" onClick={() => window.snowy.setDevices(true)}>
+          <Smartphone size={15} />
+          Devices
         </button>
       </div>
       {state.agentsStopped && (

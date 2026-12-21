@@ -21,6 +21,7 @@ import {
 } from './agent/server'
 import type { Host } from './agent/tools'
 import { runInstallCommand } from './command-menu'
+import { startDevices } from './devices/ipc'
 import { Downloads } from './downloads'
 import { downloadsRoot } from './downloads-plan'
 import { isInside, listDir, searchFiles } from './files'
@@ -81,7 +82,9 @@ let shownId: string | null = null
 
 let agentsStopped = false
 let homeOpen = false
+let devicesOpen = false
 let agentServer: AgentServer | undefined
+const devices = startDevices(() => win)
 
 const downloadsDir = ()=> downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
 
@@ -125,6 +128,7 @@ const appState = (): AppState => ({
   agentsStopped,
   home: homeOpen,
   inspect: inspector.state(),
+  devices: devicesOpen,
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? [],
   toast: downloads.toast(),
@@ -215,7 +219,7 @@ function layout(): void {
   const shown = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
   const parked = { ...shown, x: -shown.width - 200 }
   for (const [id, view] of views) {
-    const front = id === store.activeId && !homeOpen
+    const front = id === store.activeId && !homeOpen && !devicesOpen
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
     view.setBounds(front ? shown : parked)
@@ -225,7 +229,7 @@ function layout(): void {
 
 const watchedAgentTab = (): WebContentsView | undefined => {
   const active = store.activeId ? store.get(store.activeId) : undefined
-  return !homeOpen && active && active.owner !== null ? views.get(active.id) : undefined
+  return !homeOpen && !devicesOpen && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
 let seenAttention = 0
@@ -328,6 +332,7 @@ function destroyView(id: string): void {
 
 function showActive(): void {
   homeOpen = false
+  devicesOpen = false
   const id = store.activeId
   if (shownId && shownId !== id) lastActive.set(shownId, Date.now())
   shownId = id
@@ -460,6 +465,7 @@ function runPaletteAction(action: PaletteAction): void {
     if (last) openMention(last)
   } else if (action.name === 'home') {
     homeOpen = true
+    devicesOpen = false
     layout()
     emit()
   } else setAgentsStopped(action.name === 'stop-agents')
@@ -616,6 +622,14 @@ function wireIpc(): void {
   ipcMain.on('home', (e, open) => {
     if (!fromChrome(e) || typeof open !== 'boolean') return
     homeOpen = open
+    if (open) devicesOpen = false
+    layout()
+    emit()
+  })
+  ipcMain.on('devices-open', (e, open) => {
+    if (!fromChrome(e) || typeof open !== 'boolean') return
+    devicesOpen = open
+    if (open) homeOpen = false
     layout()
     emit()
   })
@@ -770,6 +784,8 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
+  // A reload drops the panel without telling main, so the capture must not keep running.
+  win.webContents.on('did-start-loading', () => devices.stop())
   overlay = new Overlay(win)
   win.on('move', placeOverlay)
   setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
@@ -831,6 +847,7 @@ const host: Host = {
     closeTab(id)
     return true
   },
+  devices,
   wc(id) {
     const tab = store.get(id)
     if (!tab) return undefined
@@ -930,4 +947,5 @@ app.on('before-quit', (event) => {
   tabSaver.flush()
   agentServer?.stop()
 })
+app.on('before-quit', () => devices.stop())
 app.on('window-all-closed', () => app.quit())

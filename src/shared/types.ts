@@ -80,6 +80,8 @@ export type AppState = TabState & {
   agentsStopped: boolean
   home: boolean
   inspect: InspectState
+  /** The Devices panel is open. It fills the page area, like Home. */
+  devices: boolean
   agents: AgentInfo[]
   questions: Question[]
   toast: DownloadToast | null
@@ -106,6 +108,7 @@ export type SnowyApi = {
   /** Lets agents connect again after the user stopped them. */
   resumeAgents(): void
   setHome(open: boolean): void
+  setDevices(open: boolean): void
   answerQuestion(id: string, reply: Reply): void
   /** Puts the text of an open question on the clipboard. Gives false when the question is gone. */
   copyQuestion(id: string): Promise<boolean>
@@ -153,7 +156,7 @@ export type SnowyApi = {
 /** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */
 export type PromptData =
   | { kind: 'connect'; client: string; profiles: string[]; hours: number; from: string; folder: string }
-  | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null }
+  | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null; device: string | null }
   | { kind: 'secret'; client: string; site: string; field: string; label: string }
   | { kind: 'attach'; client: string; name: string; size: number }
 

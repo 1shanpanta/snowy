@@ -43,11 +43,12 @@ export default function WriteCard({ data }: { data: Write }) {
         <dd>{data.what}</dd>
         <dt>Then</dt>
         <dd>
-          Click, type and upload in its own tabs for {data.minutes} minutes
-          {data.guard ? `, on ${data.guard} only` : ''}
+          {data.device
+            ? `See and control the screen for ${data.minutes} minutes`
+            : `Click, type and upload in its own tabs for ${data.minutes} minutes${data.guard ? `, on ${data.guard} only` : ''}`}
         </dd>
         <dt>On</dt>
-        <dd>{data.sites.length ? data.sites.join(', ') : 'its tabs'}</dd>
+        <dd>{data.device ?? (data.sites.length ? data.sites.join(', ') : 'its tabs')}</dd>
       </dl>
       <footer>
         <button autoFocus onClick={() => window.snowyPrompt.answer(false)}>
@@ -56,9 +57,11 @@ export default function WriteCard({ data }: { data: Write }) {
         <HoldButton onDone={() => window.snowyPrompt.answer(true)} />
       </footer>
       <p className="note">
-        {data.guard
-          ? `${data.guard} can ban an account for automated actions. Reading needs no approval. Allow only what you need.`
-          : `It can open other sites inside that time. Run snowy revoke ${data.client} to stop it.`}
+        {data.device
+          ? `It can use every app on this device inside that time. Run snowy revoke ${data.client} to stop it.`
+          : data.guard
+            ? `${data.guard} can ban an account for automated actions. Reading needs no approval. Allow only what you need.`
+            : `It can open other sites inside that time. Run snowy revoke ${data.client} to stop it.`}
       </p>
     </main>
   )

@@ -41,7 +41,7 @@ import type { PromptData } from '../shared/types'
 import { askSecret, askUser } from './prompt'
 
 const secretData: PromptData = { kind: 'secret', client: 'claude', site: 'a.test', field: 'Token', label: 'Token' }
-const writeData: PromptData = { kind: 'write', client: 'claude', what: 'x', sites: [], minutes: 10, guard: null }
+const writeData: PromptData = { kind: 'write', client: 'claude', what: 'x', sites: [], minutes: 10, guard: null, device: null }
 const from = (id: number) => ({ sender: { id } })
 
 beforeEach(() => {
