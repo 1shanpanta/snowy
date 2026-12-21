@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "A keyboard-first desktop browser with vertical tabs.",
   "private": true,
+  "license": "MIT",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
