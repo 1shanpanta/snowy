@@ -298,14 +298,20 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   const key = active ? `${active.id}|${active.url}` : ''
   const [draft, setDraft] = useState(shownAddress(active))
   const [draftKey, setDraftKey] = useState(key)
+  // True from the first keystroke until the text is used, so a page that moves does not erase it.
+  const [typing, setTyping] = useState(false)
   if (draftKey !== key) {
     setDraftKey(key)
-    setDraft(shownAddress(active))
+    if (!typing || !draftKey.startsWith(`${active?.id}|`)) {
+      setDraft(shownAddress(active))
+      setTyping(false)
+    }
   }
   const closedCount = state.closedCount[profileId] ?? 0
   const filePath = active ? localPath(active.url) : null
 
   const go = (text: string) => {
+    setTyping(false)
     if (active) window.snowy.navigate(active.id, text)
     else window.snowy.open(text, profileId, state.groups.find((g) => g.profileId === profileId)?.id ?? '', false)
   }
@@ -332,7 +338,10 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
             value={draft}
             spellCheck={false}
             placeholder="Search or enter address"
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              setTyping(true)
+            }}
             onFocus={(e) => e.target.select()}
             onKeyDown={(e) => {
               // Enter searches Perplexity. Shift+Enter searches Google.

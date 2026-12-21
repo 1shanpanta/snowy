@@ -13,13 +13,14 @@ const appState = (patch: Partial<AppState>): AppState => ({
 })
 
 const navigate = vi.fn()
+let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
 async function openApp(state: AppState) {
   vi.resetModules()
   const none = () => () => undefined
   Object.assign(window, {
-    snowy: { getState: async () => state, onState: none, onNotice: none, navigate },
+    snowy: { getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
     }
@@ -33,6 +34,26 @@ const addressInput = (root: FakeNode) => findAll(addressForm(root), (n) => n.nod
 beforeEach(() => vi.clearAllMocks())
 
 describe('address bar', () => {
+  const type = (text: string) => event({ target: { value: text } })
+
+  it('keeps the text the user is typing when the page moves in the background', async () => {
+    const page = await openApp(appState({}))
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('github.com/el')))
+    await page.act(() => publish(appState({ tabs: [tab({ url: 'https://example.com/next' })] })))
+    expect(propsOf(addressInput(page.container)).value).toBe('github.com/el')
+  })
+
+  it('shows the new address after the typed text was used, and after a tab switch', async () => {
+    const page = await openApp(appState({}))
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('example.org')))
+    await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
+    await page.act(() => publish(appState({ tabs: [tab({ url: 'https://example.org/' })] })))
+    expect(propsOf(addressInput(page.container)).value).toBe('https://example.org/')
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('half typed')))
+    await page.act(() => publish(appState({ tabs: [tab({ id: 't2', url: 'https://other.example/' })], activeTabId: 't2' })))
+    expect(propsOf(addressInput(page.container)).value).toBe('https://other.example/')
+  })
+
   it('Enter on the shown address of a local file loads that file again', async () => {
     const url = 'file:///tmp/notes/plan%20%231.html'
     const page = await openApp(appState({ tabs: [tab({ url })] }))
