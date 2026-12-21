@@ -11,10 +11,12 @@ import { CLIENT_NAME, type GrantStore } from './grants'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
-import { callTool, ToolError, type Host, type RequireWrite } from './tools'
+import { callTool, ToolError, type Host, type RequireWrite, type SecretField } from './tools'
+import { WaitBoard } from './waits'
 
 const GRANT_TTL_MS = 12 * 3_600_000
 const CONNECT_COOLDOWN_MS = 10_000
+const SECRET_COOLDOWN_MS = 30_000
 
 /** The sites the agent's tabs are on, so the card shows where a write window would reach. */
 function tabSites(tabs: { url: string }[]): string[] {
@@ -31,6 +33,8 @@ function tabSites(tabs: { url: string }[]): string[] {
 /** A short line for Home: what the agent is doing right now. */
 function stepText(tool: string, args: Record<string, unknown>): string {
   if (tool === 'ask_user') return 'asking you a question'
+  if (tool === 'wait_for_signin') return 'waiting on you: sign in'
+  if (tool === 'request_secret') return 'waiting on you: secret'
   if (tool === 'new_tab' || tool === 'navigate') {
     try {
       return `${tool} ${new URL(String(args['url'])).hostname}`
@@ -55,9 +59,16 @@ export type ServerDeps = {
   ): Promise<boolean>
   /** Asks the user to let one client click and type for a while. Resolves true only on an explicit hold. */
   confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean>
+  /**
+   * Asks the user to type a secret. Resolves with the value, or null when the user cancels or the
+   * agent goes away. The value goes into the page and nowhere else.
+   */
+  askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | null>
   /** Called when anything Home shows has changed: agents, steps, questions. */
   onChange(): void
 }
+
+export type SecretRequest = SecretField & { client: string }
 
 export type WriteRequest = {
   client: string
@@ -78,6 +89,10 @@ type ClientState = {
   /** One gate per guarded site, so a window on one site never reaches another. */
   guards: Map<string, WriteGate>
   pacer: Pacer
+  /** True while a secret card is open for this client, so an agent cannot stack cards. */
+  secretOpen: boolean
+  /** When the user last cancelled a secret card, so a refusal is not asked again at once. */
+  secretCancelledAt: number
 }
 
 /** Ends every write window the client holds. */
@@ -101,6 +116,12 @@ export type AgentServer = {
   setPaused(paused: boolean): void
   /** Stops or resumes one agent. A stopped agent is cut now and refused until resumed. */
   setClientStopped(client: string, stopped: boolean): void
+  /** Ends one agent's access: removes the grant and cuts its connections. False when it had none. */
+  revokeClient(client: string): boolean
+  /** Adds a space to an agent's grant, for its live connections too. The expiry stays. False when it cannot. */
+  addProfile(client: string, profile: string): boolean
+  /** The user says an agent that waits for a sign-in may go on. False when it was not waiting. */
+  releaseWait(client: string): boolean
   /** Every agent that has access, for Home. */
   agents(): AgentInfo[]
   /** Lets an agent use one of the user's own tabs, or takes it back. False when the grant does not cover the tab. */
@@ -117,6 +138,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   let lastDenied = 0
   let paused = false
   const board = new QuestionBoard(() => deps.onChange())
+  const waits = new WaitBoard(() => deps.onChange())
   const activity = new Map<string, { step: string | null; lastAt: number }>()
   const stopped = new Set<string>()
 
@@ -128,7 +150,15 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const stateFor = (client: string): ClientState => {
     let state = clients.get(client)
     if (!state) {
-      state = { scope: new Set(), results: new ResultLog(), gate: new WriteGate(), guards: new Map(), pacer: new Pacer() }
+      state = {
+        scope: new Set(),
+        results: new ResultLog(),
+        gate: new WriteGate(),
+        guards: new Map(),
+        pacer: new Pacer(),
+        secretOpen: false,
+        secretCancelledAt: 0
+      }
       clients.set(client, state)
     }
     return state
@@ -169,10 +199,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const open = new Map<net.Socket, { current: AgentSession | null }>()
 
   /** Removes the grant, cuts the client's live connections and forgets its tabs. Only ever less access. */
-  function revoke(raw: unknown): { revoked: boolean } {
-    const parsed = revokeShape.safeParse(raw)
-    if (!parsed.success) throw new ToolError('Give the client name to revoke.')
-    const { client } = parsed.data
+  function revokeClient(client: string): boolean {
     const revoked = deps.grants.revoke(client)
     if (revoked) deps.saveGrants()
     clients.delete(client)
@@ -181,7 +208,13 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     board.drop(client)
     for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
     deps.onChange()
-    return { revoked }
+    return revoked
+  }
+
+  function revoke(raw: unknown): { revoked: boolean } {
+    const parsed = revokeShape.safeParse(raw)
+    if (!parsed.success) throw new ToolError('Give the client name to revoke.')
+    return { revoked: revokeClient(parsed.data.client) }
   }
 
   async function handle(
@@ -236,13 +269,30 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         })
       }
       const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
+      const askSecret = async (field: SecretField): Promise<string | null> => {
+        if (state.secretOpen) throw new ToolError('A secret request is already open. Wait for the user.')
+        if (Date.now() - state.secretCancelledAt < SECRET_COOLDOWN_MS) {
+          throw new ToolError('The user cancelled a moment ago. Try again later.')
+        }
+        state.secretOpen = true
+        try {
+          const value = await deps.askSecret({ client: current.client, ...field }, gone)
+          if (value === null && !gone.aborted) state.secretCancelledAt = Date.now()
+          return value
+        } finally {
+          state.secretOpen = false
+        }
+      }
       note(current.client, stepText(request.tool, args.data))
       let result: unknown
       try {
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
           requireWrite,
           pace: (site, guarded) => state.pacer.pace(site, guarded),
-          askUser
+          askUser,
+          beginWait: (kind) => waits.begin(current.client, kind),
+          gone,
+          askSecret
         })
       } finally {
         note(current.client, null)
@@ -309,6 +359,15 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
           deps.onChange()
         },
+        revokeClient,
+        addProfile(client, profile) {
+          if (!deps.host.profiles().some((known) => known.id === profile)) return false
+          if (!deps.grants.addProfile(client, profile)) return false
+          deps.saveGrants()
+          for (const session of open.values()) if (session.current?.client === client) session.current.addProfile(profile)
+          deps.onChange()
+          return true
+        },
         agents() {
           const live = new Set([...open.values()].map((session) => session.current?.client))
           return deps.grants
@@ -321,9 +380,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
               step: activity.get(grant.client)?.step ?? null,
               tabs: deps.host.tabs(clients.get(grant.client)?.scope ?? []).length,
               lastAt: activity.get(grant.client)?.lastAt ?? 0,
-              stopped: stopped.has(grant.client)
+              stopped: stopped.has(grant.client),
+              waiting: waits.kindOf(grant.client)
             }))
         },
+        releaseWait: (client) => waits.release(client),
         setShared(client, tabId, shared) {
           const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
           const tab = deps.host.tabs([tabId])[0]

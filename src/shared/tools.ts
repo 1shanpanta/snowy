@@ -73,6 +73,19 @@ export const TOOLS = {
       'Path of the newest file this agent downloaded, and how many of its downloads are still running. Agent downloads go to Downloads/snowy/<agent>. path is null when none finished.',
     input: {}
   },
+  request_secret: {
+    description:
+      'Ask the user for a secret such as an API key or a password, and have snowy type it into a field. A card in snowy shows the field and takes the value. The value goes straight into the page and never comes back to you. Returns { filled }. Then use click to submit the form.',
+    input: { tabId, ref, label: z.string().min(1).max(80).describe('What the secret is, for example "GitHub token"') }
+  },
+  wait_for_signin: {
+    description:
+      'Wait for the user to sign in. Call it when a tab shows a login, 2FA or CAPTCHA page. snowy shows "waiting on you: sign in" on Home and returns when the page is no longer a login page, or after the timeout. It never reads or sends a password. Returns { status: "signed-in" | "continued" | "timeout", url }.',
+    input: {
+      tabId,
+      timeout: z.number().int().min(1).max(600).optional().describe('Seconds to wait. Default 300, at most 600.')
+    }
+  },
   action_status: {
     description: 'Result of an earlier call by its action ID. Use it after a dropped connection.',
     input: { actionId: z.string().min(1) }

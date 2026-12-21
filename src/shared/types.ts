@@ -49,6 +49,8 @@ export type AgentInfo = {
   tabs: number
   lastAt: number
   stopped: boolean
+  /** Set while the agent waits for the user to sign in. Home shows a Continue button. */
+  waiting: 'signin' | null
 }
 
 /** A download that ended. `by` is the agent that made it, or null for the user's own tab. */
@@ -83,6 +85,12 @@ export type SnowyApi = {
   copyQuestion(id: string): Promise<boolean>
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void
+  /** Tells an agent that waits for a sign-in to go on, for a page that only looked like a login. */
+  continueAgent(client: string): void
+  /** Ends an agent's access: removes its grant and key file and closes its connections. */
+  revokeAgent(client: string): void
+  /** Lets an agent use a space made after it was allowed. The grant keeps its expiry. */
+  addAgentSpace(client: string, profileId: string): void
   filesRoots(): Promise<string[]>
   filesAddRoot(): Promise<string[]>
   filesRemoveRoot(root: string): Promise<string[]>
@@ -104,8 +112,13 @@ export type SnowyApi = {
 export type PromptData =
   | { kind: 'connect'; client: string; profiles: string[]; hours: number; from: string; folder: string }
   | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null }
+  | { kind: 'secret'; client: string; site: string; field: string; label: string }
 
-export type PromptApi = { answer(allow: boolean): void }
+export type PromptApi = {
+  answer(allow: boolean): void
+  /** Sends the secret the user typed. It goes to the page and never to the agent. */
+  submitSecret(value: string): void
+}
 
 /** What the overlay draws. `x` and `y` are screen pixels from the top left of the page area. */
 export type AgentEvent =

@@ -1,15 +1,21 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { socketPath } from '../shared/socket'
+import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
-import { GrantStore, type Grant } from './agent/grants'
+import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { localPort, sameSource } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
-import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
+import {
+  startAgentServer,
+  type AgentServer,
+  type ConnectOrigin,
+  type SecretRequest,
+  type WriteRequest
+} from './agent/server'
 import type { Host } from './agent/tools'
 import { Downloads } from './downloads'
 import { downloadsRoot } from './downloads-plan'
@@ -19,7 +25,7 @@ import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { lookupLocal } from './local'
 import { createTabSaver, readTabs } from './persist'
-import { askUser } from './prompt'
+import { askSecret as askSecretCard, askUser } from './prompt'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
 
@@ -109,14 +115,18 @@ const watchedAgentTab = (): WebContentsView | undefined => {
   return !homeOpen && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
-let seenQuestions = 0
+let seenAttention = 0
 
-/** A new question bounces the Dock icon and the badge counts open ones. Neither takes focus. */
+/**
+ * A new question, or an agent that starts to wait for a sign-in, bounces the Dock icon. The badge
+ * counts them. Neither takes focus.
+ */
 function onAgentsChanged(): void {
-  const count = agentServer?.questions().length ?? 0
+  const waiting = agentServer?.agents().filter((agent) => agent.waiting).length ?? 0
+  const count = (agentServer?.questions().length ?? 0) + waiting
   app.dock?.setBadge(count > 0 ? String(count) : '')
-  if (count > seenQuestions) app.dock?.bounce('informational')
-  seenQuestions = count
+  if (count > seenAttention) app.dock?.bounce('informational')
+  seenAttention = count
   emit()
 }
 
@@ -473,6 +483,17 @@ function wireIpc(): void {
   ipcMain.on('agent-stop', (e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
   })
+  ipcMain.on('agent-continue', (e, client) => {
+    if (fromChrome(e) && isStr(client)) agentServer?.releaseWait(client)
+  })
+  ipcMain.on('agent-revoke', (e, client) => {
+    if (!fromChrome(e) || !isStr(client) || !CLIENT_NAME.test(client)) return
+    agentServer?.revokeClient(client)
+    rmSync(clientKeyPath(client), { force: true })
+  })
+  ipcMain.on('agent-add-space', (e, client, profileId) => {
+    if (fromChrome(e) && isStr(client) && isStr(profileId)) agentServer?.addProfile(client, profileId)
+  })
   ipcMain.on('open', (e, input, profileId, groupId, reuse) => {
     if (!fromChrome(e) || !isStr(input) || !isStr(profileId) || !isStr(groupId)) return
     const url = toUrl(input)
@@ -689,11 +710,26 @@ function confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean
   )
 }
 
+/** The field and label come from the page and the agent, so control characters are removed. */
+function askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | null> {
+  app.dock?.bounce('critical')
+  return askSecretCard(
+    {
+      kind: 'secret',
+      client: request.client,
+      site: plain(request.site),
+      field: plain(request.field),
+      label: plain(request.label)
+    },
+    gone
+  )
+}
+
 async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
   const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
   agentServer = await startAgentServer(
-    { host, grants, saveGrants, confirmConnect, confirmWrite, onChange: onAgentsChanged },
+    { host, grants, saveGrants, confirmConnect, confirmWrite, askSecret, onChange: onAgentsChanged },
     socketPath()
   )
 }

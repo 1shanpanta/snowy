@@ -31,6 +31,20 @@ describe('GrantStore', () => {
     store.revoke('claude')
     expect(store.verify('claude', key, 2000)).toBeNull()
   })
+  it('adds a space and keeps the key and the expiry', () => {
+    const store = new GrantStore()
+    const key = store.create('claude', ['work'], HOUR, 1000)
+    expect(store.addProfile('claude', 'play', 2000)).toBe(true)
+    expect(store.addProfile('claude', 'play', 2000)).toBe(true)
+    expect(store.verify('claude', key, 2000)).toMatchObject({ profiles: ['work', 'play'], expiresAt: 1000 + HOUR })
+  })
+  it('adds no space to an unknown client or an expired grant', () => {
+    const store = new GrantStore()
+    store.create('claude', ['work'], HOUR, 1000)
+    expect(store.addProfile('codex', 'play', 2000)).toBe(false)
+    expect(store.addProfile('claude', 'play', 1000 + HOUR)).toBe(false)
+    expect(store.list()[0]?.profiles).toEqual(['work'])
+  })
   it('replaces an older key when the client connects again', () => {
     const store = new GrantStore()
     const first = store.create('claude', ['work'], HOUR, 1000)

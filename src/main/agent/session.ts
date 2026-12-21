@@ -1,12 +1,25 @@
 /** One connected agent. It can touch only the tabs in its scope, inside the profiles it was granted. */
 export class AgentSession {
+  private granted: Set<string>
+
   constructor(
     readonly id: string,
     readonly client: string,
-    readonly profiles: ReadonlySet<string>,
+    profiles: Iterable<string>,
     /** Shared across reconnects of one client, so a dropped connection does not orphan its tabs. */
     readonly scope: Set<string> = new Set()
-  ) {}
+  ) {
+    this.granted = new Set(profiles)
+  }
+
+  get profiles(): ReadonlySet<string> {
+    return this.granted
+  }
+
+  /** The user added a space to the grant while this connection is live. */
+  addProfile(profile: string): void {
+    this.granted.add(profile)
+  }
 
   allows(tabId: string): boolean {
     return this.scope.has(tabId)
