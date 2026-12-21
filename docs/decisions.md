@@ -25,7 +25,8 @@ A decision stays here until it changes. A change adds one line that says what ch
 | An agent file upload needs an attached file and a write approval. | The agent never reads a path of its own choice. |
 | Open in Cursor shows for every folder, not only a repo. | The menu stays the same for every row. |
 | Tests start the app with `--background`. | A new window takes the front app otherwise. |
-| The package is arm64 only and unsigned. Add `x64` to `mac.target` for Intel. | The first user has an Apple chip. Signing needs a certificate. |
+| The package is arm64 only. Add `x64` to `mac.target` for Intel. | The first user has an Apple chip. |
+| `pnpm package` builds an unsigned app. A release is signed and notarized with the options in `electron-builder.yml`. | A developer needs no certificate to build. macOS opens a release without a warning. |
 | The `snowy` shim runs the app's Electron as Node. | The user needs no Node. |
 | The record key is Cmd+Option+R. | Cmd+Shift+R is Force Reload. |
 
