@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Check, Copy, Pause, Play, ShieldOff } from 'lucide-react'
 import type { AgentInfo, AppState, Profile, Question } from '../shared/types'
+import RecipeRuns from './RecipeRuns'
+import ReviewQueue from './ReviewQueue'
 
 export default function Home({ state }: { state: AppState }) {
   const names = Object.fromEntries(state.profiles.map((profile) => [profile.id, profile.name]))
@@ -15,6 +17,8 @@ export default function Home({ state }: { state: AppState }) {
           ))}
         </section>
       )}
+      <ReviewQueue mentions={state.mentions} names={names} />
+      <RecipeRuns runs={state.recipeRuns} />
       <section>
         <h2>Agents</h2>
         {state.agents.length === 0 ? (

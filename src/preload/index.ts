@@ -21,6 +21,7 @@ const api: SnowyApi = {
   resumeAgents: () => ipcRenderer.send('resume-agents'),
   setHome: (open) => ipcRenderer.send('home', open),
   answerQuestion: (id, reply) => ipcRenderer.send('answer-question', id, reply),
+  openMention: (id) => ipcRenderer.send('mention-open', id),
   stopAgent: (client, stop) => ipcRenderer.send('agent-stop', client, stop),
   continueAgent: (client) => ipcRenderer.send('agent-continue', client),
   revokeAgent: (client) => ipcRenderer.send('agent-revoke', client),

@@ -21,6 +21,16 @@ export function toUrl(input: string): string | null {
   return SEARCH + encodeURIComponent(text)
 }
 
+/** The normalized URL when the text is a full http or https URL, else null. */
+export function httpUrl(input: string): string | null {
+  try {
+    const url = new URL(input)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 /** Two URLs count as the same page when only the hash, a trailing slash or a leading www differs. */
 export function sameUrl(a: string, b: string): boolean {
   const norm = (value: string) => {

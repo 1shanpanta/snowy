@@ -9,6 +9,7 @@ import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { eligibleAgents } from './agent/inbox'
+import { loadRecipes } from './agent/recipes'
 import { localPort, sameSource } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import {
@@ -22,7 +23,8 @@ import type { Host } from './agent/tools'
 import { Downloads } from './downloads'
 import { downloadsRoot } from './downloads-plan'
 import { isInside, listDir, searchFiles } from './files'
-import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
+import type { Mention } from '../shared/mentions'
+import { availableCommands, COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Inspector } from './inspect'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
@@ -92,8 +94,16 @@ const appState = (): AppState => ({
   inspect: inspector.state(),
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? [],
-  toast: downloads.toast()
+  toast: downloads.toast(),
+  mentions: openableMentions(),
+  recipeRuns: agentServer?.recipeRuns() ?? []
 })
+
+/** Newest first. A mention of a deleted space has nowhere to open, so it is left out. */
+function openableMentions(): Mention[] {
+  const spaces = new Set(store.snapshot().profiles.map((profile) => profile.id))
+  return (agentServer?.mentions() ?? []).filter((mention) => spaces.has(mention.profile))
+}
 
 function emit(): void {
   tabSaver.schedule()
@@ -363,6 +373,22 @@ function openFileTab(path: string): void {
   openTab(pathToFileURL(path).href, profileId, active?.groupId ?? `${profileId}-main`, true)
 }
 
+/** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front. */
+function openMention(mention: Mention): void {
+  const group = `${mention.profile}-main`
+  const urls = [mention.url, ...mention.links.map((link) => link.url)]
+  const tabs = urls.flatMap((url, index) => {
+    const tab = store.open(url, mention.profile, group, true, { activate: index === 0 })
+    return tab ? [tab] : []
+  })
+  // Load every tab now, so the sidebar shows titles. The sleep timer counts from here.
+  for (const tab of tabs) {
+    ensureView(tab.id)
+    lastActive.set(tab.id, Date.now())
+  }
+  showActive()
+}
+
 function togglePalette(): void {
   const snapshot = store.snapshot()
   const names = Object.fromEntries(snapshot.profiles.map((profile) => [profile.id, profile.name]))
@@ -371,9 +397,11 @@ function togglePalette(): void {
     .toSorted((a, b) => recent(b.id) - recent(a.id))
     .slice(0, 60)
     .map((tab) => ({ id: tab.id, title: tab.title, url: tab.url, profile: names[tab.profileId] ?? tab.profileId }))
-  const available: CommandName[] = ['new-tab']
-  if ((snapshot.closedCount[store.activeProfileId()] ?? 0) > 0) available.push('reopen-tab')
-  available.push('home', agentsStopped ? 'resume-agents' : 'stop-agents')
+  const available = availableCommands({
+    canReopen: (snapshot.closedCount[store.activeProfileId()] ?? 0) > 0,
+    canOpenLast: openableMentions().length > 0,
+    agentsStopped
+  })
   palette.toggle(win, { tabs, available })
 }
 
@@ -391,7 +419,10 @@ function runPaletteAction(action: PaletteAction): void {
   }
   if (action.name === 'new-tab') newTab()
   else if (action.name === 'reopen-tab') reopen(store.activeProfileId(), 1)
-  else if (action.name === 'home') {
+  else if (action.name === 'open-last') {
+    const [last] = openableMentions()
+    if (last) openMention(last)
+  } else if (action.name === 'home') {
     homeOpen = true
     layout()
     emit()
@@ -554,6 +585,10 @@ function wireIpc(): void {
   })
   ipcMain.on('inspect-send', (e, note) => {
     if (fromChrome(e) && isStr(note)) sendInspected(note)
+  })
+  ipcMain.on('mention-open', (e, id) => {
+    const mention = fromChrome(e) && isStr(id) ? openableMentions().find((m) => m.id === id) : undefined
+    if (mention) openMention(mention)
   })
   ipcMain.on('agent-stop', (e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
@@ -807,7 +842,16 @@ async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
   const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
   agentServer = await startAgentServer(
-    { host, grants, saveGrants, confirmConnect, confirmWrite, askSecret, onChange: onAgentsChanged },
+    {
+      host,
+      grants,
+      saveGrants,
+      confirmConnect,
+      confirmWrite,
+      askSecret,
+      recipes: () => loadRecipes(join(app.getPath('userData'), 'recipes')),
+      onChange: onAgentsChanged
+    },
     socketPath()
   )
 }

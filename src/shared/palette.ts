@@ -5,12 +5,22 @@ export type PaletteTab = { id: string; title: string; url: string; profile: stri
 export const COMMANDS = {
   'new-tab': 'New tab',
   'reopen-tab': 'Reopen closed tab',
+  'open-last': 'Open last',
   home: 'Open Home',
   'stop-agents': 'Stop all agents',
   'resume-agents': 'Resume agents'
 } as const
 
 export type CommandName = keyof typeof COMMANDS
+
+/** The commands that make sense now. Open last needs a mention to open, and reopen needs a closed tab. */
+export function availableCommands(now: { canReopen: boolean; canOpenLast: boolean; agentsStopped: boolean }): CommandName[] {
+  const names: CommandName[] = ['new-tab']
+  if (now.canReopen) names.push('reopen-tab')
+  if (now.canOpenLast) names.push('open-last')
+  names.push('home', now.agentsStopped ? 'resume-agents' : 'stop-agents')
+  return names
+}
 
 export type PaletteAction =
   | { type: 'open'; input: string }

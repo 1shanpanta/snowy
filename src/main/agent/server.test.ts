@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { lineSplitter } from '../../shared/socket'
 import type { WireResponse } from '../../shared/tools'
 import { GrantStore } from './grants'
+import type { RecipeLibrary } from './recipes'
 import { startAgentServer, type AgentServer, type SecretRequest } from './server'
 import type { Host } from './tools'
 
 /** Ids of tabs that exist in the fake browser. Each is in profile "a". */
 let existing: string[] = []
+let library: RecipeLibrary = { recipes: [], skipped: [] }
 const tabIn = (id: string, profile = 'a') => ({ id, profile, title: id, url: 'https://a.test/', owner: null, sleeping: false })
 /** Spaces the fake browser has. A test adds one to act as a space made after the grant. */
 let spaces = [{ id: 'a', name: 'A' }]
@@ -112,6 +114,7 @@ beforeEach(async () => {
   existing = []
   spaces = [{ id: 'a', name: 'A' }]
   page = new FakePage()
+  library = { recipes: [], skipped: [] }
   const server = await startAgentServer(
     {
       host,
@@ -124,6 +127,7 @@ beforeEach(async () => {
         secretGone = gone
         return secretReply()
       },
+      recipes: () => library,
       onChange: () => undefined
     },
     path
@@ -544,6 +548,100 @@ describe('revoke', () => {
   it('says so when the client had no access', async () => {
     const admin = await Peer.open(path)
     expect(await admin.send('revoke', { client: 'nobody' })).toMatchObject({ ok: true, result: { revoked: false } })
+    admin.close()
+  })
+})
+
+describe('recipes', () => {
+  const release = {
+    name: 'release',
+    site: 'a.test',
+    steps: [
+      { text: 'Open the app', stop: false },
+      { text: 'Submit for review', stop: true },
+      { text: 'Check status', stop: false }
+    ]
+  }
+
+  it('lists name, site and step count, and the files that were skipped', async () => {
+    library = { recipes: [release], skipped: ['bad.json'] }
+    const { live } = await pair('claude-code')
+    expect(await live.send('recipe_list', {})).toMatchObject({
+      ok: true,
+      result: { recipes: [{ name: 'release', site: 'a.test', steps: 3 }], skipped: ['bad.json'] }
+    })
+  })
+
+  it('gives the numbered steps with their stops, and an error for an unknown name', async () => {
+    library = { recipes: [release], skipped: [] }
+    const { live } = await pair('claude-code')
+    const got = await live.send('recipe_get', { name: 'release' })
+    expect(got).toMatchObject({ ok: true, result: { steps: [{ step: 1 }, { step: 2, stop: true }, { step: 3 }] } })
+    expect(await live.send('recipe_get', { name: 'nope' })).toMatchObject({ ok: false, error: expect.stringContaining('recipe_list') })
+  })
+
+  it('records progress for Home and refuses to jump past a stop', async () => {
+    library = { recipes: [release], skipped: [] }
+    const { live } = await pair('claude-code')
+    expect(await live.send('recipe_step', { name: 'release', step: 3 })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('Step 2 is a stop')
+    })
+    expect(agents.recipeRuns()).toEqual([])
+    expect(await live.send('recipe_step', { name: 'release', step: 1 })).toMatchObject({
+      ok: true,
+      result: { step: 1, total: 3, nextStop: { step: 2 } }
+    })
+    expect(await live.send('recipe_step', { name: 'release', step: 2 })).toMatchObject({
+      ok: true,
+      result: { stop: true, instruction: expect.stringContaining('ask_user') }
+    })
+    expect(agents.recipeRuns()).toMatchObject([{ client: 'claude-code', recipe: 'release', step: 2, stop: true }])
+    expect((await live.send('recipe_step', { name: 'release', step: 3 })).ok).toBe(true)
+  })
+
+  it('keeps each agent on its own step', async () => {
+    library = { recipes: [release], skipped: [] }
+    const first = await pair('first-agent')
+    const second = await pair('second-agent')
+    await first.live.send('recipe_step', { name: 'release', step: 1 })
+    expect((await second.live.send('recipe_step', { name: 'release', step: 3 })).ok).toBe(false)
+  })
+
+  it('drops the runs when the agent is stopped', async () => {
+    library = { recipes: [release], skipped: [] }
+    const { live } = await pair('claude-code')
+    await live.send('recipe_step', { name: 'release', step: 1 })
+    agents.setClientStopped('claude-code', true)
+    expect(agents.recipeRuns()).toEqual([])
+  })
+})
+
+describe('mention', () => {
+  const pr = { kind: 'pr', label: 'Fix login', url: 'https://github.com/a/b/pull/1' }
+
+  it('puts the mention on the board in the first granted space', async () => {
+    const { live } = await pair('claude-code')
+    const links = [{ label: 'Task', url: 'https://tasks.test/1' }]
+    expect(await live.send('mention', { ...pr, links })).toMatchObject({ ok: true, result: { profile: 'a' } })
+    expect(agents.mentions()).toMatchObject([{ client: 'claude-code', kind: 'pr', label: 'Fix login', profile: 'a', links }])
+  })
+
+  it('refuses a space outside the grant, a bad url and unknown fields', async () => {
+    const { live } = await pair('claude-code')
+    expect((await live.send('mention', { ...pr, profile: 'bank' })).ok).toBe(false)
+    expect((await live.send('mention', { ...pr, url: 'javascript:alert(1)' })).ok).toBe(false)
+    expect((await live.send('mention', { ...pr, kind: 'video' })).ok).toBe(false)
+    expect((await live.send('mention', { ...pr, extra: 1 })).ok).toBe(false)
+    expect(agents.mentions()).toEqual([])
+  })
+
+  it('forgets the mentions of a revoked client', async () => {
+    const { live } = await pair('claude-code')
+    await live.send('mention', pr)
+    const admin = await Peer.open(path)
+    await admin.send('revoke', { client: 'claude-code' })
+    expect(agents.mentions()).toEqual([])
     admin.close()
   })
 })

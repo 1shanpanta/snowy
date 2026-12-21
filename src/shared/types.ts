@@ -1,4 +1,7 @@
-export type Profile = { id: string; name: string }
+import type { Mention } from './mentions'
+import type { RecipeRun } from './recipes'
+
+export type Profile ={ id: string; name: string }
 export type Group = { id: string; profileId: string; name: string }
 
 export type Tab = {
@@ -69,6 +72,10 @@ export type AppState = TabState & {
   agents: AgentInfo[]
   questions: Question[]
   toast: DownloadToast | null
+  /** What agents mentioned, newest first. Only mentions whose space still exists. */
+  mentions: Mention[]
+  /** Where each agent is in each recipe it reported. */
+  recipeRuns: RecipeRun[]
 }
 
 export type SnowyApi = {
@@ -89,6 +96,8 @@ export type SnowyApi = {
   answerQuestion(id: string, reply: Reply): void
   /** Puts the text of an open question on the clipboard. Gives false when the question is gone. */
   copyQuestion(id: string): Promise<boolean>
+  /** Opens a mention and its links as tabs in its space, and shows the first. */
+  openMention(id: string): void
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void
   /** Tells an agent that waits for a sign-in to go on, for a page that only looked like a login. */
