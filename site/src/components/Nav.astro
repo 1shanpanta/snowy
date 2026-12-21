@@ -93,4 +93,9 @@ import Icon from './Icon.astro'
     nav { grid-column: 1 / -1; grid-row: 2; width: 100%; justify-content: space-between; gap: 0 }
     nav a { font-size: 14px }
   }
+  /* A phone gets one row. The footer holds the same section links. */
+  @media (max-width: 600px) {
+    .bar { grid-template-rows: 60px }
+    nav { display: none }
+  }
 </style>
