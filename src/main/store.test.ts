@@ -101,3 +101,58 @@ describe('close and reopen', () => {
     expect(store.activeId).toBeNull()
   })
 })
+
+describe('spaces', () => {
+  it('adds a space with a Main group, and tabs can open in it', () => {
+    const space = store.addProfile('  Side   Hustle ')!
+    expect(space).toEqual({ id: 'side-hustle', name: 'Side Hustle' })
+    expect(store.snapshot().groups).toContainEqual({ id: 'side-hustle-main', profileId: 'side-hustle', name: 'Main' })
+    expect(store.open('https://a.com', 'side-hustle', 'side-hustle-main', false)).not.toBeNull()
+  })
+  it('keeps ids unique when two spaces share a name', () => {
+    const first = store.addProfile('Work')!
+    const second = store.addProfile('Work')!
+    expect([first.id, second.id]).toEqual(['work-2', 'work-3'])
+  })
+  it('refuses an empty name and cuts a long one', () => {
+    expect(store.addProfile('   ')).toBeNull()
+    expect(store.addProfile('x'.repeat(100))?.name).toHaveLength(40)
+  })
+  it('names a space with no letters or digits "space"', () => {
+    expect(store.addProfile('!!!')?.id).toBe('space')
+  })
+  it('renames a space and refuses an empty name or an unknown id', () => {
+    expect(store.renameProfile('work', ' Job ')).toBe(true)
+    expect(store.snapshot().profiles.find((p) => p.id === 'work')?.name).toBe('Job')
+    expect(store.renameProfile('work', '  ')).toBe(false)
+    expect(store.renameProfile('nope', 'x')).toBe(false)
+  })
+  it('does not let a rename leak into the next store', () => {
+    store.renameProfile('work', 'Changed')
+    expect(new TabStore(profiles, groups).snapshot().profiles[0]?.name).toBe('Work')
+  })
+  it('removes a space with its tabs, groups and closed tabs', () => {
+    const a = store.open('https://a.com', 'work', 'work-main', false)!
+    const closed = store.open('https://b.com', 'work', 'work-main', false)!
+    store.close(closed.id)
+    store.open('https://c.com', 'personal', 'personal-main', false)
+    expect(store.removeProfile('work')).toEqual([a.id])
+    const snap = store.snapshot()
+    expect(snap.profiles.map((p) => p.id)).toEqual(['personal'])
+    expect(snap.groups.map((g) => g.id)).toEqual(['personal-main'])
+    expect(snap.tabs).toHaveLength(1)
+    expect(snap.closedCount['work']).toBeUndefined()
+  })
+  it('moves off the active tab when its space is removed', () => {
+    store.open('https://c.com', 'personal', 'personal-main', false)
+    const inWork = store.open('https://a.com', 'work', 'work-main', false)!
+    expect(store.activeId).toBe(inWork.id)
+    store.removeProfile('work')
+    expect(store.activeId).not.toBe(inWork.id)
+  })
+  it('keeps the last space', () => {
+    store.removeProfile('work')
+    expect(store.removeProfile('personal')).toBeNull()
+    expect(store.snapshot().profiles).toHaveLength(1)
+  })
+})

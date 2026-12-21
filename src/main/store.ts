@@ -4,6 +4,11 @@ import { sameUrl } from '../shared/url'
 
 export const CLOSED_LIMIT = 5
 
+const MAX_NAME = 40
+
+/** A space name: trimmed, one line, at most 40 characters. Empty text gives null. */
+const cleanName = (name: string): string | null => name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) || null
+
 type TabPatch = Partial<Pick<Tab, 'url' | 'title' | 'favicon' | 'sleeping'>>
 
 /** Pure tab model: no Electron imports, so it can be tested alone. */
@@ -12,10 +17,46 @@ export class TabStore {
   private activeTabId: string | null = null
   private closed = new Map<string, ClosedTab[]>()
 
-  constructor(
-    private profiles: Profile[],
-    private groups: Group[]
-  ) {}
+  private profiles: Profile[]
+  private groups: Group[]
+
+  constructor(profiles: Profile[], groups: Group[]) {
+    this.profiles = profiles.map((p) => ({ ...p }))
+    this.groups = groups.map((g) => ({ ...g }))
+  }
+
+  /** Adds a space with a Main group. The id comes from the name, and is made unique. Returns null for an empty name. */
+  addProfile(name: string): Profile | null {
+    const clean = cleanName(name)
+    if (!clean) return null
+    const base = clean.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'space'
+    let id = base
+    for (let n = 2; this.profiles.some((p) => p.id === id); n++) id = `${base}-${n}`
+    const profile: Profile = { id, name: clean }
+    this.profiles.push(profile)
+    this.groups.push({ id: `${id}-main`, profileId: id, name: 'Main' })
+    return profile
+  }
+
+  renameProfile(id: string, name: string): boolean {
+    const clean = cleanName(name)
+    const profile = this.profiles.find((p) => p.id === id)
+    if (!clean || !profile) return false
+    profile.name = clean
+    return true
+  }
+
+  /** Removes a space and its tabs. The last space cannot go. Returns the ids of the tabs it held, or null. */
+  removeProfile(id: string): string[] | null {
+    if (this.profiles.length < 2 || !this.profiles.some((p) => p.id === id)) return null
+    const gone = this.tabs.filter((tab) => tab.profileId === id).map((tab) => tab.id)
+    this.tabs = this.tabs.filter((tab) => tab.profileId !== id)
+    this.profiles = this.profiles.filter((p) => p.id !== id)
+    this.groups = this.groups.filter((g) => g.profileId !== id)
+    this.closed.delete(id)
+    if (this.activeTabId && gone.includes(this.activeTabId)) this.activeTabId = this.tabs.at(-1)?.id ?? null
+    return gone
+  }
 
   get activeId(): string | null {
     return this.activeTabId
