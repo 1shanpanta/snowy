@@ -1,26 +1,55 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { socketPath } from '../shared/socket'
+import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
-import { GrantStore, type Grant } from './agent/grants'
+import { selectedText } from './agent/cdp'
+import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
+import { eligibleAgents } from './agent/inbox'
+import { loadRecipes } from './agent/recipes'
+import { localPort, sameSource } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
-import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
+import {
+  startAgentServer,
+  type AgentServer,
+  type ConnectOrigin,
+  type SecretRequest,
+  type WriteRequest
+} from './agent/server'
 import type { Host } from './agent/tools'
+import { runInstallCommand } from './command-menu'
+import { startDevices } from './devices/ipc'
+import { Downloads } from './downloads'
+import { downloadsRoot } from './downloads-plan'
 import { isInside, listDir, searchFiles } from './files'
-import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
+import type { Mention } from '../shared/mentions'
+import { availableCommands, COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
+import { Inspector } from './inspect'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
-import { askUser } from './prompt'
+import { wireFileDrag } from './file-drag'
+import { wireFileMenu } from './file-menu'
+import { lookupLocal } from './local'
+import { createTabSaver, readTabs } from './persist'
+import { plain } from './plain'
+import { askSecret as askSecretCard, askUser } from './prompt'
+import { Recorder } from './recorder'
+import { recordingsDir } from './recording-plan'
+import { sendToAgent } from './send'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
 
 const SIDEBAR_W = 240
 const TOOLBAR_H = 48
 const SLEEP_AFTER_MS = 10 * 60_000
+const BACKGROUND_START = process.argv.includes('--background')
+
+// macOS stops painting a window that other windows fully cover, and then no page can be captured.
+// This keeps a covered window painting, so a recording goes on while the user works in another app.
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 
 const spacesFile = () => join(app.getPath('userData'), 'spaces.json')
 
@@ -35,6 +64,11 @@ function loadSpaces(): Profile[] {
 const initialSpaces = loadSpaces()
 const store = new TabStore(initialSpaces, mainGroups(initialSpaces))
 
+const tabsFile = () => join(app.getPath('userData'), 'tabs.json')
+const tabsError = (error: unknown) => console.error('snowy: tabs file', error)
+store.restore(readTabs(tabsFile(), tabsError))
+const tabSaver = createTabSaver(tabsFile(), () => store.saveState(), 1000, tabsError)
+
 function saveSpaces(): void {
   writeFileSync(spacesFile(), JSON.stringify(store.snapshot().profiles), { mode: 0o600 })
 }
@@ -48,18 +82,132 @@ let shownId: string | null = null
 
 let agentsStopped = false
 let homeOpen = false
+let devicesOpen = false
 let agentServer: AgentServer | undefined
+const devices = startDevices(() => win)
+
+const downloadsDir = ()=> downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
+
+const downloads = new Downloads({
+  downloadsDir,
+  ownerOf(wc) {
+    const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
+    return (id && store.get(id)?.owner) || null
+  },
+  window: () => win,
+  onChange: () => emit()
+})
+
+const inspector = new Inspector(onInspectChange, notify)
+
+let menuRecording = false
+
+const recorder = new Recorder({
+  recordingsDir: () => recordingsDir(downloadsDir()),
+  onSaved: (path) => downloads.announceRecording(path),
+  onChange() {
+    // The menu label changes only when a recording starts or ends, not on every elapsed second.
+    if ((recorder.state() !== null) !== menuRecording) buildMenu()
+    emit()
+  }
+})
+
+/** Starts recording the active tab, or stops the recording that runs. */
+function toggleRecording(): void {
+  if (recorder.busy) {
+    void recorder.stop()
+    return
+  }
+  const id = store.activeId
+  const wc = id ? views.get(id)?.webContents : undefined
+  if (id && wc) void recorder.start(wc, id)
+}
 
 const appState = (): AppState => ({
   ...store.snapshot(),
   agentsStopped,
   home: homeOpen,
+  inspect: inspector.state(),
+  devices: devicesOpen,
   agents: agentServer?.agents() ?? [],
-  questions: agentServer?.questions() ?? []
+  questions: agentServer?.questions() ?? [],
+  toast: downloads.toast(),
+  mentions: openableMentions(),
+  recipeRuns: agentServer?.recipeRuns() ?? [],
+  recording: recorder.state()
 })
 
+/** Newest first. A mention of a deleted space has nowhere to open, so it is left out. */
+function openableMentions(): Mention[] {
+  const spaces = new Set(store.snapshot().profiles.map((profile) => profile.id))
+  return (agentServer?.mentions() ?? []).filter((mention) => spaces.has(mention.profile))
+}
+
 function emit(): void {
+  tabSaver.schedule()
+  // Inspect mode belongs to one tab. Leaving that tab, or opening Home, ends it.
+  const inspected = inspector.tabId()
+  if (inspected && (homeOpen || store.activeId !== inspected)) return inspector.end()
   if (!win.isDestroyed()) win.webContents.send('state', appState())
+}
+
+/** Once the user has picked, the note field needs the keyboard, so the window UI takes it back from the page. */
+function onInspectChange(): void {
+  if (inspector.state().phase === 'note') win.webContents.focus()
+  emit()
+}
+
+/** A short confirmation in the window, such as "Sent to claude-code". */
+function notify(text: string): void {
+  if (!win.isDestroyed()) win.webContents.send('notice', text)
+}
+
+/** Sends the active tab: its address, title and the text the user selected. */
+async function sendActiveTab(): Promise<void> {
+  const tab = store.activeId ? store.get(store.activeId) : undefined
+  if (!tab || homeOpen) return notify('Open a tab to send')
+  if (!agentServer || agentsStopped) return notify('Agents are stopped')
+  const wc = views.get(tab.id)?.webContents
+  let selection = ''
+  let detail = ''
+  if (wc) {
+    try {
+      selection = await selectedText(wc)
+    } catch (error) {
+      console.error('could not read the selection', error)
+      detail = ' (selection not read)'
+    }
+  }
+  sendToAgent(win, agentServer, tab.profileId, { kind: 'tab', url: tab.url, title: tab.title, selection }, { notify, detail })
+}
+
+/** Turns inspect mode on for the active tab, or off. Nobody to send to means nothing to pick for. */
+async function toggleInspect(): Promise<void> {
+  if (inspector.state().phase !== 'off') return inspector.end()
+  const tab = store.activeId ? store.get(store.activeId) : undefined
+  const wc = tab && !homeOpen ? views.get(tab.id)?.webContents : undefined
+  if (!tab || !wc) return notify('Open a tab to point at')
+  if (!agentServer || agentsStopped) return notify('Agents are stopped')
+  if (eligibleAgents(agentServer.agents(), tab.profileId).length === 0) return notify('No agent has access to this space')
+  try {
+    await inspector.start(wc, tab.id)
+    wc.focus()
+  } catch (error) {
+    console.error('could not start inspect mode', error)
+    notify('Could not inspect this page. Close DevTools on it first')
+  }
+}
+
+/** Sends the picked element, with the page address, the size of the page and the user's words. */
+function sendInspected(note: string): void {
+  const picked = inspector.picked()
+  if (!picked || !agentServer) return
+  if (agentsStopped) return notify('Agents are stopped')
+  const { tabId, selector, target, viewport, url, title } = picked
+  const tab = store.get(tabId)
+  if (!tab) return
+  const item = { kind: 'element' as const, url, title, selector, target, viewport, note }
+  sendToAgent(win, agentServer, tab.profileId, item, { notify, onSent: () => inspector.end() })
 }
 
 /**
@@ -71,7 +219,7 @@ function layout(): void {
   const shown = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
   const parked = { ...shown, x: -shown.width - 200 }
   for (const [id, view] of views) {
-    const front = id === store.activeId && !homeOpen
+    const front = id === store.activeId && !homeOpen && !devicesOpen
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
     view.setBounds(front ? shown : parked)
@@ -81,17 +229,21 @@ function layout(): void {
 
 const watchedAgentTab = (): WebContentsView | undefined => {
   const active = store.activeId ? store.get(store.activeId) : undefined
-  return !homeOpen && active && active.owner !== null ? views.get(active.id) : undefined
+  return !homeOpen && !devicesOpen && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
-let seenQuestions = 0
+let seenAttention = 0
 
-/** A new question bounces the Dock icon and the badge counts open ones. Neither takes focus. */
+/**
+ * A new question, or an agent that starts to wait for a sign-in, bounces the Dock icon. The badge
+ * counts them. Neither takes focus.
+ */
 function onAgentsChanged(): void {
-  const count = agentServer?.questions().length ?? 0
+  const waiting = agentServer?.agents().filter((agent) => agent.waiting).length ?? 0
+  const count = (agentServer?.questions().length ?? 0) + waiting
   app.dock?.setBadge(count > 0 ? String(count) : '')
-  if (count > seenQuestions) app.dock?.bounce('informational')
-  seenQuestions = count
+  if (count > seenAttention) app.dock?.bounce('informational')
+  seenAttention = count
   emit()
 }
 
@@ -119,11 +271,18 @@ function ensureView(id: string): WebContentsView | undefined {
     }
   })
   const wc = view.webContents
+  wc.setAudioMuted(tab.muted)
+  wc.on('audio-state-changed', ({ audible }) => {
+    if (store.update(id, { audible })) emit()
+  })
+  downloads.watch(wc)
   wc.on('page-title-updated', (_e, title) => {
     if (store.update(id, { title })) emit()
   })
   wc.on('did-navigate', (_e, url) => {
-    if (store.update(id, { url })) emit()
+    if (!store.update(id, { url })) return
+    refreshSource(id)
+    emit()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (isMainFrame && store.update(id, { url })) emit()
@@ -145,6 +304,24 @@ function ensureView(id: string): WebContentsView | undefined {
   return view
 }
 
+/** Looks up the repo and branch behind a localhost tab. It runs off the main loop, and the sidebar updates when the answer comes. */
+function refreshSource(id: string): void {
+  const port = localPort(store.get(id)?.url ?? '')
+  if (port === null) {
+    if (store.get(id)?.source && store.update(id, { source: null })) emit()
+    return
+  }
+  lookupLocal(port).then(
+    (source) => {
+      const tab = store.get(id)
+      if (!tab || localPort(tab.url) !== port || sameSource(tab.source, source)) return
+      store.update(id, { source })
+      emit()
+    },
+    (error: unknown) => console.error('snowy: local server lookup', error)
+  )
+}
+
 function destroyView(id: string): void {
   const view = views.get(id)
   if (!view) return
@@ -155,6 +332,7 @@ function destroyView(id: string): void {
 
 function showActive(): void {
   homeOpen = false
+  devicesOpen = false
   const id = store.activeId
   if (shownId && shownId !== id) lastActive.set(shownId, Date.now())
   shownId = id
@@ -164,6 +342,7 @@ function showActive(): void {
     view?.webContents.focus()
     store.update(id, { sleeping: false })
     lastActive.set(id, Date.now())
+    refreshSource(id)
   } else {
     layout()
   }
@@ -220,18 +399,36 @@ async function loadRoots(): Promise<void> {
   } catch {
     // first run: start with Downloads
   }
-  const wanted = Array.isArray(saved) ? saved.filter(isStr) : [app.getPath('downloads')]
+  const wanted = Array.isArray(saved) ? saved.filter(isStr) : [downloadsDir()]
   const real = await Promise.all(wanted.map((path) => realpath(path).catch(() => null)))
   fileRoots = real.filter((path): path is string => path !== null)
 }
 
 const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
 
-function openFileTab(path: string): void {
+function openUrlTab(url: string): void {
   const profileId = store.activeProfileId()
   const active = store.activeId ? store.get(store.activeId) : undefined
-  openTab(pathToFileURL(path).href, profileId, active?.groupId ?? `${profileId}-main`, true)
+  openTab(url, profileId, active?.groupId ?? `${profileId}-main`, true)
 }
+
+/** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front. */
+function openMention(mention: Mention): void {
+  const group = `${mention.profile}-main`
+  const urls = [mention.url, ...mention.links.map((link) => link.url)]
+  const tabs = urls.flatMap((url, index) => {
+    const tab = store.open(url, mention.profile, group, true, { activate: index === 0 })
+    return tab ? [tab] : []
+  })
+  // Load every tab now, so the sidebar shows titles. The sleep timer counts from here.
+  for (const tab of tabs) {
+    ensureView(tab.id)
+    lastActive.set(tab.id, Date.now())
+  }
+  showActive()
+}
+
+const openFileTab = (path: string): void => openUrlTab(pathToFileURL(path).href)
 
 function togglePalette(): void {
   const snapshot = store.snapshot()
@@ -241,9 +438,11 @@ function togglePalette(): void {
     .toSorted((a, b) => recent(b.id) - recent(a.id))
     .slice(0, 60)
     .map((tab) => ({ id: tab.id, title: tab.title, url: tab.url, profile: names[tab.profileId] ?? tab.profileId }))
-  const available: CommandName[] = ['new-tab']
-  if ((snapshot.closedCount[store.activeProfileId()] ?? 0) > 0) available.push('reopen-tab')
-  available.push('home', agentsStopped ? 'resume-agents' : 'stop-agents')
+  const available = availableCommands({
+    canReopen: (snapshot.closedCount[store.activeProfileId()] ?? 0) > 0,
+    canOpenLast: openableMentions().length > 0,
+    agentsStopped
+  })
   palette.toggle(win, { tabs, available })
 }
 
@@ -261,8 +460,12 @@ function runPaletteAction(action: PaletteAction): void {
   }
   if (action.name === 'new-tab') newTab()
   else if (action.name === 'reopen-tab') reopen(store.activeProfileId(), 1)
-  else if (action.name === 'home') {
+  else if (action.name === 'open-last') {
+    const [last] = openableMentions()
+    if (last) openMention(last)
+  } else if (action.name === 'home') {
     homeOpen = true
+    devicesOpen = false
     layout()
     emit()
   } else setAgentsStopped(action.name === 'stop-agents')
@@ -392,16 +595,41 @@ function wireTabMenu(): void {
 
 function wireIpc(): void {
   wireFilesIpc()
+  wireFileDrag({ fromChrome: (sender) => sender === win.webContents, roots: () => fileRoots })
+  wireFileMenu({
+    win: () => win,
+    fromChrome: (sender) => sender === win.webContents,
+    roots: () => fileRoots,
+    agents: () => agentServer?.agents() ?? [],
+    attached: (client) => agentServer?.attached(client).length ?? 0,
+    attach: (client, file) => agentServer?.attach(client, file) ?? { ok: false, error: 'snowy is not ready.' },
+    confirm: (data) => askUser(data, new AbortController().signal),
+    openUrl: openUrlTab
+  })
   wireTabMenu()
   wireSpacesIpc()
   wirePaletteIpc()
   ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
+  ipcMain.on('recording:toggle', (e) => {
+    if (fromChrome(e)) toggleRecording()
+  })
+  ipcMain.on('toast:dismiss', (e, id) => {
+    if (fromChrome(e) && typeof id === 'number') downloads.dismiss(id)
+  })
   ipcMain.on('resume-agents', (e) => {
     if (fromChrome(e)) setAgentsStopped(false)
   })
   ipcMain.on('home', (e, open) => {
     if (!fromChrome(e) || typeof open !== 'boolean') return
     homeOpen = open
+    if (open) devicesOpen = false
+    layout()
+    emit()
+  })
+  ipcMain.on('devices-open', (e, open) => {
+    if (!fromChrome(e) || typeof open !== 'boolean') return
+    devicesOpen = open
+    if (open) homeOpen = false
     layout()
     emit()
   })
@@ -410,8 +638,35 @@ function wireIpc(): void {
     const { kind, text } = reply as { kind?: unknown; text?: unknown }
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
+  ipcMain.handle('question-copy', (e, id) => {
+    const question = fromChrome(e) && isStr(id) ? agentServer?.questions().find((q) => q.id === id) : undefined
+    if (!question) return false
+    clipboard.writeText(question.text)
+    return true
+  })
+  ipcMain.on('inspect-toggle', (e) => {
+    if (fromChrome(e)) void toggleInspect()
+  })
+  ipcMain.on('inspect-send', (e, note) => {
+    if (fromChrome(e) && isStr(note)) sendInspected(note)
+  })
+  ipcMain.on('mention-open', (e, id) => {
+    const mention = fromChrome(e) && isStr(id) ? openableMentions().find((m) => m.id === id) : undefined
+    if (mention) openMention(mention)
+  })
   ipcMain.on('agent-stop', (e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
+  })
+  ipcMain.on('agent-continue', (e, client) => {
+    if (fromChrome(e) && isStr(client)) agentServer?.releaseWait(client)
+  })
+  ipcMain.on('agent-revoke', (e, client) => {
+    if (!fromChrome(e) || !isStr(client) || !CLIENT_NAME.test(client)) return
+    agentServer?.revokeClient(client)
+    rmSync(clientKeyPath(client), { force: true })
+  })
+  ipcMain.on('agent-add-space', (e, client, profileId) => {
+    if (fromChrome(e) && isStr(client) && isStr(profileId)) agentServer?.addProfile(client, profileId)
   })
   ipcMain.on('open', (e, input, profileId, groupId, reuse) => {
     if (!fromChrome(e) || !isStr(input) || !isStr(profileId) || !isStr(groupId)) return
@@ -420,6 +675,13 @@ function wireIpc(): void {
   })
   ipcMain.on('activate', (e, id) => {
     if (fromChrome(e) && isStr(id) && store.activate(id)) showActive()
+  })
+  ipcMain.on('tab-mute', (e, id, muted) => {
+    if (!fromChrome(e) || !isStr(id) || typeof muted !== 'boolean') return
+    const wc = views.get(id)?.webContents
+    if (!wc || !store.update(id, { muted })) return
+    wc.setAudioMuted(muted)
+    emit()
   })
   ipcMain.on('close', (e, id) => {
     if (fromChrome(e) && isStr(id)) closeTab(id)
@@ -449,6 +711,7 @@ function wireIpc(): void {
 }
 
 function buildMenu(): void {
+  menuRecording = recorder.state() !== null
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: 'appMenu' },
@@ -466,7 +729,13 @@ function buildMenu(): void {
             label: 'Reopen Closed Tab',
             accelerator: 'CmdOrCtrl+Shift+T',
             click: () => reopen(store.activeProfileId(), 1)
-          }
+          },
+          { type: 'separator' },
+          { label: 'Send Tab to Agent', accelerator: 'CmdOrCtrl+Shift+S', click: () => void sendActiveTab() },
+          { label: 'Point at Element', accelerator: 'CmdOrCtrl+Shift+I', click: () => void toggleInspect() },
+          { label: menuRecording ? 'Stop Recording' : 'Record Tab', accelerator: 'CmdOrCtrl+Alt+R', click: toggleRecording },
+          { type: 'separator' },
+          { label: 'Install snowy Command', click: () => void runInstallCommand(win) }
         ]
       },
       { role: 'editMenu' },
@@ -498,6 +767,7 @@ function setAgentsStopped(stopped: boolean): void {
 
 function createWindow(): void {
   win = new BrowserWindow({
+    show: false,
     width: 1280,
     height: 800,
     minWidth: 800,
@@ -514,6 +784,8 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
+  // A reload drops the panel without telling main, so the capture must not keep running.
+  win.webContents.on('did-start-loading', () => devices.stop())
   overlay = new Overlay(win)
   win.on('move', placeOverlay)
   setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
@@ -523,8 +795,14 @@ function createWindow(): void {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) void win.loadURL(devUrl)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  // --background opens the window without taking focus from the app in front, for scripted runs.
+  win.once('ready-to-show', () => (BACKGROUND_START ? win.showInactive() : win.show()))
   win.webContents.once('did-finish-load', () => {
-    store.open(NEW_TAB_URL, 'personal', 'personal-main', false)
+    if (store.snapshot().tabs.length === 0) {
+      const profileId = store.activeProfileId()
+      store.open(NEW_TAB_URL, profileId, `${profileId}-main`, false)
+    }
+    store.snapshot().tabs.forEach((tab) => refreshSource(tab.id))
     showActive()
   })
 }
@@ -569,6 +847,7 @@ const host: Host = {
     closeTab(id)
     return true
   },
+  devices,
   wc(id) {
     const tab = store.get(id)
     if (!tab) return undefined
@@ -578,10 +857,9 @@ const host: Host = {
       emit()
     }
     return view?.webContents
-  }
+  },
+  lastDownload: (client) => downloads.last(client)
 }
-
-const plain = (text: string) => text.replace(/\p{Cc}/gu, ' ').trim() || 'unknown'
 
 async function confirmConnect(
   client: string,
@@ -614,11 +892,35 @@ function confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean
   )
 }
 
+/** The field and label come from the page and the agent, so control characters are removed. */
+function askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | null> {
+  app.dock?.bounce('critical')
+  return askSecretCard(
+    {
+      kind: 'secret',
+      client: request.client,
+      site: plain(request.site),
+      field: plain(request.field),
+      label: plain(request.label)
+    },
+    gone
+  )
+}
+
 async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
   const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
   agentServer = await startAgentServer(
-    { host, grants, saveGrants, confirmConnect, confirmWrite, onChange: onAgentsChanged },
+    {
+      host,
+      grants,
+      saveGrants,
+      confirmConnect,
+      confirmWrite,
+      askSecret,
+      recipes: () => loadRecipes(join(app.getPath('userData'), 'recipes')),
+      onChange: onAgentsChanged
+    },
     socketPath()
   )
 }
@@ -635,5 +937,15 @@ if (!app.requestSingleInstanceLock()) {
     setInterval(sleepIdleTabs, 30_000)
   })
 }
-app.on('before-quit', () => agentServer?.stop())
+app.on('before-quit', (event) => {
+  // A recording in progress is saved first, then the app quits again.
+  if (recorder.busy) {
+    event.preventDefault()
+    void recorder.stop().finally(() => app.quit())
+    return
+  }
+  tabSaver.flush()
+  agentServer?.stop()
+})
+app.on('before-quit', () => devices.stop())
 app.on('window-all-closed', () => app.quit())

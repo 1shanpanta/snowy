@@ -1,3 +1,7 @@
+import type { Mention } from './mentions'
+import type { RecipeRun } from './recipes'
+import type { Recording } from './recording'
+
 export type Profile = { id: string; name: string }
 export type Group = { id: string; profileId: string; name: string }
 
@@ -11,7 +15,16 @@ export type Tab = {
   sleeping: boolean
   /** Name of the agent that opened the tab, or null for a tab the user opened. */
   owner: string | null
+  /** The page makes sound now. Set by main from the page's audio state. */
+  audible: boolean
+  /** The page's sound is off. A tab an agent opened starts muted. */
+  muted: boolean
+  /** For a localhost tab: the repo and branch of the program that serves it, when main could find them. */
+  source: LocalSource | null
 }
+
+/** Where a local server runs from. `branch` is null on a detached HEAD or a repo with no commit. */
+export type LocalSource = { repo: string; branch: string | null }
 
 export type ClosedTab = { url: string; title: string; groupId: string }
 
@@ -40,14 +53,44 @@ export type AgentInfo = {
   tabs: number
   lastAt: number
   stopped: boolean
+  /** Set while the agent waits for the user to sign in. Home shows a Continue button. */
+  waiting: 'signin' | null
+  /** Items the user sent that this agent has not read yet. */
+  inbox: number
 }
+
+/**
+ * A download that ended. `by` is the agent that made it, or null for the user's own tab.
+ * A finished tab recording uses the same toast, with `recording` set.
+ */
+export type DownloadToast = {
+  id: number
+  name: string
+  path: string
+  ok: boolean
+  by: string | null
+  recording?: boolean
+}
+
+/** Inspect mode: picking an element, then the user's note about the one picked. */
+export type InspectState = { phase: 'off' } | { phase: 'picking' } | { phase: 'note'; target: string }
 
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */
 export type AppState = TabState & {
   agentsStopped: boolean
   home: boolean
+  inspect: InspectState
+  /** The Devices panel is open. It fills the page area, like Home. */
+  devices: boolean
   agents: AgentInfo[]
   questions: Question[]
+  toast: DownloadToast | null
+  /** What agents mentioned, newest first. Only mentions whose space still exists. */
+  mentions: Mention[]
+  /** Where each agent is in each recipe it reported. */
+  recipeRuns: RecipeRun[]
+  /** The tab recording that runs now, or null. */
+  recording: Recording | null
 }
 
 export type SnowyApi = {
@@ -61,12 +104,24 @@ export type SnowyApi = {
   back(tabId: string): void
   forward(tabId: string): void
   reload(tabId: string): void
+  setTabMuted(tabId: string, muted: boolean): void
   /** Lets agents connect again after the user stopped them. */
   resumeAgents(): void
   setHome(open: boolean): void
+  setDevices(open: boolean): void
   answerQuestion(id: string, reply: Reply): void
+  /** Puts the text of an open question on the clipboard. Gives false when the question is gone. */
+  copyQuestion(id: string): Promise<boolean>
+  /** Opens a mention and its links as tabs in its space, and shows the first. */
+  openMention(id: string): void
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void
+  /** Tells an agent that waits for a sign-in to go on, for a page that only looked like a login. */
+  continueAgent(client: string): void
+  /** Ends an agent's access: removes its grant and key file and closes its connections. */
+  revokeAgent(client: string): void
+  /** Lets an agent use a space made after it was allowed. The grant keeps its expiry. */
+  addAgentSpace(client: string, profileId: string): void
   filesRoots(): Promise<string[]>
   filesAddRoot(): Promise<string[]>
   filesRemoveRoot(root: string): Promise<string[]>
@@ -74,6 +129,15 @@ export type SnowyApi = {
   filesSearch(root: string, query: string): Promise<FileEntry[]>
   openFile(path: string): void
   reveal(path: string): void
+  dismissToast(id: number): void
+  /** Opens the right-click menu of a files panel row. `compareFirst` is the video picked earlier for a compare, if any. */
+  filesMenu(path: string, compareFirst: string | null): void
+  /** Tells the panel which video starts a compare, or null when the compare ended. */
+  onFilesCompare(cb: (first: string | null) => void): () => void
+  /** Starts a native drag of a file, so a page can take it. Call it from the row's dragstart. */
+  filesDrag(path: string): void
+  /** Starts recording the active tab, or stops the recording that runs. */
+  toggleRecording(): void
   /** Opens the tab's right-click menu: share it with an agent, or take it back. */
   tabMenu(tabId: string): void
   /** Makes a space and opens a tab in it. */
@@ -81,14 +145,26 @@ export type SnowyApi = {
   renameSpace(id: string, name: string): void
   /** Opens the space's right-click menu, which deletes it after a confirmation. */
   spaceMenu(id: string): void
+  /** Starts or ends inspect mode on the active tab. */
+  toggleInspect(): void
+  /** Sends the picked element with the user's note to an agent. */
+  sendInspect(note: string): void
+  /** Short confirmations from main, such as "Sent to claude-code". */
+  onNotice(cb: (text: string) => void): () => void
 }
 
 /** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */
 export type PromptData =
   | { kind: 'connect'; client: string; profiles: string[]; hours: number; from: string; folder: string }
-  | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null }
+  | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null; device: string | null }
+  | { kind: 'secret'; client: string; site: string; field: string; label: string }
+  | { kind: 'attach'; client: string; name: string; size: number }
 
-export type PromptApi = { answer(allow: boolean): void }
+export type PromptApi = {
+  answer(allow: boolean): void
+  /** Sends the secret the user typed. It goes to the page and never to the agent. */
+  submitSecret(value: string): void
+}
 
 /** What the overlay draws. `x` and `y` are screen pixels from the top left of the page area. */
 export type AgentEvent =

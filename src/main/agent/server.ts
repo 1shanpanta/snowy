@@ -4,17 +4,26 @@ import net from 'node:net'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 import { isTool, TOOLS, type WireRequest, type WireResponse } from '../../shared/tools'
+import type { Mention } from '../../shared/mentions'
+import type { RecipeRun } from '../../shared/recipes'
 import { lineSplitter } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
+import { type Attachment, type AttachResult, AttachmentStore } from './attachments'
 import { WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
+import { Inbox, type InboxItem } from './inbox'
+import { MentionBoard } from './mentions'
+import { RecipeRuns, type RecipeLibrary } from './recipes'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
-import { callTool, ToolError, type Host, type RequireWrite } from './tools'
+import type { RequireDevice } from './device-tools'
+import { callTool, ToolError, type Host, type RequireWrite, type SecretField } from './tools'
+import { WaitBoard } from './waits'
 
 const GRANT_TTL_MS = 12 * 3_600_000
 const CONNECT_COOLDOWN_MS = 10_000
+const SECRET_COOLDOWN_MS = 30_000
 
 /** The sites the agent's tabs are on, so the card shows where a write window would reach. */
 function tabSites(tabs: { url: string }[]): string[] {
@@ -31,6 +40,8 @@ function tabSites(tabs: { url: string }[]): string[] {
 /** A short line for Home: what the agent is doing right now. */
 function stepText(tool: string, args: Record<string, unknown>): string {
   if (tool === 'ask_user') return 'asking you a question'
+  if (tool === 'wait_for_signin') return 'waiting on you: sign in'
+  if (tool === 'request_secret') return 'waiting on you: secret'
   if (tool === 'new_tab' || tool === 'navigate') {
     try {
       return `${tool} ${new URL(String(args['url'])).hostname}`
@@ -55,9 +66,18 @@ export type ServerDeps = {
   ): Promise<boolean>
   /** Asks the user to let one client click and type for a while. Resolves true only on an explicit hold. */
   confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean>
+  /**
+   * Asks the user to type a secret. Resolves with the value, or null when the user cancels or the
+   * agent goes away. The value goes into the page and nowhere else.
+   */
+  askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | null>
+  /** The recipe files the user saved, read fresh on each call so an edit shows at once. */
+  recipes(): RecipeLibrary
   /** Called when anything Home shows has changed: agents, steps, questions. */
   onChange(): void
 }
+
+export type SecretRequest = SecretField & { client: string }
 
 export type WriteRequest = {
   client: string
@@ -66,6 +86,8 @@ export type WriteRequest = {
   minutes: number
   /** The guarded site this approval covers, or null for an ordinary window. */
   guard: string | null
+  /** The name of the device this approval covers, or null for a window on tabs. */
+  device: string | null
 }
 
 /** What the program says about itself. snowy cannot check it, so the box labels it as a claim. */
@@ -77,13 +99,20 @@ type ClientState = {
   gate: WriteGate
   /** One gate per guarded site, so a window on one site never reaches another. */
   guards: Map<string, WriteGate>
+  /** One gate per device, so an approval on tabs or on one device never reaches another. */
+  devices: Map<string, WriteGate>
   pacer: Pacer
+  /** True while a secret card is open for this client, so an agent cannot stack cards. */
+  secretOpen: boolean
+  /** When the user last cancelled a secret card, so a refusal is not asked again at once. */
+  secretCancelledAt: number
 }
 
 /** Ends every write window the client holds. */
 function closeWindows(state: ClientState): void {
   state.gate = new WriteGate()
   state.guards.clear()
+  state.devices.clear()
 }
 
 const requestShape = z.object({ id: z.number().int(), tool: z.string(), args: z.unknown().optional() })
@@ -101,14 +130,33 @@ export type AgentServer = {
   setPaused(paused: boolean): void
   /** Stops or resumes one agent. A stopped agent is cut now and refused until resumed. */
   setClientStopped(client: string, stopped: boolean): void
+  /** Ends one agent's access: removes the grant and cuts its connections. False when it had none. */
+  revokeClient(client: string): boolean
+  /** Adds a space to an agent's grant, for its live connections too. The expiry stays. False when it cannot. */
+  addProfile(client: string, profile: string): boolean
+  /** The user says an agent that waits for a sign-in may go on. False when it was not waiting. */
+  releaseWait(client: string): boolean
   /** Every agent that has access, for Home. */
   agents(): AgentInfo[]
   /** Lets an agent use one of the user's own tabs, or takes it back. False when the grant does not cover the tab. */
   setShared(client: string, tabId: string, shared: boolean): boolean
   /** The agents that can use this tab now. */
   sharedWith(tabId: string): string[]
+  /** Gives one agent a file the user approved. `file.path` must already be a checked real path. */
+  attach(client: string, file: { path: string; size: number }): AttachResult
+  /** The files attached to one agent. */
+  attached(client: string): Attachment[]
   questions(): Question[]
+  /** What agents mentioned, newest first. */
+  mentions(): Mention[]
+  /** Where each agent is in each recipe it reported. */
+  recipeRuns(): RecipeRun[]
   answer(id: string, reply: Reply): boolean
+  /**
+   * Puts something the user sent in an agent's inbox. False when the agent has no access to the
+   * tab's profile, is stopped, or the agents are paused: then nothing is stored.
+   */
+  send(client: string, profileId: string, item: Omit<InboxItem, 'sentAt'>): boolean
 }
 
 export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentServer> {
@@ -117,8 +165,13 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   let lastDenied = 0
   let paused = false
   const board = new QuestionBoard(() => deps.onChange())
+  const waits = new WaitBoard(() => deps.onChange())
+  const mentions = new MentionBoard(() => deps.onChange())
+  const runs = new RecipeRuns(() => deps.onChange())
   const activity = new Map<string, { step: string | null; lastAt: number }>()
   const stopped = new Set<string>()
+  const inbox = new Inbox()
+  const attachments = new AttachmentStore()
 
   const note = (client: string, step: string | null) => {
     activity.set(client, { step, lastAt: Date.now() })
@@ -128,7 +181,16 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const stateFor = (client: string): ClientState => {
     let state = clients.get(client)
     if (!state) {
-      state = { scope: new Set(), results: new ResultLog(), gate: new WriteGate(), guards: new Map(), pacer: new Pacer() }
+      state = {
+        scope: new Set(),
+        results: new ResultLog(),
+        gate: new WriteGate(),
+        guards: new Map(),
+        devices: new Map(),
+        pacer: new Pacer(),
+        secretOpen: false,
+        secretCancelledAt: 0
+      }
       clients.set(client, state)
     }
     return state
@@ -169,19 +231,26 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const open = new Map<net.Socket, { current: AgentSession | null }>()
 
   /** Removes the grant, cuts the client's live connections and forgets its tabs. Only ever less access. */
-  function revoke(raw: unknown): { revoked: boolean } {
-    const parsed = revokeShape.safeParse(raw)
-    if (!parsed.success) throw new ToolError('Give the client name to revoke.')
-    const { client } = parsed.data
+  function revokeClient(client: string): boolean {
     const revoked = deps.grants.revoke(client)
     if (revoked) deps.saveGrants()
     clients.delete(client)
     stopped.delete(client)
     activity.delete(client)
+    attachments.clear(client)
     board.drop(client)
+    inbox.drop(client)
+    mentions.drop(client)
+    runs.drop(client)
     for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
     deps.onChange()
-    return { revoked }
+    return revoked
+  }
+
+  function revoke(raw: unknown): { revoked: boolean } {
+    const parsed = revokeShape.safeParse(raw)
+    if (!parsed.success) throw new ToolError('Give the client name to revoke.')
+    return { revoked: revokeClient(parsed.data.client) }
   }
 
   async function handle(
@@ -228,7 +297,19 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           const what = await describe()
           const sites = guard ? [guard] : tabSites(deps.host.tabs(current.scope))
           const allowed = await deps.confirmWrite(
-            { client: current.client, what, sites, minutes: WRITE_WINDOW_MS / 60_000, guard },
+            { client: current.client, what, sites, minutes: WRITE_WINDOW_MS / 60_000, guard, device: null },
+            gone
+          )
+          if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
+          return allowed
+        })
+      }
+      const requireDevice: RequireDevice = (what, device) => {
+        const gate = state.devices.get(device.id) ?? new WriteGate()
+        state.devices.set(device.id, gate)
+        return gate.require(async () => {
+          const allowed = await deps.confirmWrite(
+            { client: current.client, what, sites: [], minutes: WRITE_WINDOW_MS / 60_000, guard: null, device: device.name },
             gone
           )
           if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
@@ -236,18 +317,48 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         })
       }
       const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
+      const askSecret = async (field: SecretField): Promise<string | null> => {
+        if (state.secretOpen) throw new ToolError('A secret request is already open. Wait for the user.')
+        if (Date.now() - state.secretCancelledAt < SECRET_COOLDOWN_MS) {
+          throw new ToolError('The user cancelled a moment ago. Try again later.')
+        }
+        state.secretOpen = true
+        try {
+          const value = await deps.askSecret({ client: current.client, ...field }, gone)
+          if (value === null && !gone.aborted) state.secretCancelledAt = Date.now()
+          return value
+        } finally {
+          state.secretOpen = false
+        }
+      }
       note(current.client, stepText(request.tool, args.data))
       let result: unknown
       try {
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
           requireWrite,
+          requireDevice,
           pace: (site, guarded) => state.pacer.pace(site, guarded),
-          askUser
+          askUser,
+          beginWait: (kind) => waits.begin(current.client, kind),
+          gone,
+          askSecret,
+          takeInbox: () => inbox.take(current.client),
+          mention: (draft) => mentions.add(current.client, draft),
+          recipes: {
+            library: () => deps.recipes(),
+            current: (name) => runs.current(current.client, name),
+            record: (recipe, step) => runs.record(current.client, recipe, step)
+          },
+          attachments: {
+            list: () => attachments.list(current.client),
+            find: (name) => attachments.find(current.client, name)
+          }
         })
       } finally {
         note(current.client, null)
       }
-      if (request.tool !== 'action_status' && request.tool !== 'screenshot') state.results.put(actionId, result)
+      const bulky = request.tool === 'screenshot' || request.tool === 'device_screenshot'
+      if (request.tool !== 'action_status' && !bulky) state.results.put(actionId, result)
       return { id: request.id, ok: true, result, actionId }
     } catch (error) {
       if (error instanceof ToolError) return fail(error.message)
@@ -293,7 +404,9 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           if (!next) return
           for (const conn of open.keys()) conn.destroy()
           for (const state of clients.values()) closeWindows(state)
+          attachments.clear()
           board.drop()
+          runs.drop()
           deps.onChange()
         },
         setClientStopped(client, stop) {
@@ -305,9 +418,20 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           stopped.add(client)
           const state = clients.get(client)
           if (state) closeWindows(state)
+          attachments.clear(client)
           board.drop(client)
+          runs.drop(client)
           for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
           deps.onChange()
+        },
+        revokeClient,
+        addProfile(client, profile) {
+          if (!deps.host.profiles().some((known) => known.id === profile)) return false
+          if (!deps.grants.addProfile(client, profile)) return false
+          deps.saveGrants()
+          for (const session of open.values()) if (session.current?.client === client) session.current.addProfile(profile)
+          deps.onChange()
+          return true
         },
         agents() {
           const live = new Set([...open.values()].map((session) => session.current?.client))
@@ -321,8 +445,18 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
               step: activity.get(grant.client)?.step ?? null,
               tabs: deps.host.tabs(clients.get(grant.client)?.scope ?? []).length,
               lastAt: activity.get(grant.client)?.lastAt ?? 0,
-              stopped: stopped.has(grant.client)
+              stopped: stopped.has(grant.client),
+              waiting: waits.kindOf(grant.client),
+              inbox: inbox.count(grant.client)
             }))
+        },
+        releaseWait: (client) => waits.release(client),
+        send(client, profileId, item) {
+          const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
+          if (!grant || !grant.profiles.includes(profileId) || stopped.has(client) || paused) return false
+          inbox.push(client, item)
+          deps.onChange()
+          return true
         },
         setShared(client, tabId, shared) {
           const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
@@ -335,7 +469,15 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           return true
         },
         sharedWith: (tabId) => [...clients].filter(([, state]) => state.scope.has(tabId)).map(([client]) => client),
+        attach(client, file) {
+          const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
+          if (!grant || paused || stopped.has(client)) return { ok: false, error: `${client} cannot receive files now.` }
+          return attachments.add(client, file)
+        },
+        attached: (client) => attachments.list(client),
         questions: () => board.list(),
+        mentions: () => mentions.list(),
+        recipeRuns: () => runs.list(),
         answer: (id, reply) => board.answer(id, reply),
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {

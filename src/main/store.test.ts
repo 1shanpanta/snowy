@@ -52,6 +52,19 @@ describe('agent tabs', () => {
     expect(store.ensureGroup('work', 'Agent: claude')?.id).toBe(first?.id)
     expect(store.ensureGroup('nope', 'Agent: claude')).toBeNull()
   })
+  it('starts an agent tab muted and a user tab with sound', () => {
+    const mine = store.open('https://a.com', 'work', 'work-main', false)!
+    const group = store.ensureGroup('work', 'Agent: claude')!
+    const agent = store.open('https://b.com', 'work', group.id, false, { activate: false, owner: 'claude' })!
+    expect(agent.muted).toBe(true)
+    expect(mine.muted).toBe(false)
+  })
+  it('opens a reopened agent tab with sound, because the user owns it now', () => {
+    const group = store.ensureGroup('work', 'Agent: claude')!
+    const tab = store.open('https://b.com', 'work', group.id, false, { owner: 'claude' })!
+    store.close(tab.id)
+    expect(store.reopen('work', 1)[0]?.muted).toBe(false)
+  })
   it('restores a closed agent tab as a tab the user owns', () => {
     const group = store.ensureGroup('work', 'Agent: claude')!
     const tab = store.open('https://b.com', 'work', group.id, false, { owner: 'claude' })!
@@ -99,6 +112,83 @@ describe('close and reopen', () => {
     const a = store.open('https://a.com', 'work', 'work-main', false)!
     store.close(a.id)
     expect(store.activeId).toBeNull()
+  })
+})
+
+describe('save and restore', () => {
+  it('does not save agent tabs or their group, and saves the user tabs with an extra group', () => {
+    const mine = store.open('https://a.com', 'work', 'work-main', false)!
+    const agentGroup = store.ensureGroup('work', 'Agent: claude')!
+    store.open('https://b.com', 'work', agentGroup.id, false, { owner: 'claude' })
+    const extra = store.ensureGroup('personal', 'Reading')!
+    const reading = store.open('https://c.com', 'personal', extra.id, false)!
+    const saved = store.saveState()
+    expect(saved.tabs.map((t) => t.id)).toEqual([mine.id, reading.id])
+    expect(saved.groups).toEqual([extra])
+  })
+
+  it('saves no active id when an agent tab is the active one', () => {
+    const group = store.ensureGroup('work', 'Agent: claude')!
+    store.open('https://b.com', 'work', group.id, false, { owner: 'claude' })
+    const agent = store.get(store.snapshot().tabs[0]!.id)!
+    store.activate(agent.id)
+    expect(store.saveState().activeTabId).toBeNull()
+  })
+
+  it('brings back tabs asleep, in the same groups, with the same active tab', () => {
+    const extra = store.ensureGroup('work', 'Reading')!
+    const a = store.open('https://a.com', 'work', 'work-main', false)!
+    const b = store.open('https://b.com', 'work', extra.id, false)!
+    store.update(b.id, { title: 'B', favicon: 'https://b.com/f.ico' })
+    store.activate(a.id)
+
+    const fresh = new TabStore(profiles, groups)
+    fresh.restore(store.saveState())
+    const snap = fresh.snapshot()
+    expect(snap.tabs.map((t) => [t.id, t.groupId, t.sleeping, t.owner])).toEqual([
+      [a.id, 'work-main', true, null],
+      [b.id, extra.id, true, null]
+    ])
+    expect(snap.tabs[1]).toMatchObject({ title: 'B', favicon: 'https://b.com/f.ico' })
+    expect(snap.groups).toContainEqual(extra)
+    expect(fresh.activeId).toBe(a.id)
+  })
+
+  it('drops the tabs and groups of a space that no longer exists', () => {
+    const extra = store.ensureGroup('work', 'Reading')!
+    store.open('https://a.com', 'work', extra.id, false)
+    store.open('https://b.com', 'personal', 'personal-main', false)
+    const fresh = new TabStore([profiles[1]!], [groups[1]!])
+    fresh.restore(store.saveState())
+    const snap = fresh.snapshot()
+    expect(snap.tabs.map((t) => t.url)).toEqual(['https://b.com'])
+    expect(snap.groups.map((g) => g.id)).toEqual(['personal-main'])
+  })
+
+  it('puts a tab of a missing group in the first group of its space', () => {
+    const fresh = new TabStore(profiles, groups)
+    fresh.restore({
+      groups: [],
+      tabs: [{ id: 'x', profileId: 'work', groupId: 'gone', url: 'https://a.com', title: '', favicon: null }],
+      activeTabId: 'x'
+    })
+    expect(fresh.get('x')?.groupId).toBe('work-main')
+  })
+
+  it('falls back to the last tab when the saved active tab is unknown, and to none when empty', () => {
+    const fresh = new TabStore(profiles, groups)
+    fresh.restore({
+      groups: [],
+      tabs: [
+        { id: 'x', profileId: 'work', groupId: 'work-main', url: 'https://a.com', title: '', favicon: null },
+        { id: 'y', profileId: 'work', groupId: 'work-main', url: 'https://b.com', title: '', favicon: null }
+      ],
+      activeTabId: 'ghost'
+    })
+    expect(fresh.activeId).toBe('y')
+    const none = new TabStore(profiles, groups)
+    none.restore({ groups: [], tabs: [], activeTabId: null })
+    expect(none.activeId).toBeNull()
   })
 })
 

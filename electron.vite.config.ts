@@ -14,7 +14,8 @@ export default defineConfig({
           index: 'src/preload/index.ts',
           prompt: 'src/preload/prompt.ts',
           overlay: 'src/preload/overlay.ts',
-          palette: 'src/preload/palette.ts'
+          palette: 'src/preload/palette.ts',
+          recorder: 'src/preload/recorder.ts'
         }
       }
     }
@@ -27,7 +28,9 @@ export default defineConfig({
           index: 'src/renderer/index.html',
           prompt: 'src/renderer/prompt.html',
           overlay: 'src/renderer/overlay.html',
-          palette: 'src/renderer/palette.html'
+          palette: 'src/renderer/palette.html',
+          video: 'src/renderer/video.html',
+          recorder: 'src/renderer/recorder.html'
         }
       }
     }

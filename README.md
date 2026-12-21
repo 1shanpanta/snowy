@@ -19,7 +19,7 @@
 Claude Code, Codex, Gemini CLI and opencode can open tabs, read pages, click and type in snowy.
 They work in background tabs, so your window stays where it is.
 
-> Status: early. It runs. It is not packaged or released.
+> Status: early. It runs. `pnpm package` builds an unsigned arm64 app. There is no release yet.
 
 ```mermaid
 flowchart LR
@@ -36,8 +36,14 @@ flowchart LR
 | **Spaces** | Make your own: work, personal, a side project. Each keeps its own logins and cookies. |
 | **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes. Reopen the last 5 closed tabs. |
 | **Command bar** | Cmd+K to search, open a tab, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. |
-| **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. |
-| **Home** | See each agent, what it does now, and the questions it asks you. Stop any agent with one click. |
+| **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, open a folder in Cursor or on GitHub, review a video. |
+| **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. A review queue holds the pull requests agents made. |
+| **Send to agent** | Cmd+Shift+S sends a tab. Cmd+Shift+I picks an element and adds a note. |
+| **Sign-in and secrets** | An agent waits while you sign in. It asks for an API key in a masked card, and never sees the value. |
+| **Downloads** | A toast for each download. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
+| **Recording** | Cmd+Option+R records the active tab to a small WebM file. |
+| **Devices** | Show iOS simulators and Android emulators in the window. An agent can use one after you open it. |
+| **Recipes** | Save the steps of a console task. The agent reports each step and stops before a risky one. |
 | **Agent door** | A `snowy` command and a stdio MCP server, both on one private socket. |
 | **Control** | Approve each agent once. Approve writes with a press and hold. Stop every agent with one key. |
 
@@ -56,26 +62,31 @@ pnpm dev
 | `pnpm lint` | Lint |
 | `pnpm test` | Run the tests |
 | `pnpm build` | Build the app and the `snowy` command at `out/main/snowy.js` |
+| `pnpm perf` | Time the main steps against `scripts/perf-budgets.json`. Run `pnpm build` first. |
+| `pnpm package` | Build an unsigned arm64 `.dmg` and `.zip` in `dist/` |
 
 ## Connect an agent
 
 1. Start snowy.
-2. Run `node out/main/snowy.js connect claude-code`. A card appears in snowy.
-3. Press Allow. The grant lasts 12 hours.
-4. Give your agent the MCP command:
+2. Install the command: File, Install snowy Command. It writes `~/.local/bin/snowy`. A developer can run `pnpm build && pnpm add --global .` instead.
+3. Run `snowy connect claude-code`. A card appears in snowy.
+4. Press Allow. The grant lasts 12 hours.
+5. Give your agent the MCP command:
 
 ```sh
-claude mcp add snowy -- node /path/to/snowy/out/main/snowy.js mcp --client claude-code
+claude mcp add snowy -- snowy mcp --client claude-code
 ```
 
 An agent can also call a tool from the shell:
 
 ```sh
-node out/main/snowy.js list_tabs --client claude-code
-node out/main/snowy.js new_tab profile=personal url=https://example.com --client claude-code
+snowy list_tabs --client claude-code
+snowy new_tab profile=personal url=https://example.com --client claude-code
 ```
 
-Run `node out/main/snowy.js tools` for the full list. To remove access, run `snowy revoke <client>`.
+Run `snowy tools` for the full list. To remove access, run `snowy revoke <client>` or press Revoke on Home.
+
+To start snowy without taking your focus, add `--background` to the launch arguments.
 
 ## Safety
 

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MENTION_KINDS, MENTION_LABEL_MAX, MENTION_LINKS_MAX } from './mentions'
 
 export type ToolDef = {
   description: string
@@ -9,6 +10,8 @@ export type ToolDef = {
 
 const tabId = z.string().min(1).describe('Tab ID from list_tabs or new_tab')
 const ref = z.number().int().describe('Element ref from read_page or find')
+const deviceId = z.string().min(1).describe('Device ID from device_list')
+const devicePixel = z.number().int().min(0).describe('Device pixels from the top left')
 
 export const TOOLS = {
   list_profiles: {
@@ -60,6 +63,51 @@ export const TOOLS = {
     input: { tabId, ref, text: z.string(), submit: z.boolean().optional() },
     write: true
   },
+  attached_files: {
+    description:
+      'List the files the user attached to this agent: name, path and size. These are the only files this agent can read or upload.',
+    input: {}
+  },
+  read_attachment: {
+    description: 'Read an attached file by name. UTF-8 text only, up to 200 KB.',
+    input: { name: z.string().min(1).describe('File name from attached_files') }
+  },
+  upload_file: {
+    description:
+      'Put an attached file in a file input by ref, with no file picker. Returns the page state after. The file must be in attached_files.',
+    input: { tabId, ref, name: z.string().min(1).describe('File name from attached_files') },
+    write: true
+  },
+  device_list: {
+    description:
+      'List the iOS simulators and Android emulators the user opened in the snowy Devices panel. Only these may be used.',
+    input: {}
+  },
+  device_screenshot: {
+    description:
+      'A JPEG of a device screen. Device tools take x and y in device pixels, deviceWidth by deviceHeight in the result. If the image width is smaller, multiply a position in the image by deviceWidth / width.',
+    input: { deviceId }
+  },
+  device_tap: {
+    description: 'Tap a point on a device screen.',
+    input: { deviceId, x: devicePixel, y: devicePixel },
+    write: true
+  },
+  device_swipe: {
+    description: 'Swipe from one point to another on a device screen. To scroll down, swipe up. ms is the duration and defaults to 300.',
+    input: { deviceId, x1: devicePixel, y1: devicePixel, x2: devicePixel, y2: devicePixel, ms: z.number().int().min(50).max(3000).optional() },
+    write: true
+  },
+  device_type: {
+    description: 'Type text into the focused field of a device. Android takes ASCII text without the % character.',
+    input: { deviceId, text: z.string().min(1).max(500) },
+    write: true
+  },
+  device_key: {
+    description: 'Press home, back or enter on a device. iOS has no back key.',
+    input: { deviceId, key: z.enum(['home', 'back', 'enter']) },
+    write: true
+  },
   ask_user: {
     description:
       'Ask the user a question. It appears on snowy Home and waits up to 30 minutes for the answer. Give 2 to 4 short options when you can. Returns { kind, text }.',
@@ -67,6 +115,58 @@ export const TOOLS = {
       question: z.string().min(1).max(500),
       options: z.array(z.string().min(1).max(80)).max(4).optional()
     }
+  },
+  last_download: {
+    description:
+      'Path of the newest file this agent downloaded, and how many of its downloads are still running. Agent downloads go to Downloads/snowy/<agent>. path is null when none finished.',
+    input: {}
+  },
+  request_secret: {
+    description:
+      'Ask the user for a secret such as an API key or a password, and have snowy type it into a field. A card in snowy shows the field and takes the value. The value goes straight into the page and never comes back to you. Returns { filled }. Then use click to submit the form.',
+    input: { tabId, ref, label: z.string().min(1).max(80).describe('What the secret is, for example "GitHub token"') }
+  },
+  wait_for_signin: {
+    description:
+      'Wait for the user to sign in. Call it when a tab shows a login, 2FA or CAPTCHA page. snowy shows "waiting on you: sign in" on Home and returns when the page is no longer a login page, or after the timeout. It never reads or sends a password. Returns { status: "signed-in" | "continued" | "timeout", url }.',
+    input: {
+      tabId,
+      timeout: z.number().int().min(1).max(600).optional().describe('Seconds to wait. Default 300, at most 600.')
+    }
+  },
+  inbox: {
+    description:
+      'Read what the user sent to this agent: tabs and page elements they pointed at. Returns the waiting items and clears them. Each item has kind, url, title, and a selection or note. An element item also has a CSS selector, a target name and the viewport size. Call it when the user says they sent you something.',
+    input: {}
+  },
+  mention: {
+    description:
+      'Tell the user about something you made or found: a pull request, task, report, repo or page. The user opens the latest one from the command bar (Open last), and pull requests also queue on Home for review. Put related pages in links, for example the task or a video.',
+    input: {
+      kind: z.enum(MENTION_KINDS),
+      label: z.string().min(1).max(MENTION_LABEL_MAX).describe('Short title the user reads'),
+      url: z.string().min(1).max(2000).describe('http or https URL'),
+      profile: z.string().min(1).optional().describe('Profile ID from list_profiles. Default: your first profile'),
+      links: z
+        .array(z.strictObject({ label: z.string().min(1).max(MENTION_LABEL_MAX), url: z.string().min(1).max(2000) }))
+        .max(MENTION_LINKS_MAX)
+        .optional()
+    }
+  },
+  recipe_list: {
+    description:
+      'List the recipes the user saved for consoles such as App Store Connect or Cloudflare. Returns name, site and step count for each. skipped names files that are not valid recipes.',
+    input: {}
+  },
+  recipe_get: {
+    description:
+      'The steps of one recipe, numbered from 1. A step with stop true means: stop and ask the user with ask_user before you do it.',
+    input: { name: z.string().min(1).max(40) }
+  },
+  recipe_step: {
+    description:
+      'Say which step of a recipe you are on, so Home shows it to the user. Call it before each step. You cannot jump past a step with stop true: report that step first, ask the user, then go on.',
+    input: { name: z.string().min(1).max(40), step: z.number().int().min(1).max(100) }
   },
   action_status: {
     description: 'Result of an earlier call by its action ID. Use it after a dropped connection.',

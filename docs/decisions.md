@@ -16,6 +16,18 @@ A decision stays here until it changes. A change adds one line that says what ch
 | Spaces are made by the user and saved on disk. | A fixed list does not fit every user. |
 | The app is macOS only. | The first user is on a Mac. |
 | The license is MIT. | It is simple, and it allows any use. |
+| Agent tabs start muted. | An agent must not make sound the user did not ask for. |
+| Tabs are saved and restored asleep. An agent tab is never saved. | A restart must not load every page, and an agent tab belongs to a task that ended. |
+| A tab sent to an agent does not share the tab. Access stays by space. | A send must not widen what the agent can see. |
+| A mention is accepted only for a space in the agent's grant. | An agent must not open a page in a space it cannot read. |
+| Recipe steps count from 1. A step with `stop` needs a question first. | The user decides before a risky step. |
+| An agent uses a device only after the user opens it in the Devices panel. Each pair of agent and device has its own window. | A tab approval must not give control of a phone. |
+| An agent file upload needs an attached file and a write approval. | The agent never reads a path of its own choice. |
+| Open in Cursor shows for every folder, not only a repo. | The menu stays the same for every row. |
+| Tests start the app with `--background`. | A new window takes the front app otherwise. |
+| The package is arm64 only and unsigned. Add `x64` to `mac.target` for Intel. | The first user has an Apple chip. Signing needs a certificate. |
+| The `snowy` shim runs the app's Electron as Node. | The user needs no Node. |
+| The record key is Cmd+Option+R. | Cmd+Shift+R is Force Reload. |
 
 ## Changed
 
@@ -24,4 +36,5 @@ A decision stays here until it changes. A change adds one line that says what ch
 | No 50-action cap for each write window. | Not wanted. The per-minute limit stays. |
 | No action log. | It was not needed. |
 | No scheduled agent runs. | Not wanted. |
-| No continuous integration in the repo. | Not needed. The four checks in CONTRIBUTING.md run on the developer's machine. |
+| No continuous integration in the repo. | Not needed. The checks in CONTRIBUTING.md run on the developer's machine. |
+| No release workflow. | There is no CI. `pnpm package` builds on the developer's machine. |

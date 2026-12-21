@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
@@ -62,9 +63,33 @@ export async function pageText(wc: WebContents): Promise<string> {
   })
 }
 
+/** Runs in an isolated world, so a page that replaces getSelection cannot change the answer. */
+const SELECTION_JS = `(() => {
+  const field = document.activeElement
+  if (field instanceof HTMLInputElement && field.type === 'password') return ''
+  return String(getSelection())
+})()`
+
+/** The text the user has selected in the page, empty when nothing is. A password field never counts. */
+export async function selectedText(wc: WebContents): Promise<string> {
+  return withCdp(wc, async (send) => {
+    const { frameTree } = (await send('Page.getFrameTree')) as { frameTree: { frame: { id: string } } }
+    const { executionContextId } = (await send('Page.createIsolatedWorld', {
+      frameId: frameTree.frame.id,
+      worldName: 'snowy'
+    })) as { executionContextId: number }
+    const out = await send('Runtime.evaluate', {
+      contextId: executionContextId,
+      expression: SELECTION_JS,
+      returnByValue: true
+    })
+    return String(out.result?.value ?? '')
+  })
+}
+
 /** A socket line may be 1 MB, and base64 is a third larger than the bytes. */
-const MAX_IMAGE_BASE64 = 700_000
-const SHOT_STEPS = [
+export const MAX_IMAGE_BASE64 = 700_000
+export const SHOT_STEPS = [
   { quality: 70, scale: 1 },
   { quality: 50, scale: 0.6 },
   { quality: 40, scale: 0.4 }
@@ -156,6 +181,46 @@ export async function clickRef(wc: WebContents, ref: number, who: string): Promi
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
   })
   await settle(wc)
+}
+
+/** What happened to a file given to an input: it took the file, or why it did not. */
+export type UploadOutcome = 'attached' | 'gone' | 'not-a-file-input' | 'not-attached'
+
+/**
+ * Sets a file on a file input by ref, with no picker. The debugger sets it on the node itself, so an
+ * input the page hides works too. The input is read back, so a page that dropped the file is noticed.
+ */
+export async function uploadFile(wc: WebContents, ref: number, path: string, who: string): Promise<UploadOutcome> {
+  const outcome = await withCdp(wc, async (send): Promise<UploadOutcome> => {
+    await send('DOM.enable')
+    let objectId: string
+    try {
+      const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
+      objectId = object.objectId
+    } catch {
+      // The debugger refuses a node id that no longer exists in the page.
+      return 'gone'
+    }
+    const kind = await send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: 'function(){return this instanceof HTMLInputElement && this.type === "file"}',
+      returnByValue: true
+    })
+    if (kind.result?.value !== true) return 'not-a-file-input'
+    // A hidden input has no box, and the pointer only decorates the action.
+    const point = await boxCenter(send, ref).catch(() => null)
+    if (point) await showPointer(wc, point, who)
+    await send('DOM.setFileInputFiles', { files: [path], backendNodeId: ref })
+    const held = await send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: 'function(){return Array.from(this.files, (file) => file.name)}',
+      returnByValue: true
+    })
+    const names = held.result?.value as string[] | undefined
+    return names?.includes(basename(path)) ? 'attached' : 'not-attached'
+  })
+  await settle(wc)
+  return outcome
 }
 
 export async function typeRef(wc: WebContents, ref: number, text: string, submit: boolean, who: string): Promise<void> {

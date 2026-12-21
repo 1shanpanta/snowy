@@ -1,7 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { PromptData } from '../shared/types'
+import AttachCard from './AttachCard'
 import ConnectCard from './ConnectCard'
+import SecretCard from './SecretCard'
 import WriteCard from './WriteCard'
 import './prompt.css'
 
@@ -17,6 +19,14 @@ const data = readData()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {data?.kind === 'connect' ? <ConnectCard data={data} /> : data?.kind === 'write' ? <WriteCard data={data} /> : null}
+    {data?.kind === 'connect' ? (
+      <ConnectCard data={data} />
+    ) : data?.kind === 'write' ? (
+      <WriteCard data={data} />
+    ) : data?.kind === 'secret' ? (
+      <SecretCard data={data} />
+    ) : data?.kind === 'attach' ? (
+      <AttachCard data={data} />
+    ) : null}
   </StrictMode>
 )

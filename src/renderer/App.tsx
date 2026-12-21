@@ -12,15 +12,25 @@ import {
   Pause,
   Plus,
   RotateCw,
+  Smartphone,
   Snowflake,
   Undo2,
+  Volume2,
+  VolumeX,
   X
 } from 'lucide-react'
 import type { AppState, Tab } from '../shared/types'
+import { localLabel, localPort } from '../shared/local'
 import { NEW_TAB_URL } from '../shared/url'
+import DeviceScreen from './DeviceScreen'
+import DevicesPanel from './DevicesPanel'
+import DownloadToast from './DownloadToast'
 import FilesPanel from './FilesPanel'
 import Home from './Home'
+import { InspectBar, InspectButton } from './Inspect'
+import RecordButton from './RecordButton'
 import { getSnapshot, subscribe } from './state'
+import Toast from './Toast'
 
 export default function App() {
   const state = useSyncExternalStore(subscribe, getSnapshot)
@@ -35,6 +45,8 @@ function Shell({ state }: { state: AppState }) {
       <Sidebar state={state} />
       <Toolbar state={state} active={active} profileId={profileId} />
       {state.home && <Home state={state} />}
+      {state.devices && <DeviceScreen />}
+      <DownloadToast toast={state.toast} />
     </div>
   )
 }
@@ -76,10 +88,16 @@ function Sidebar({ state }: { state: AppState }) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [view, setView] = useState<'tabs' | 'files'>('tabs')
+  const show = (next: 'tabs' | 'files') => {
+    setView(next)
+    if (state.devices) window.snowy.setDevices(false)
+  }
   return (
     <aside className="sidebar">
       <div className="sidebar-top" />
-      {view === 'files' ? (
+      {state.devices ? (
+        <DevicesPanel />
+      ) : view === 'files' ? (
         <FilesPanel />
       ) : (
       <nav className="tree">
@@ -150,14 +168,19 @@ function Sidebar({ state }: { state: AppState }) {
         )}
       </nav>
       )}
+      <Toast />
       <div className="switch">
-        <button className={view === 'tabs' ? 'on' : ''} aria-label="Tabs" onClick={() => setView('tabs')}>
+        <button className={!state.devices && view === 'tabs' ? 'on' : ''} aria-label="Tabs" onClick={() => show('tabs')}>
           <Layers size={15} />
           Tabs
         </button>
-        <button className={view === 'files' ? 'on' : ''} aria-label="Files" onClick={() => setView('files')}>
+        <button className={!state.devices && view === 'files' ? 'on' : ''} aria-label="Files" onClick={() => show('files')}>
           <Folder size={15} />
           Files
+        </button>
+        <button className={state.devices ? 'on' : ''} aria-label="Devices" onClick={() => window.snowy.setDevices(true)}>
+          <Smartphone size={15} />
+          Devices
         </button>
       </div>
       {state.agentsStopped && (
@@ -172,6 +195,8 @@ function Sidebar({ state }: { state: AppState }) {
 }
 
 function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
+  const port = localPort(tab.url)
+  const where = port === null ? null : localLabel(port, tab.source)
   return (
     <div
       className={`tab${active ? ' active' : ''}${tab.sleeping ? ' sleeping' : ''}`}
@@ -186,6 +211,23 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
         <Globe size={14} />
       )}
       <span className="title">{tab.title || tab.url}</span>
+      {where && (
+        <span className="where" title={where}>
+          {where}
+        </span>
+      )}
+      {tab.audible && (
+        <button
+          className="icon sound"
+          aria-label={tab.muted ? 'Unmute tab' : 'Mute tab'}
+          onClick={(e) => {
+            e.stopPropagation()
+            window.snowy.setTabMuted(tab.id, !tab.muted)
+          }}
+        >
+          {tab.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+        </button>
+      )}
       <button
         className="icon close"
         aria-label="Close tab"
@@ -240,21 +282,27 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       <button className="icon" aria-label="Reload" disabled={!active} onClick={() => active && window.snowy.reload(active.id)}>
         <RotateCw size={16} />
       </button>
-      <form className="address" onSubmit={submit}>
-        <input
-          value={draft}
-          spellCheck={false}
-          placeholder="Search or enter address"
-          onChange={(e) => setDraft(e.target.value)}
-          onFocus={(e) => e.target.select()}
-        />
-      </form>
+      {state.inspect.phase === 'off' ? (
+        <form className="address" onSubmit={submit}>
+          <input
+            value={draft}
+            spellCheck={false}
+            placeholder="Search or enter address"
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.target.select()}
+          />
+        </form>
+      ) : (
+        <InspectBar inspect={state.inspect} />
+      )}
+      <InspectButton inspect={state.inspect} disabled={!active || state.home} />
       {filePath && (
         <button className="reopen" onClick={() => window.snowy.reveal(filePath)}>
           <FolderSearch size={14} />
           Show in Finder
         </button>
       )}
+      <RecordButton recording={state.recording} canRecord={active !== undefined} />
       <button
         className="reopen"
         disabled={closedCount === 0}

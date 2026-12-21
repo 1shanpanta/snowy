@@ -2,7 +2,7 @@
 
 ## In memory
 
-The tab store holds this state. It is not saved. Tabs are gone after a restart.
+The tab store holds this state. The app saves the user's tabs in `tabs.json` and restores them asleep. It never saves an agent tab.
 
 ```mermaid
 erDiagram
@@ -33,9 +33,10 @@ erDiagram
 | --- | --- |
 | `Profile` (a space) | `id`, `name` |
 | `Group` | `id`, `profileId`, `name` |
-| `Tab` | `id`, `profileId`, `groupId`, `url`, `title`, `favicon`, `sleeping`, `owner` |
+| `Tab` | `id`, `profileId`, `groupId`, `url`, `title`, `favicon`, `sleeping`, `owner`, `audible`, `muted`, `source` |
 
 - `owner` is the name of the agent that opened the tab. It is `null` for a tab the user opened.
+- `audible`, `muted` and `source` are not saved. An agent tab starts muted. `source` is the repo and branch of a localhost server, when snowy can find them.
 - Every space has a group named `Main`. Its id is `<space id>-main`. An agent tab goes in a group named `Agent: <client>`.
 - A space id is made from its name: lower case letters, digits and hyphens, at most 30 characters. A repeated name gets `-2`, `-3`.
 - A space name is one line and at most 40 characters.
@@ -50,6 +51,8 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 | `spaces.json` | List of `{id, name}`. A bad file gives one space named Personal. | 0600 |
 | `grants.json` | For each client: name, SHA-256 hash of its key, spaces, expiry time. | 0600 |
 | `files-roots.json` | Folders shown in the files panel. The default is Downloads. | default |
+| `tabs.json` | The user's tabs and the active tab. A bad file gives an empty restore. | 0600 |
+| `recipes/<name>.json` | One recipe: `name`, `site`, and `steps` with `text` and `stop`. The user writes these. | default |
 | `agent.sock` | The agent socket. | 0600 |
 | `clients/<client>.key` | The key of one client. | 0600 |
 | `Partitions/<space id>` | Cookies and storage of one space. | Electron |
@@ -62,6 +65,17 @@ For each client the server keeps:
 - the last results, for `action_status`
 - the write gate, and one gate for each guarded site
 - the pacer with the times of recent writes
+- the attached files, at most 20 files of 25 MB each, never saved
+- the inbox: the tabs and elements the user sent
+- the mentions, the last 50, and the recipe step it reported
+- a write window for each device it uses
+
+`AgentInfo` carries `inbox` (the unread count) and `waiting` (`'signin'` or `null`). `AppState` carries `inspect`, `toast`, `mentions`, `recipeRuns`, `devices` and `recording`.
+
+## Files written outside the app data folder
+
+- A saved image or video has a `.source.txt` file next to it. It holds the page address.
+- A recording is in `Recordings` in the downloads root. An agent download is in `snowy/<client>` in the downloads root.
 
 ## Wire format
 

@@ -1,0 +1,24 @@
+appId: dev.mekto.snowy
+productName: snowy
+directories:
+  output: dist
+# The build in out/ holds the app and the snowy command. Runtime dependencies are added by electron-builder.
+files:
+  - out/**
+  - package.json
+# No native modules, so there is nothing to rebuild.
+npmRebuild: false
+mac:
+  category: public.app-category.developer-tools
+  icon: assets/icon.icns
+  # Apple silicon only: one build is half the size of a universal one. Add x64 here to ship Intel.
+  target:
+    - { target: dmg, arch: arm64 }
+    - { target: zip, arch: arm64 }
+  # Unsigned by default. To sign, override on the command line:
+  #   pnpm package -c.mac.identity="<name>" -c.mac.hardenedRuntime=true -c.mac.notarize=true
+  # with CSC_LINK and CSC_KEY_PASSWORD (or the certificate in the keychain) and either
+  # APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER or APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID.
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false

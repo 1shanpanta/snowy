@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { Pause, Play } from 'lucide-react'
-import type { AgentInfo, AppState, Question } from '../shared/types'
+import { Check, Copy, Pause, Play, ShieldOff } from 'lucide-react'
+import type { AgentInfo, AppState, Profile, Question } from '../shared/types'
+import RecipeRuns from './RecipeRuns'
+import ReviewQueue from './ReviewQueue'
 
 export default function Home({ state }: { state: AppState }) {
   const names = Object.fromEntries(state.profiles.map((profile) => [profile.id, profile.name]))
@@ -15,12 +17,16 @@ export default function Home({ state }: { state: AppState }) {
           ))}
         </section>
       )}
+      <ReviewQueue mentions={state.mentions} names={names} />
+      <RecipeRuns runs={state.recipeRuns} />
       <section>
         <h2>Agents</h2>
         {state.agents.length === 0 ? (
           <p className="dim">No agent has access. Run snowy connect claude-code in a terminal.</p>
         ) : (
-          state.agents.map((agent) => <AgentRow key={agent.client} agent={agent} names={names} />)
+          state.agents.map((agent) => (
+            <AgentRow key={agent.client} agent={agent} names={names} spaces={state.profiles} />
+          ))
         )}
       </section>
     </main>
@@ -29,13 +35,25 @@ export default function Home({ state }: { state: AppState }) {
 
 function QuestionCard({ question }: { question: Question }) {
   const [text, setText] = useState('')
+  const [copied, setCopied] = useState(false)
   const send = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim()) window.snowy.answerQuestion(question.id, { kind: 'typed', text: text.trim() })
   }
+  // Main copies the question's own text by id, so the answer the user is typing is never copied.
+  const copy = async () => {
+    if (!(await window.snowy.copyQuestion(question.id))) return
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
   return (
     <div className="question">
-      <div className="who">{question.client} asks</div>
+      <div className="who">
+        {question.client} asks
+        <button className="icon copy" aria-label="Copy question" onClick={copy}>
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+        </button>
+      </div>
       <p>{question.text}</p>
       {question.options.length > 0 && (
         <div className="options">
@@ -56,9 +74,19 @@ function QuestionCard({ question }: { question: Question }) {
   )
 }
 
-function AgentRow({ agent, names }: { agent: AgentInfo; names: Record<string, string> }) {
+function AgentRow({ agent, names, spaces }: { agent: AgentInfo; names: Record<string, string>; spaces: Profile[] }) {
+  const [confirming, setConfirming] = useState(false)
+  const missing = spaces.filter((space) => !agent.profiles.includes(space.id))
   const status = agent.stopped ? 'Stopped' : (agent.step ?? (agent.connected ? 'Idle' : 'Not connected'))
-  const tone = agent.stopped ? 'is-stopped' : agent.step ? 'is-working' : agent.connected ? 'is-idle' : 'is-away'
+  const tone = agent.stopped
+    ? 'is-stopped'
+    : agent.waiting
+      ? 'is-waiting'
+      : agent.step
+        ? 'is-working'
+        : agent.connected
+          ? 'is-idle'
+          : 'is-away'
   return (
     <div className={`agent ${tone}`}>
       <span className="dot" />
@@ -66,16 +94,57 @@ function AgentRow({ agent, names }: { agent: AgentInfo; names: Record<string, st
         <div className="name">{agent.client}</div>
         <div className="dim">
           {status} · {agent.profiles.map((id) => names[id] ?? id).join(', ')} · {agent.tabs} {agent.tabs === 1 ? 'tab' : 'tabs'}
+          {agent.inbox > 0 && ` · ${agent.inbox} unread`}
         </div>
       </div>
-      <button
-        className="stop"
-        onClick={() => window.snowy.stopAgent(agent.client, !agent.stopped)}
-        aria-label={agent.stopped ? `Resume ${agent.client}` : `Stop ${agent.client}`}
-      >
-        {agent.stopped ? <Play size={13} /> : <Pause size={13} />}
-        {agent.stopped ? 'Resume' : 'Stop'}
-      </button>
+      {confirming ? (
+        <>
+          <span className="dim">Revoke {agent.client}?</span>
+          <button className="stop" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+          <button className="stop danger" onClick={() => window.snowy.revokeAgent(agent.client)}>
+            Revoke
+          </button>
+        </>
+      ) : (
+        <>
+          {agent.waiting === 'signin' && (
+            <button className="stop go" onClick={() => window.snowy.continueAgent(agent.client)}>
+              Continue
+            </button>
+          )}
+          {missing.length > 0 && (
+            <select
+              className="add-space"
+              value=""
+              aria-label={`Add a space to ${agent.client}`}
+              onChange={(e) => window.snowy.addAgentSpace(agent.client, e.target.value)}
+            >
+              <option value="" disabled>
+                Add space
+              </option>
+              {missing.map((space) => (
+                <option key={space.id} value={space.id}>
+                  {space.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            className="stop"
+            onClick={() => window.snowy.stopAgent(agent.client, !agent.stopped)}
+            aria-label={agent.stopped ? `Resume ${agent.client}` : `Stop ${agent.client}`}
+          >
+            {agent.stopped ? <Play size={13} /> : <Pause size={13} />}
+            {agent.stopped ? 'Resume' : 'Stop'}
+          </button>
+          <button className="stop" onClick={() => setConfirming(true)} aria-label={`Revoke ${agent.client}`}>
+            <ShieldOff size={13} />
+            Revoke
+          </button>
+        </>
+      )}
     </div>
   )
 }

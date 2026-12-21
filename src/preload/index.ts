@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AppState, SnowyApi } from '../shared/types'
+import { devicesApi } from './devices'
 
 const api: SnowyApi = {
   getState: () => ipcRenderer.invoke('state'),
@@ -16,10 +17,17 @@ const api: SnowyApi = {
   back: (tabId) => ipcRenderer.send('back', tabId),
   forward: (tabId) => ipcRenderer.send('forward', tabId),
   reload: (tabId) => ipcRenderer.send('reload', tabId),
+  copyQuestion: (id) => ipcRenderer.invoke('question-copy', id),
+  setTabMuted: (tabId, muted) => ipcRenderer.send('tab-mute', tabId, muted),
   resumeAgents: () => ipcRenderer.send('resume-agents'),
   setHome: (open) => ipcRenderer.send('home', open),
+  setDevices: (open) => ipcRenderer.send('devices-open', open),
   answerQuestion: (id, reply) => ipcRenderer.send('answer-question', id, reply),
+  openMention: (id) => ipcRenderer.send('mention-open', id),
   stopAgent: (client, stop) => ipcRenderer.send('agent-stop', client, stop),
+  continueAgent: (client) => ipcRenderer.send('agent-continue', client),
+  revokeAgent: (client) => ipcRenderer.send('agent-revoke', client),
+  addAgentSpace: (client, profileId) => ipcRenderer.send('agent-add-space', client, profileId),
   filesRoots: () => ipcRenderer.invoke('files:roots'),
   filesAddRoot: () => ipcRenderer.invoke('files:add-root'),
   filesRemoveRoot: (root) => ipcRenderer.invoke('files:remove-root', root),
@@ -27,10 +35,27 @@ const api: SnowyApi = {
   filesSearch: (root, query) => ipcRenderer.invoke('files:search', root, query),
   openFile: (path) => ipcRenderer.send('files:open', path),
   reveal: (path) => ipcRenderer.send('files:reveal', path),
+  dismissToast: (id) => ipcRenderer.send('toast:dismiss', id),
+  filesMenu: (path, compareFirst) => ipcRenderer.send('files:menu', path, compareFirst),
+  onFilesCompare(cb) {
+    const handler = (_e: unknown, first: string | null) => cb(first)
+    ipcRenderer.on('files:compare-first', handler)
+    return () => ipcRenderer.removeListener('files:compare-first', handler)
+  },
+  filesDrag: (path) => ipcRenderer.send('files:drag', path),
+  toggleRecording: () => ipcRenderer.send('recording:toggle'),
   tabMenu: (tabId) => ipcRenderer.send('tab-menu', tabId),
   addSpace: (name) => ipcRenderer.send('space-add', name),
   renameSpace: (id, name) => ipcRenderer.send('space-rename', id, name),
-  spaceMenu: (id) => ipcRenderer.send('space-menu', id)
+  spaceMenu: (id) => ipcRenderer.send('space-menu', id),
+  toggleInspect: () => ipcRenderer.send('inspect-toggle'),
+  sendInspect: (note) => ipcRenderer.send('inspect-send', note),
+  onNotice(cb) {
+    const handler = (_e: unknown, text: string) => cb(text)
+    ipcRenderer.on('notice', handler)
+    return () => ipcRenderer.removeListener('notice', handler)
+  }
 }
 
 contextBridge.exposeInMainWorld('snowy', api)
+contextBridge.exposeInMainWorld('snowyDevices', devicesApi)
