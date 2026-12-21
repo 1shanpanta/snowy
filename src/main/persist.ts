@@ -111,6 +111,9 @@ export function writeFileAtomic(path: string, text: string): void {
   renameSync(temp, path)
 }
 
+/** A page that changes its title all the time never gives a quiet period, so a write waits this long at most. */
+const MAX_WAIT_MS = 10_000
+
 /**
  * Saves the tab state after a quiet period. A write that would change nothing is skipped.
  * A failed write goes to `onError` and is tried again at the next change.
@@ -118,6 +121,7 @@ export function writeFileAtomic(path: string, text: string): void {
 export function createTabSaver(file: string, read: () => SavedState, delayMs: number, onError: (error: unknown) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let last = ''
+  let due = 0
   const run = (): void => {
     timer = undefined
     const text = serializeTabs(read())
@@ -131,8 +135,9 @@ export function createTabSaver(file: string, read: () => SavedState, delayMs: nu
   }
   return {
     schedule(): void {
+      if (timer === undefined) due = Date.now() + MAX_WAIT_MS
       clearTimeout(timer)
-      timer = setTimeout(run, delayMs)
+      timer = setTimeout(run, Math.min(delayMs, due - Date.now()))
     },
     /** Writes now, if a write is waiting. Called when the app quits. */
     flush(): void {

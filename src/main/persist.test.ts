@@ -145,6 +145,15 @@ describe('createTabSaver', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600)
   })
 
+  it('writes within seconds while changes never stop', () => {
+    const saver = createTabSaver(file, () => state, 1000, () => undefined)
+    for (let n = 0; n < 30; n++) {
+      saver.schedule()
+      vi.advanceTimersByTime(500)
+    }
+    expect(existsSync(file)).toBe(true)
+  })
+
   it('flush writes at once, and does nothing when no write waits', () => {
     const saver = createTabSaver(file, () => state, 1000, () => undefined)
     saver.flush()
