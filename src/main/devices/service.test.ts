@@ -85,6 +85,31 @@ describe('DeviceService live view', () => {
     expect(frames[0]).toMatchObject({ mime: 'image/jpeg', width: 540, deviceWidth: 1080, deviceHeight: 2400 })
   })
 
+  it('keeps the live view going when a shutdown fails', async () => {
+    const phone = new FakeDevice('ios:a', 'hot-a', 'booted')
+    phone.shutdown = async () => {
+      throw new DeviceError('xcrun timed out.')
+    }
+    const { service } = setup([phone])
+    await service.watch('ios:a')
+    await vi.waitFor(() => expect(phone.captures).toBeGreaterThan(0))
+    await expect(service.shutdown('ios:a')).rejects.toThrow('timed out')
+    const before = phone.captures
+    await vi.waitFor(() => expect(phone.captures).toBeGreaterThan(before))
+    await service.watch(null)
+  })
+
+  it('stops the capture when a shutdown works', async () => {
+    const phone = new FakeDevice('ios:a', 'hot-a', 'booted')
+    const { service } = setup([phone])
+    await service.watch('ios:a')
+    await vi.waitFor(() => expect(phone.captures).toBeGreaterThan(0))
+    await service.shutdown('ios:a')
+    const seen = phone.captures
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    expect(phone.captures).toBe(seen)
+  })
+
   it('does not capture a device that is shut down', async () => {
     const phone = new FakeDevice('ios:a', 'hot-a', 'shutdown')
     const { service } = setup([phone])
