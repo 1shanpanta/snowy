@@ -21,7 +21,7 @@ export default function AttachCard({ data }: { data: Attach }) {
         <dt>Size</dt>
         <dd>{formatBytes(data.size)}</dd>
         <dt>Then</dt>
-        <dd>{data.client} can read this file. It cannot see other files.</dd>
+        <dd>{data.client} can read this file and upload it to a page. It cannot see other files.</dd>
       </dl>
       <footer>
         <button autoFocus onClick={() => window.snowyPrompt.answer(false)}>

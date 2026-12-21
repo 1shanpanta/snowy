@@ -43,7 +43,7 @@ export default function WriteCard({ data }: { data: Write }) {
         <dd>{data.what}</dd>
         <dt>Then</dt>
         <dd>
-          Click and type in its own tabs for {data.minutes} minutes
+          Click, type and upload in its own tabs for {data.minutes} minutes
           {data.guard ? `, on ${data.guard} only` : ''}
         </dd>
         <dt>On</dt>

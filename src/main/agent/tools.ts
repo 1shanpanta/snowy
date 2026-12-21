@@ -1,8 +1,8 @@
 import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
 import type { Reply } from '../../shared/types'
-import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
-import { AttachError, readAttachmentText } from './attachment-files'
+import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef, uploadFile } from './cdp'
+import { AttachError, readAttachmentText, verifyAttached } from './attachment-files'
 import type { Attachment } from './attachments'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
@@ -57,6 +57,16 @@ export type Hooks = {
   askUser: (question: string, options: string[]) => Promise<Reply>
 }
 
+/** Runs a file check and turns its refusal into an error the agent can read. */
+async function refusal<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    if (error instanceof AttachError) throw new ToolError(error.message)
+    throw error
+  }
+}
+
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
 
 /** One line for the approval card, for example: Click "Learn more" on example.com */
@@ -88,6 +98,11 @@ export async function callTool(
     const wc = host.wc(id)
     if (!wc) throw new ToolError('That tab no longer exists.')
     return { id, wc }
+  }
+  const attached = (name: string): Attachment => {
+    const file = attachments.find(name)
+    if (!file) throw new ToolError('No attached file has that name. Call attached_files.')
+    return file
   }
 
   switch (tool) {
@@ -152,14 +167,22 @@ export async function callTool(
     case 'attached_files':
       return attachments.list()
     case 'read_attachment': {
-      const file = attachments.find(String(args['name']))
-      if (!file) throw new ToolError('No attached file has that name. Call attached_files.')
-      try {
-        return { name: file.name, text: await readAttachmentText(file) }
-      } catch (error) {
-        if (error instanceof AttachError) throw new ToolError(error.message)
-        throw error
-      }
+      const file = attached(String(args['name']))
+      return { name: file.name, text: await refusal(() => readAttachmentText(file)) }
+    }
+    case 'upload_file': {
+      const { wc } = tabArg()
+      const file = attached(String(args['name']))
+      const site = siteFacts(wc.getURL())
+      await requireWrite(async () => `Upload "${clip(file.name, 60)}" to ${site.host || 'this page'}`, site.guard)
+      await pace(site.host, site.guard !== null)
+      // The user may have taken a while to answer, so the file is checked again right before it moves.
+      await refusal(() => verifyAttached(file))
+      const outcome = await uploadFile(wc, Number(args['ref']), file.path, session.client)
+      if (outcome === 'gone') throw new ToolError('That element is gone. Call read_page for fresh refs.')
+      if (outcome === 'not-a-file-input') throw new ToolError('That element is not a file input.')
+      if (outcome === 'not-attached') throw new ToolError('The page did not take the file.')
+      return pageState(wc)
     }
     case 'ask_user': {
       const options = Array.isArray(args['options']) ? args['options'].map(String) : []

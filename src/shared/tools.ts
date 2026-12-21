@@ -69,6 +69,12 @@ export const TOOLS = {
     description: 'Read an attached file by name. UTF-8 text only, up to 200 KB.',
     input: { name: z.string().min(1).describe('File name from attached_files') }
   },
+  upload_file: {
+    description:
+      'Put an attached file in a file input by ref, with no file picker. Returns the page state after. The file must be in attached_files.',
+    input: { tabId, ref, name: z.string().min(1).describe('File name from attached_files') },
+    write: true
+  },
   ask_user: {
     description:
       'Ask the user a question. It appears on snowy Home and waits up to 30 minutes for the answer. Give 2 to 4 short options when you can. Returns { kind, text }.',
