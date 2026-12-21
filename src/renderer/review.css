@@ -1,4 +1,4 @@
-.review { padding: 12px 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
+.review { padding: 12px 14px; border-radius: 10px; }
 .review .title { font-size: 14px; font-weight: 600; user-select: text; }
 .review ul { margin: 8px 0 0; padding: 0; list-style: none; color: var(--dim); }
 .review li { padding: 1px 0; user-select: text; }

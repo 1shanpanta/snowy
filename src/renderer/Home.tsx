@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Check, Copy, Pause, Play, ShieldOff } from 'lucide-react'
 import type { AgentInfo, AppState, Profile, Question } from '../shared/types'
+import AddAgent from './AddAgent'
+import './home.css'
 import RecipeRuns from './RecipeRuns'
 import ReviewQueue from './ReviewQueue'
 
@@ -19,16 +21,18 @@ export default function Home({ state }: { state: AppState }) {
       )}
       <ReviewQueue mentions={state.mentions} names={names} />
       <RecipeRuns runs={state.recipeRuns} />
+      {state.agents.length === 0 && <AddAgent hasAgents={false} />}
       <section>
         <h2>Agents</h2>
         {state.agents.length === 0 ? (
-          <p className="dim">No agent has access. Run snowy connect claude-code in a terminal.</p>
+          <p className="dim">No agent has access yet.</p>
         ) : (
           state.agents.map((agent) => (
             <AgentRow key={agent.client} agent={agent} names={names} spaces={state.profiles} />
           ))
         )}
       </section>
+      {state.agents.length > 0 && <AddAgent hasAgents />}
     </main>
   )
 }
@@ -116,7 +120,7 @@ function AgentRow({ agent, names, spaces }: { agent: AgentInfo; names: Record<st
           )}
           {missing.length > 0 && (
             <select
-              className="add-space"
+              className="agent-space"
               value=""
               aria-label={`Add a space to ${agent.client}`}
               onChange={(e) => window.snowy.addAgentSpace(agent.client, e.target.value)}

@@ -1,11 +1,22 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import { Command, Globe, Search } from 'lucide-react'
+import type { Bookmark } from '../shared/bookmarks'
 import { buildResults, type PaletteData } from '../shared/palette'
 
 export default function Palette({ data }: { data: PaletteData }) {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
-  const items = buildResults(query, data.tabs, data.available)
+  const [found, setFound] = useState<Bookmark[]>([])
+  const items = buildResults(query, data.tabs, data.available, query.trim() ? found : [])
+
+  // A late answer for an older query is dropped.
+  useEffect(() => {
+    let current = true
+    void window.snowyPalette.searchBookmarks(query).then((list) => current && setFound(list))
+    return () => {
+      current = false
+    }
+  }, [query])
   const pick = Math.min(selected, Math.max(items.length - 1, 0))
 
   const onKeyDown = (e: KeyboardEvent) => {

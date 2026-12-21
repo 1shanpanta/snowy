@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { httpUrl, sameUrl, toUrl } from './url'
+import { googleSearch, httpUrl, NEW_TAB_URL, sameUrl, toUrl } from './url'
+
+describe('googleSearch', () => {
+  it('turns typed words into a Google search', () => {
+    expect(googleSearch('snowy browser')).toBe('https://www.google.com/search?q=snowy%20browser')
+  })
+  it('leaves an address and a URL as they are', () => {
+    expect(googleSearch('example.com')).toBe('example.com')
+    expect(googleSearch('https://example.com/a b')).toBe('https://example.com/a b')
+  })
+})
 
 describe('httpUrl', () => {
   it('accepts http and https and normalizes', () => {
@@ -21,7 +31,10 @@ describe('toUrl', () => {
     expect(toUrl('localhost:3000')).toBe('http://localhost:3000')
   })
   it('searches for text with spaces', () => {
-    expect(toUrl('snowy browser')).toBe('https://duckduckgo.com/?q=snowy%20browser')
+    expect(toUrl('snowy browser')).toBe('https://www.perplexity.ai/search?q=snowy%20browser')
+  })
+  it('opens Perplexity in a new tab', () => {
+    expect(NEW_TAB_URL).toBe('https://www.perplexity.ai')
   })
   it('blocks javascript and data URLs', () => {
     expect(toUrl('javascript:alert(1)')).toBeNull()

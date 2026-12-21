@@ -18,6 +18,9 @@ const api: SnowyApi = {
   forward: (tabId) => ipcRenderer.send('forward', tabId),
   reload: (tabId) => ipcRenderer.send('reload', tabId),
   copyQuestion: (id) => ipcRenderer.invoke('question-copy', id),
+  openUpdate: () => ipcRenderer.send('update-open'),
+  installCommand: () => ipcRenderer.send('install-command'),
+  copyAgentCommand: (kind, step) => ipcRenderer.invoke('agent-command-copy', kind, step),
   setTabMuted: (tabId, muted) => ipcRenderer.send('tab-mute', tabId, muted),
   resumeAgents: () => ipcRenderer.send('resume-agents'),
   setHome: (open) => ipcRenderer.send('home', open),
@@ -43,11 +46,19 @@ const api: SnowyApi = {
     return () => ipcRenderer.removeListener('files:compare-first', handler)
   },
   filesDrag: (path) => ipcRenderer.send('files:drag', path),
+  bookmarksList: () => ipcRenderer.invoke('bookmarks:list'),
+  bookmarksImportMenu: () => ipcRenderer.send('bookmarks:import-menu'),
+  onBookmarks(cb) {
+    const handler = () => cb()
+    ipcRenderer.on('bookmarks:changed', handler)
+    return () => ipcRenderer.removeListener('bookmarks:changed', handler)
+  },
   toggleRecording: () => ipcRenderer.send('recording:toggle'),
   tabMenu: (tabId) => ipcRenderer.send('tab-menu', tabId),
   addSpace: (name) => ipcRenderer.send('space-add', name),
   renameSpace: (id, name) => ipcRenderer.send('space-rename', id, name),
   spaceMenu: (id) => ipcRenderer.send('space-menu', id),
+  deleteSpace: (id) => ipcRenderer.send('space-delete', id),
   toggleInspect: () => ipcRenderer.send('inspect-toggle'),
   sendInspect: (note) => ipcRenderer.send('inspect-send', note),
   onNotice(cb) {

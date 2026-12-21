@@ -10,6 +10,11 @@ import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { eligibleAgents } from './agent/inbox'
 import { loadRecipes } from './agent/recipes'
+import { agentCommand } from '../shared/agents'
+import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
+import { searchBookmarks, type Bookmark } from '../shared/bookmarks'
+import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile } from './bookmarks'
+import { opensInTab } from '../shared/filetype'
 import { localPort, sameSource } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import {
@@ -69,6 +74,9 @@ const tabsError = (error: unknown) => console.error('snowy: tabs file', error)
 store.restore(readTabs(tabsFile(), tabsError))
 const tabSaver = createTabSaver(tabsFile(), () => store.saveState(), 1000, tabsError)
 
+const bookmarksFile = () => join(app.getPath('userData'), 'bookmarks.json')
+let bookmarks: Bookmark[] = loadBookmarks(bookmarksFile())
+
 function saveSpaces(): void {
   writeFileSync(spacesFile(), JSON.stringify(store.snapshot().profiles), { mode: 0o600 })
 }
@@ -81,7 +89,9 @@ const lastActive = new Map<string, number>()
 let shownId: string | null = null
 
 let agentsStopped = false
-let homeOpen = false
+let update: UpdateInfo | null = null
+// Home is the first screen. Opening or activating a tab replaces it.
+let homeOpen = true
 let devicesOpen = false
 let agentServer: AgentServer | undefined
 const devices = startDevices(() => win)
@@ -126,6 +136,7 @@ function toggleRecording(): void {
 const appState = (): AppState => ({
   ...store.snapshot(),
   agentsStopped,
+  update,
   home: homeOpen,
   inspect: inspector.state(),
   devices: devicesOpen,
@@ -484,6 +495,10 @@ function parsePaletteAction(value: unknown): PaletteAction | null {
 }
 
 function wirePaletteIpc(): void {
+  // The command bar asks for matches as the user types. The list is too big to send in its address.
+  ipcMain.handle('palette:bookmarks', (e, query) =>
+    palette.owns(e.sender) && typeof query === 'string' ? searchBookmarks(bookmarks, query.slice(0, 200), 4) : []
+  )
   ipcMain.on('palette:close', (e) => {
     if (palette.owns(e.sender)) palette.close()
   })
@@ -521,7 +536,11 @@ function wireFilesIpc(): void {
     fromChrome(e) && isStr(root) && isStr(query) && fileRoots.includes(root) ? searchFiles(root, query) : []
   )
   ipcMain.on('files:open', async (e, path) => {
-    if (fromChrome(e) && isStr(path) && (await isInside(fileRoots, path))) openFileTab(path)
+    if (!fromChrome(e) || !isStr(path) || !(await isInside(fileRoots, path))) return
+    if (opensInTab(path)) return openFileTab(path)
+    // A tab stays blank for a zip or a document. Finder shows the file and runs nothing.
+    shell.showItemInFolder(path)
+    notify(`${basename(path)} cannot open in a tab. Shown in Finder`)
   })
   // Showing a file in Finder changes nothing, so any existing absolute path is fine, including a typed file: tab.
   ipcMain.on('files:reveal', (e, path) => {
@@ -554,6 +573,44 @@ async function deleteSpace(id: string): Promise<void> {
   showActive()
 }
 
+/** Reads one file, merges it into the saved bookmarks and tells the panel. A failure shows as a notice. */
+function importBookmarks(path: string, from: string): void {
+  try {
+    const { all, added } = importInto(bookmarksFile(), bookmarks, readBookmarksFile(path))
+    bookmarks = all
+    win.webContents.send('bookmarks:changed')
+    notify(added > 0 ? `Imported ${added} bookmark${added === 1 ? '' : 's'} from ${from}` : `No new bookmarks in ${from}`)
+  } catch (error) {
+    notify(`Could not import from ${from}: ${(error as Error).message}`)
+  }
+}
+
+function wireBookmarksIpc(): void {
+  ipcMain.handle('bookmarks:list', (e) => (fromChrome(e) ? bookmarks : []))
+  ipcMain.on('bookmarks:import-menu', (e) => {
+    if (!fromChrome(e)) return
+    const sources = findBookmarkSources(app.getPath('appData'))
+    const items: Electron.MenuItemConstructorOptions[] = sources.length
+      ? sources.map((source) => ({ label: source.label, click: () => importBookmarks(source.path, source.label) }))
+      : [{ label: 'No browser bookmarks found', enabled: false }]
+    items.push(
+      { type: 'separator' },
+      {
+        label: 'From an HTML file...',
+        click: () => {
+          void dialog
+            .showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Bookmarks', extensions: ['html', 'htm'] }] })
+            .then((picked) => {
+              const path = picked.filePaths[0]
+              if (!picked.canceled && path) importBookmarks(path, basename(path))
+            })
+        }
+      }
+    )
+    Menu.buildFromTemplate(items).popup({ window: win })
+  })
+}
+
 function wireSpacesIpc(): void {
   ipcMain.on('space-add', (e, name) => {
     if (!fromChrome(e) || !isStr(name)) return
@@ -566,6 +623,9 @@ function wireSpacesIpc(): void {
     if (!fromChrome(e) || !isStr(id) || !isStr(name) || !store.renameProfile(id, name)) return
     saveSpaces()
     emit()
+  })
+  ipcMain.on('space-delete', (e, id) => {
+    if (fromChrome(e) && isStr(id)) void deleteSpace(id)
   })
   ipcMain.on('space-menu', (e, id) => {
     if (!fromChrome(e) || !isStr(id)) return
@@ -608,6 +668,7 @@ function wireIpc(): void {
   })
   wireTabMenu()
   wireSpacesIpc()
+  wireBookmarksIpc()
   wirePaletteIpc()
   ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
   ipcMain.on('recording:toggle', (e) => {
@@ -643,6 +704,20 @@ function wireIpc(): void {
     if (!question) return false
     clipboard.writeText(question.text)
     return true
+  })
+  // The page names an agent and a step. Main builds the text, so the page cannot put its own text on the clipboard.
+  ipcMain.handle('agent-command-copy', (e, kind, step) => {
+    if (!fromChrome(e) || !isStr(kind) || (step !== 'connect' && step !== 'mcp')) return false
+    const command = agentCommand(kind, step)
+    if (!command) return false
+    clipboard.writeText(command)
+    return true
+  })
+  ipcMain.on('update-open', (e) => {
+    if (fromChrome(e) && update) void shell.openExternal(update.url)
+  })
+  ipcMain.on('install-command', (e) => {
+    if (fromChrome(e)) void runInstallCommand(win)
   })
   ipcMain.on('inspect-toggle', (e) => {
     if (fromChrome(e)) void toggleInspect()
@@ -765,6 +840,36 @@ function setAgentsStopped(stopped: boolean): void {
   emit()
 }
 
+const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000
+
+/**
+ * Asks GitHub for the latest release and keeps it when it is newer than this app. snowy never
+ * downloads or installs it: the sidebar button opens the release page. A packaged app checks.
+ * SNOWY_CHECK_UPDATES=1 turns the check on in a dev run, and SNOWY_UPDATE_CURRENT fakes the app version for a test.
+ */
+async function checkForUpdate(): Promise<void> {
+  try {
+    const response = await fetch(RELEASES_API, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'snowy' },
+      signal: AbortSignal.timeout(10_000)
+    })
+    if (!response.ok) return
+    const found = parseLatestRelease(await response.json(), process.env['SNOWY_UPDATE_CURRENT'] ?? app.getVersion())
+    if (JSON.stringify(found) === JSON.stringify(update)) return
+    update = found
+    emit()
+  } catch {
+    // Offline or rate limited. The next check tries again.
+  }
+}
+
+function startUpdateChecks(): void {
+  if (process.env['SNOWY_NO_UPDATE_CHECK'] === '1') return
+  if (!app.isPackaged && process.env['SNOWY_CHECK_UPDATES'] !== '1') return
+  setTimeout(() => void checkForUpdate(), 8_000)
+  setInterval(() => void checkForUpdate(), UPDATE_EVERY_MS)
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     show: false,
@@ -803,7 +908,10 @@ function createWindow(): void {
       store.open(NEW_TAB_URL, profileId, `${profileId}-main`, false)
     }
     store.snapshot().tabs.forEach((tab) => refreshSource(tab.id))
-    showActive()
+    // Start on Home. The restored tabs stay asleep until the user opens one.
+    homeOpen = true
+    layout()
+    emit()
   })
 }
 
@@ -934,6 +1042,7 @@ if (!app.requestSingleInstanceLock()) {
     buildMenu()
     createWindow()
     await startAgent()
+    startUpdateChecks()
     setInterval(sleepIdleTabs, 30_000)
   })
 }

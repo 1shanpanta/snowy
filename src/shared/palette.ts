@@ -1,4 +1,5 @@
-import { toUrl } from './url'
+import type { Bookmark } from './bookmarks'
+import { SEARCH, toUrl } from './url'
 
 export type PaletteTab = { id: string; title: string; url: string; profile: string }
 
@@ -32,7 +33,12 @@ export type PaletteItem = { id: string; label: string; hint: string; action: Pal
 /** What the command bar window starts with. */
 export type PaletteData = { tabs: PaletteTab[]; available: CommandName[] }
 
-export type PaletteApi = { run(action: PaletteAction): void; close(): void }
+export type PaletteApi = {
+  run(action: PaletteAction): void
+  close(): void
+  /** The bookmarks that match the typed text. Main searches them, so the list never travels in the window address. */
+  searchBookmarks(query: string): Promise<Bookmark[]>
+}
 
 /** `!gh react` searches GitHub. `%s` is the encoded query. */
 export const BANGS: Record<string, { name: string; url: string }> = {
@@ -45,6 +51,7 @@ export const BANGS: Record<string, { name: string; url: string }> = {
 }
 
 const MAX_TABS = 5
+const MAX_BOOKMARKS = 4
 const MAX_COMMANDS = 3
 const MAX_IDLE_TABS = 8
 
@@ -63,7 +70,8 @@ export function expandBang(text: string): { name: string; url: string; query: st
  * What the command bar lists for a query. The first item is what Enter does for the typed text,
  * then matching tabs, then matching commands. An empty query lists tabs and commands.
  */
-export function buildResults(query: string, tabs: PaletteTab[], available: CommandName[]): PaletteItem[] {
+export function buildResults(query: string, tabs: PaletteTab[], available: CommandName[], bookmarks: Bookmark[] = []): PaletteItem[] {
+  // `bookmarks` are the matches main found for this query. An empty query lists none.
   const q = query.trim()
   const items: PaletteItem[] = []
 
@@ -79,7 +87,7 @@ export function buildResults(query: string, tabs: PaletteTab[], available: Comma
     } else {
       const url = toUrl(q)
       if (url) {
-        const isSearch = url.startsWith('https://duckduckgo.com/?q=')
+        const isSearch = url.startsWith(SEARCH)
         items.push({
           id: 'typed',
           label: isSearch ? `Search for "${q}"` : `Open ${q}`,
@@ -95,6 +103,15 @@ export function buildResults(query: string, tabs: PaletteTab[], available: Comma
   for (const tab of matchingTabs.slice(0, q ? MAX_TABS : MAX_IDLE_TABS)) {
     items.push({ id: `tab:${tab.id}`, label: tab.title || tab.url, hint: tab.profile, action: { type: 'activate', tabId: tab.id } })
   }
+
+  bookmarks.slice(0, MAX_BOOKMARKS).forEach((bookmark, index) => {
+    items.push({
+      id: `bookmark:${index}:${bookmark.url}`,
+      label: bookmark.title,
+      hint: bookmark.folder.at(-1) ?? 'Bookmark',
+      action: { type: 'open', input: bookmark.url }
+    })
+  })
 
   const matchingCommands = available.filter((name) => !needle || has(COMMANDS[name], needle))
   for (const name of matchingCommands.slice(0, q ? MAX_COMMANDS : available.length)) {

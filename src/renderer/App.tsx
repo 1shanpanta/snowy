@@ -2,7 +2,9 @@ import { useState, useSyncExternalStore, type FormEvent } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
+  BookmarkIcon,
   ChevronDown,
+  Download,
   ChevronRight,
   Folder,
   FolderSearch,
@@ -14,6 +16,7 @@ import {
   RotateCw,
   Smartphone,
   Snowflake,
+  Trash2,
   Undo2,
   Volume2,
   VolumeX,
@@ -21,7 +24,8 @@ import {
 } from 'lucide-react'
 import type { AppState, Tab } from '../shared/types'
 import { localLabel, localPort } from '../shared/local'
-import { NEW_TAB_URL } from '../shared/url'
+import { googleSearch, NEW_TAB_URL } from '../shared/url'
+import BookmarksPanel from './BookmarksPanel'
 import DeviceScreen from './DeviceScreen'
 import DevicesPanel from './DevicesPanel'
 import DownloadToast from './DownloadToast'
@@ -87,25 +91,34 @@ function Sidebar({ state }: { state: AppState }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [view, setView] = useState<'tabs' | 'files'>('tabs')
-  const show = (next: 'tabs' | 'files') => {
+  const [view, setView] = useState<'tabs' | 'bookmarks' | 'files'>('tabs')
+  const show = (next: 'tabs' | 'bookmarks' | 'files') => {
     setView(next)
     if (state.devices) window.snowy.setDevices(false)
   }
+  // A bookmark opens in the space of the tab in front, or in the first space.
+  const activeTab = state.tabs.find((tab) => tab.id === state.activeTabId)
+  const bookmarkProfile = activeTab?.profileId ?? state.profiles[0]?.id ?? ''
+  const bookmarkGroup = activeTab?.groupId ?? `${bookmarkProfile}-main`
   return (
     <aside className="sidebar">
       <div className="sidebar-top" />
+      {/* Outside the views, so Home is one click away in Tabs, Files and Devices alike. */}
+      <div className="home-wrap">
+        <button className={`home-row${state.home ? ' active' : ''}`} onClick={() => window.snowy.setHome(!state.home)}>
+          <House size={15} />
+          Home
+          {state.questions.length > 0 && <span className="badge">{state.questions.length}</span>}
+        </button>
+      </div>
       {state.devices ? (
         <DevicesPanel />
       ) : view === 'files' ? (
         <FilesPanel />
+      ) : view === 'bookmarks' ? (
+        <BookmarksPanel where={{ profileId: bookmarkProfile, groupId: bookmarkGroup }} />
       ) : (
       <nav className="tree">
-        <button className={`home-row${state.home ? ' active' : ''}`} onClick={() => window.snowy.setHome(!state.home)}>
-          <House size={14} />
-          Home
-          {state.questions.length > 0 && <span className="badge">{state.questions.length}</span>}
-        </button>
         {state.profiles.map((profile) => {
           const groups = state.groups.filter((g) => g.profileId === profile.id)
           const count = state.tabs.filter((t) => t.profileId === profile.id).length
@@ -130,6 +143,16 @@ function Sidebar({ state }: { state: AppState }) {
                     <Chevron size={14} />
                     {profile.name}
                     <span className="count">{count}</span>
+                  </button>
+                )}
+                {state.profiles.length > 1 && (
+                  <button
+                    className="icon delete-space"
+                    aria-label={`Delete space ${profile.name}`}
+                    title="Delete space"
+                    onClick={() => window.snowy.deleteSpace(profile.id)}
+                  >
+                    <Trash2 size={14} />
                   </button>
                 )}
                 <button
@@ -169,18 +192,33 @@ function Sidebar({ state }: { state: AppState }) {
       </nav>
       )}
       <Toast />
+      {state.update && (
+        <button
+          className="update"
+          title={`snowy ${state.update.version} is out. This opens the download page.`}
+          onClick={() => window.snowy.openUpdate()}
+        >
+          <Download size={14} />
+          <span>Update available</span>
+          <span className="version">v{state.update.version}</span>
+        </button>
+      )}
       <div className="switch">
-        <button className={!state.devices && view === 'tabs' ? 'on' : ''} aria-label="Tabs" onClick={() => show('tabs')}>
+        <button className={!state.devices && view === 'tabs' ? 'on' : ''} aria-label="Tabs" title="Tabs" onClick={() => show('tabs')}>
           <Layers size={15} />
-          Tabs
+          <span className="label">Tabs</span>
         </button>
-        <button className={!state.devices && view === 'files' ? 'on' : ''} aria-label="Files" onClick={() => show('files')}>
+        <button className={!state.devices && view === 'bookmarks' ? 'on' : ''} aria-label="Bookmarks" title="Bookmarks" onClick={() => show('bookmarks')}>
+          <BookmarkIcon size={15} />
+          <span className="label">Bookmarks</span>
+        </button>
+        <button className={!state.devices && view === 'files' ? 'on' : ''} aria-label="Files" title="Files" onClick={() => show('files')}>
           <Folder size={15} />
-          Files
+          <span className="label">Files</span>
         </button>
-        <button className={state.devices ? 'on' : ''} aria-label="Devices" onClick={() => window.snowy.setDevices(true)}>
+        <button className={state.devices ? 'on' : ''} aria-label="Devices" title="Devices" onClick={() => window.snowy.setDevices(true)}>
           <Smartphone size={15} />
-          Devices
+          <span className="label">Devices</span>
         </button>
       </div>
       {state.agentsStopped && (
@@ -265,10 +303,13 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   const closedCount = state.closedCount[profileId] ?? 0
   const filePath = active ? localPath(active.url) : null
 
+  const go = (text: string) => {
+    if (active) window.snowy.navigate(active.id, text)
+    else window.snowy.open(text, profileId, state.groups.find((g) => g.profileId === profileId)?.id ?? '', false)
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (active) window.snowy.navigate(active.id, draft)
-    else window.snowy.open(draft, profileId, state.groups.find((g) => g.profileId === profileId)?.id ?? '', false)
+    go(draft)
   }
 
   return (
@@ -290,6 +331,12 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
             placeholder="Search or enter address"
             onChange={(e) => setDraft(e.target.value)}
             onFocus={(e) => e.target.select()}
+            onKeyDown={(e) => {
+              // Enter searches Perplexity. Shift+Enter searches Google.
+              if (e.key !== 'Enter' || !e.shiftKey) return
+              e.preventDefault()
+              go(googleSearch(draft))
+            }}
           />
         </form>
       ) : (

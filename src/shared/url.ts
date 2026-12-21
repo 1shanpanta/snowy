@@ -1,6 +1,8 @@
-export const NEW_TAB_URL = 'https://duckduckgo.com'
+export const NEW_TAB_URL = 'https://www.perplexity.ai'
 
-const SEARCH = 'https://duckduckgo.com/?q='
+/** The search for typed text. Shift+Enter in the address bar uses Google instead. */
+export const SEARCH = 'https://www.perplexity.ai/search?q='
+const GOOGLE_SEARCH = 'https://www.google.com/search?q='
 const HOSTLIKE = /^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#].*)?$/i
 
 /** Turns address-bar text into a loadable URL. Returns null for blocked schemes. */
@@ -19,6 +21,11 @@ export function toUrl(input: string): string | null {
     return /^localhost/i.test(text) ? `http://${text}` : `https://${text}`
   }
   return SEARCH + encodeURIComponent(text)
+}
+
+/** The text as a Google search when it would be a search. An address or a URL is left as it is. */
+export function googleSearch(input: string): string {
+  return toUrl(input)?.startsWith(SEARCH) ? GOOGLE_SEARCH + encodeURIComponent(input.trim()) : input
 }
 
 /** The normalized URL when the text is a full http or https URL, else null. */

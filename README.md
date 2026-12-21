@@ -36,6 +36,7 @@ flowchart LR
 | **Spaces** | Make your own: work, personal, a side project. Each keeps its own logins and cookies. |
 | **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes. Reopen the last 5 closed tabs. |
 | **Command bar** | Cmd+K to search, open a tab, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. |
+| **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. |
 | **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, open a folder in Cursor or on GitHub, review a video. |
 | **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. A review queue holds the pull requests agents made. |
 | **Send to agent** | Cmd+Shift+S sends a tab. Cmd+Shift+I picks an element and adds a note. |
@@ -87,6 +88,10 @@ snowy new_tab profile=personal url=https://example.com --client claude-code
 Run `snowy tools` for the full list. To remove access, run `snowy revoke <client>` or press Revoke on Home.
 
 To start snowy without taking your focus, add `--background` to the launch arguments.
+
+## Updates
+
+The installed app asks GitHub for the latest release every 6 hours. The request goes to `api.github.com` with the user agent `snowy` and carries no other data. When a newer version exists, an Update available button shows in the sidebar. It opens the release page, where you download the new dmg and drag it over the old app. snowy never installs an update by itself. Set `SNOWY_NO_UPDATE_CHECK=1` to turn the check off.
 
 ## Safety
 

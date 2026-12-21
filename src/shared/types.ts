@@ -1,6 +1,8 @@
+import type { Bookmark } from './bookmarks'
 import type { Mention } from './mentions'
 import type { RecipeRun } from './recipes'
 import type { Recording } from './recording'
+import type { UpdateInfo } from './update'
 
 export type Profile = { id: string; name: string }
 export type Group = { id: string; profileId: string; name: string }
@@ -78,6 +80,8 @@ export type InspectState = { phase: 'off' } | { phase: 'picking' } | { phase: 'n
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */
 export type AppState = TabState & {
   agentsStopped: boolean
+  /** A newer release than this app, or null. The sidebar shows a button for it. */
+  update: UpdateInfo | null
   home: boolean
   inspect: InspectState
   /** The Devices panel is open. It fills the page area, like Home. */
@@ -112,6 +116,12 @@ export type SnowyApi = {
   answerQuestion(id: string, reply: Reply): void
   /** Puts the text of an open question on the clipboard. Gives false when the question is gone. */
   copyQuestion(id: string): Promise<boolean>
+  /** Opens the page of the newer release in the default browser. */
+  openUpdate(): void
+  /** Installs the snowy command in ~/.local/bin. The same as File, Install snowy Command. */
+  installCommand(): void
+  /** Copies the connect or MCP command of an agent kind. False when the kind or step is unknown. */
+  copyAgentCommand(kind: string, step: 'connect' | 'mcp'): Promise<boolean>
   /** Opens a mention and its links as tabs in its space, and shows the first. */
   openMention(id: string): void
   /** Stops one agent now, or lets it connect again. */
@@ -134,6 +144,11 @@ export type SnowyApi = {
   filesMenu(path: string, compareFirst: string | null): void
   /** Tells the panel which video starts a compare, or null when the compare ended. */
   onFilesCompare(cb: (first: string | null) => void): () => void
+  bookmarksList(): Promise<Bookmark[]>
+  /** Opens the import menu: each Chromium browser profile found, and an HTML file. */
+  bookmarksImportMenu(): void
+  /** Runs when an import changed the saved bookmarks. */
+  onBookmarks(cb: () => void): () => void
   /** Starts a native drag of a file, so a page can take it. Call it from the row's dragstart. */
   filesDrag(path: string): void
   /** Starts recording the active tab, or stops the recording that runs. */
@@ -145,6 +160,8 @@ export type SnowyApi = {
   renameSpace(id: string, name: string): void
   /** Opens the space's right-click menu, which deletes it after a confirmation. */
   spaceMenu(id: string): void
+  /** Asks to delete the space. A confirmation box comes first, and the last space cannot be deleted. */
+  deleteSpace(id: string): void
   /** Starts or ends inspect mode on the active tab. */
   toggleInspect(): void
   /** Sends the picked element with the user's note to an agent. */

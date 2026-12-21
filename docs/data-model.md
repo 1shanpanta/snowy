@@ -51,6 +51,7 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 | `spaces.json` | List of `{id, name}`. A bad file gives one space named Personal. | 0600 |
 | `grants.json` | For each client: name, SHA-256 hash of its key, spaces, expiry time. | 0600 |
 | `files-roots.json` | Folders shown in the files panel. The default is Downloads. | default |
+| `bookmarks.json` | The imported bookmarks: `title`, `url` and `folder` (a list of names). Only http and https. At most 20000. | 0600 |
 | `tabs.json` | The user's tabs and the active tab. A bad file gives an empty restore. | 0600 |
 | `recipes/<name>.json` | One recipe: `name`, `site`, and `steps` with `text` and `stop`. The user writes these. | default |
 | `agent.sock` | The agent socket. | 0600 |

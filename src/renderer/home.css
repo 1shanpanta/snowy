@@ -1,0 +1,130 @@
+.home {
+  --dim: #c5d7eb;
+  --ice: #a7d7ff;
+  --column: 760px;
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  padding-block: clamp(28px, 6vh, 64px) 56px;
+  padding-inline: max(clamp(16px, 4vw, 52px), (100% - var(--column)) / 2);
+  background: linear-gradient(154deg, #395c79, #223e60 29%, #172b49 54%, #0e1d34 79%, #0a1527);
+}
+
+/* Match the app grid so the fixed grain stays clear of the toolbar and sidebar. */
+.home::before {
+  content: '';
+  position: fixed;
+  inset: 48px 0 0 240px;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.075;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='n' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='2 0 0 0 -.5 2 0 0 0 -.5 2 0 0 0 -.5 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.home > * {
+  max-width: var(--column);
+  margin-inline: auto;
+}
+
+.home section { max-width: 100%; }
+
+.home h1 {
+  /* Keep the gap even when the app resets heading margins. */
+  padding-bottom: 22px;
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  color: #f5faff;
+}
+
+.home h2 {
+  margin: 26px 0 10px;
+  font-size: 15px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: #dfedff;
+}
+
+.home h1 + h2,
+.home h1 + section > h2:first-child { margin-top: 0; }
+
+.home .question,
+.home .agent,
+.home .recipe,
+.home .review,
+.home .add-agent {
+  border: 1px solid rgb(190 222 255 / 18%);
+  border-top-color: rgb(229 246 255 / 40%);
+  border-radius: 14px;
+  background-color: rgb(13 32 56 / 32%);
+  background-image: linear-gradient(135deg, rgb(220 242 255 / 13%), rgb(158 201 255 / 5%));
+  backdrop-filter: blur(12px) saturate(115%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 8%),
+    0 2px 4px rgb(4 12 26 / 10%),
+    0 10px 24px rgb(4 12 26 / 13%);
+}
+
+.home .question {
+  padding: 16px;
+  border-color: rgb(162 214 255 / 44%);
+  background-color: rgb(15 50 89 / 54%);
+}
+
+.home .question .who { color: #c4e8ff; }
+.home .question input { min-width: 0; }
+
+.home .agent,
+.home .recipe {
+  margin-bottom: 8px;
+  padding: 12px 16px;
+}
+
+.home .review { padding: 16px; }
+
+.home .add-agent.first {
+  border-radius: 20px;
+  border-color: rgb(175 219 255 / 34%);
+  border-top-color: rgb(236 250 255 / 70%);
+  border-left-color: rgb(208 237 255 / 48%);
+  background-color: rgb(24 55 92 / 42%);
+  background-image: linear-gradient(145deg, rgb(207 240 255 / 22%), rgb(157 209 255 / 11%) 48%, rgb(134 185 249 / 5%));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 13%),
+    0 3px 8px rgb(4 12 26 / 12%),
+    0 18px 42px -12px rgb(3 11 26 / 38%);
+}
+
+/* Keep an empty section's message close to its heading. */
+.home h2:has(+ .dim) { margin-bottom: 4px; }
+.home h2 + .dim { margin-top: 0; }
+
+.home :is(section, div):has(> h2:first-child + .dim:last-child) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-top: 24px;
+  padding: 16px 20px;
+  border: 1px solid rgb(202 229 255 / 14%);
+  border-radius: 14px;
+  background: rgb(191 222 255 / 5%);
+}
+
+.home :is(section, div):has(> h2:first-child + .dim:last-child) > * { margin: 0; }
+
+.home .agent .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home .agent .info .dim {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home .agent.is-working .dot,
+.home .agent.is-waiting .dot { animation: none; }
