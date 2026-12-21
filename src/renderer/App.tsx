@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import type { AppState, Tab } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
+import DownloadToast from './DownloadToast'
 import FilesPanel from './FilesPanel'
 import Home from './Home'
 import { getSnapshot, subscribe } from './state'
@@ -35,6 +36,7 @@ function Shell({ state }: { state: AppState }) {
       <Sidebar state={state} />
       <Toolbar state={state} active={active} profileId={profileId} />
       {state.home && <Home state={state} />}
+      <DownloadToast toast={state.toast} />
     </div>
   )
 }

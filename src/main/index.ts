@@ -10,6 +10,7 @@ import { GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
+import { Downloads } from './downloads'
 import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
@@ -50,12 +51,23 @@ let agentsStopped = false
 let homeOpen = false
 let agentServer: AgentServer | undefined
 
+const downloads = new Downloads({
+  downloadsDir: () => app.getPath('downloads'),
+  ownerOf(wc) {
+    const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
+    return (id && store.get(id)?.owner) || null
+  },
+  window: () => win,
+  onChange: () => emit()
+})
+
 const appState = (): AppState => ({
   ...store.snapshot(),
   agentsStopped,
   home: homeOpen,
   agents: agentServer?.agents() ?? [],
-  questions: agentServer?.questions() ?? []
+  questions: agentServer?.questions() ?? [],
+  toast: downloads.toast()
 })
 
 function emit(): void {
@@ -119,6 +131,7 @@ function ensureView(id: string): WebContentsView | undefined {
     }
   })
   const wc = view.webContents
+  downloads.watch(wc)
   wc.on('page-title-updated', (_e, title) => {
     if (store.update(id, { title })) emit()
   })
@@ -396,6 +409,9 @@ function wireIpc(): void {
   wireSpacesIpc()
   wirePaletteIpc()
   ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
+  ipcMain.on('toast:dismiss', (e, id) => {
+    if (fromChrome(e) && typeof id === 'number') downloads.dismiss(id)
+  })
   ipcMain.on('resume-agents', (e) => {
     if (fromChrome(e)) setAgentsStopped(false)
   })
@@ -578,7 +594,8 @@ const host: Host = {
       emit()
     }
     return view?.webContents
-  }
+  },
+  lastDownload: (client) => downloads.last(client)
 }
 
 const plain = (text: string) => text.replace(/\p{Cc}/gu, ' ').trim() || 'unknown'
