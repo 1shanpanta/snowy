@@ -51,15 +51,21 @@ export type AgentInfo = {
   stopped: boolean
   /** Set while the agent waits for the user to sign in. Home shows a Continue button. */
   waiting: 'signin' | null
+  /** Items the user sent that this agent has not read yet. */
+  inbox: number
 }
 
 /** A download that ended. `by` is the agent that made it, or null for the user's own tab. */
 export type DownloadToast = { id: number; name: string; path: string; ok: boolean; by: string | null }
 
+/** Inspect mode: picking an element, then the user's note about the one picked. */
+export type InspectState = { phase: 'off' } | { phase: 'picking' } | { phase: 'note'; target: string }
+
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */
 export type AppState = TabState & {
   agentsStopped: boolean
   home: boolean
+  inspect: InspectState
   agents: AgentInfo[]
   questions: Question[]
   toast: DownloadToast | null
@@ -106,6 +112,12 @@ export type SnowyApi = {
   renameSpace(id: string, name: string): void
   /** Opens the space's right-click menu, which deletes it after a confirmation. */
   spaceMenu(id: string): void
+  /** Starts or ends inspect mode on the active tab. */
+  toggleInspect(): void
+  /** Sends the picked element with the user's note to an agent. */
+  sendInspect(note: string): void
+  /** Short confirmations from main, such as "Sent to claude-code". */
+  onNotice(cb: (text: string) => void): () => void
 }
 
 /** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */

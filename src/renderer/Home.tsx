@@ -90,6 +90,7 @@ function AgentRow({ agent, names, spaces }: { agent: AgentInfo; names: Record<st
         <div className="name">{agent.client}</div>
         <div className="dim">
           {status} · {agent.profiles.map((id) => names[id] ?? id).join(', ')} · {agent.tabs} {agent.tabs === 1 ? 'tab' : 'tabs'}
+          {agent.inbox > 0 && ` · ${agent.inbox} unread`}
         </div>
       </div>
       {confirming ? (

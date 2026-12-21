@@ -2,6 +2,7 @@ import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
 import type { Reply } from '../../shared/types'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
+import type { InboxItem } from './inbox'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { fillSecret, hideSecrets, isTextField } from './secret'
@@ -59,6 +60,8 @@ export type Hooks = {
   gone: AbortSignal
   /** Asks the user to type a secret. Resolves with the value, or null when the user cancels. */
   askSecret: (field: SecretField) => Promise<string | null>
+  /** The items the user sent to this agent. Reading clears them. */
+  takeInbox: () => InboxItem[]
 }
 
 /** What the secret card tells the user: where the value goes, and what the agent calls it. */
@@ -114,7 +117,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, pace, askUser, beginWait, gone, askSecret }: Hooks
+  { requireWrite, pace, askUser, beginWait, gone, askSecret, takeInbox }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -226,6 +229,8 @@ export async function callTool(
         wait.end()
       }
     }
+    case 'inbox':
+      return { items: takeInbox() }
     case 'action_status': {
       const found = results.get(String(args['actionId']))
       return found

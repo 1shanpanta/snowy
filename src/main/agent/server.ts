@@ -8,6 +8,7 @@ import { lineSplitter } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
 import { WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
+import { Inbox, type InboxItem } from './inbox'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
@@ -130,6 +131,11 @@ export type AgentServer = {
   sharedWith(tabId: string): string[]
   questions(): Question[]
   answer(id: string, reply: Reply): boolean
+  /**
+   * Puts something the user sent in an agent's inbox. False when the agent has no access to the
+   * tab's profile, is stopped, or the agents are paused: then nothing is stored.
+   */
+  send(client: string, profileId: string, item: Omit<InboxItem, 'sentAt'>): boolean
 }
 
 export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentServer> {
@@ -141,6 +147,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const waits = new WaitBoard(() => deps.onChange())
   const activity = new Map<string, { step: string | null; lastAt: number }>()
   const stopped = new Set<string>()
+  const inbox = new Inbox()
 
   const note = (client: string, step: string | null) => {
     activity.set(client, { step, lastAt: Date.now() })
@@ -206,6 +213,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     stopped.delete(client)
     activity.delete(client)
     board.drop(client)
+    inbox.drop(client)
     for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
     deps.onChange()
     return revoked
@@ -292,7 +300,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           askUser,
           beginWait: (kind) => waits.begin(current.client, kind),
           gone,
-          askSecret
+          askSecret,
+          takeInbox: () => inbox.take(current.client)
         })
       } finally {
         note(current.client, null)
@@ -381,10 +390,18 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
               tabs: deps.host.tabs(clients.get(grant.client)?.scope ?? []).length,
               lastAt: activity.get(grant.client)?.lastAt ?? 0,
               stopped: stopped.has(grant.client),
-              waiting: waits.kindOf(grant.client)
+              waiting: waits.kindOf(grant.client),
+              inbox: inbox.count(grant.client)
             }))
         },
         releaseWait: (client) => waits.release(client),
+        send(client, profileId, item) {
+          const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
+          if (!grant || !grant.profiles.includes(profileId) || stopped.has(client) || paused) return false
+          inbox.push(client, item)
+          deps.onChange()
+          return true
+        },
         setShared(client, tabId, shared) {
           const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
           const tab = deps.host.tabs([tabId])[0]

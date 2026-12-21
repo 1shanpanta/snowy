@@ -6,7 +6,9 @@ import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
+import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
+import { eligibleAgents } from './agent/inbox'
 import { localPort, sameSource } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import {
@@ -21,11 +23,13 @@ import { Downloads } from './downloads'
 import { downloadsRoot } from './downloads-plan'
 import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
+import { Inspector } from './inspect'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { lookupLocal } from './local'
 import { createTabSaver, readTabs } from './persist'
 import { askSecret as askSecretCard, askUser } from './prompt'
+import { sendToAgent } from './send'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
 
@@ -67,7 +71,7 @@ let agentsStopped = false
 let homeOpen = false
 let agentServer: AgentServer | undefined
 
-const downloadsDir = () => downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
+const downloadsDir = ()=> downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
 
 const downloads = new Downloads({
   downloadsDir,
@@ -79,10 +83,13 @@ const downloads = new Downloads({
   onChange: () => emit()
 })
 
+const inspector = new Inspector(onInspectChange, notify)
+
 const appState = (): AppState => ({
   ...store.snapshot(),
   agentsStopped,
   home: homeOpen,
+  inspect: inspector.state(),
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? [],
   toast: downloads.toast()
@@ -90,7 +97,69 @@ const appState = (): AppState => ({
 
 function emit(): void {
   tabSaver.schedule()
+  // Inspect mode belongs to one tab. Leaving that tab, or opening Home, ends it.
+  const inspected = inspector.tabId()
+  if (inspected && (homeOpen || store.activeId !== inspected)) return inspector.end()
   if (!win.isDestroyed()) win.webContents.send('state', appState())
+}
+
+/** Once the user has picked, the note field needs the keyboard, so the window UI takes it back from the page. */
+function onInspectChange(): void {
+  if (inspector.state().phase === 'note') win.webContents.focus()
+  emit()
+}
+
+/** A short confirmation in the window, such as "Sent to claude-code". */
+function notify(text: string): void {
+  if (!win.isDestroyed()) win.webContents.send('notice', text)
+}
+
+/** Sends the active tab: its address, title and the text the user selected. */
+async function sendActiveTab(): Promise<void> {
+  const tab = store.activeId ? store.get(store.activeId) : undefined
+  if (!tab || homeOpen) return notify('Open a tab to send')
+  if (!agentServer || agentsStopped) return notify('Agents are stopped')
+  const wc = views.get(tab.id)?.webContents
+  let selection = ''
+  let detail = ''
+  if (wc) {
+    try {
+      selection = await selectedText(wc)
+    } catch (error) {
+      console.error('could not read the selection', error)
+      detail = ' (selection not read)'
+    }
+  }
+  sendToAgent(win, agentServer, tab.profileId, { kind: 'tab', url: tab.url, title: tab.title, selection }, { notify, detail })
+}
+
+/** Turns inspect mode on for the active tab, or off. Nobody to send to means nothing to pick for. */
+async function toggleInspect(): Promise<void> {
+  if (inspector.state().phase !== 'off') return inspector.end()
+  const tab = store.activeId ? store.get(store.activeId) : undefined
+  const wc = tab && !homeOpen ? views.get(tab.id)?.webContents : undefined
+  if (!tab || !wc) return notify('Open a tab to point at')
+  if (!agentServer || agentsStopped) return notify('Agents are stopped')
+  if (eligibleAgents(agentServer.agents(), tab.profileId).length === 0) return notify('No agent has access to this space')
+  try {
+    await inspector.start(wc, tab.id)
+    wc.focus()
+  } catch (error) {
+    console.error('could not start inspect mode', error)
+    notify('Could not inspect this page. Close DevTools on it first')
+  }
+}
+
+/** Sends the picked element, with the page address, the size of the page and the user's words. */
+function sendInspected(note: string): void {
+  const picked = inspector.picked()
+  if (!picked || !agentServer) return
+  if (agentsStopped) return notify('Agents are stopped')
+  const { tabId, selector, target, viewport, url, title } = picked
+  const tab = store.get(tabId)
+  if (!tab) return
+  const item = { kind: 'element' as const, url, title, selector, target, viewport, note }
+  sendToAgent(win, agentServer, tab.profileId, item, { notify, onSent: () => inspector.end() })
 }
 
 /**
@@ -480,6 +549,12 @@ function wireIpc(): void {
     clipboard.writeText(question.text)
     return true
   })
+  ipcMain.on('inspect-toggle', (e) => {
+    if (fromChrome(e)) void toggleInspect()
+  })
+  ipcMain.on('inspect-send', (e, note) => {
+    if (fromChrome(e) && isStr(note)) sendInspected(note)
+  })
   ipcMain.on('agent-stop', (e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
   })
@@ -554,7 +629,10 @@ function buildMenu(): void {
             label: 'Reopen Closed Tab',
             accelerator: 'CmdOrCtrl+Shift+T',
             click: () => reopen(store.activeProfileId(), 1)
-          }
+          },
+          { type: 'separator' },
+          { label: 'Send Tab to Agent', accelerator: 'CmdOrCtrl+Shift+S', click: () => void sendActiveTab() },
+          { label: 'Point at Element', accelerator: 'CmdOrCtrl+Shift+I', click: () => void toggleInspect() }
         ]
       },
       { role: 'editMenu' },

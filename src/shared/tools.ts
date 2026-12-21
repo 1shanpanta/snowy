@@ -86,6 +86,11 @@ export const TOOLS = {
       timeout: z.number().int().min(1).max(600).optional().describe('Seconds to wait. Default 300, at most 600.')
     }
   },
+  inbox: {
+    description:
+      'Read what the user sent to this agent: tabs and page elements they pointed at. Returns the waiting items and clears them. Each item has kind, url, title, and a selection or note. An element item also has a CSS selector, a target name and the viewport size. Call it when the user says they sent you something.',
+    input: {}
+  },
   action_status: {
     description: 'Result of an earlier call by its action ID. Use it after a dropped connection.',
     input: { actionId: z.string().min(1) }
