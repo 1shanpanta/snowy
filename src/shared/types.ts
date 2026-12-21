@@ -9,6 +9,8 @@ export type Tab = {
   title: string
   favicon: string | null
   sleeping: boolean
+  /** Name of the agent that opened the tab, or null for a tab the user opened. */
+  owner: string | null
 }
 
 export type ClosedTab = { url: string; title: string; groupId: string }

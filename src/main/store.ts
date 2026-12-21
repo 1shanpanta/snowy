@@ -31,17 +31,35 @@ export class TabStore {
     return active?.profileId ?? this.profiles[0]?.id ?? ''
   }
 
-  open(url: string, profileId: string, groupId: string, reuse: boolean): Tab | null {
+  /** An agent opens with `activate: false` so it never takes focus from the user. */
+  open(
+    url: string,
+    profileId: string,
+    groupId: string,
+    reuse: boolean,
+    opts: { activate?: boolean; owner?: string } = {}
+  ): Tab | null {
+    const activate = opts.activate ?? true
     if (reuse) {
       const hit = this.tabs.find((tab) => tab.profileId === profileId && sameUrl(tab.url, url))
       if (hit) {
-        this.activeTabId = hit.id
+        if (activate) this.activeTabId = hit.id
         return hit
       }
     }
-    const tab = this.create(url, profileId, groupId, '')
-    if (tab) this.activeTabId = tab.id
+    const tab = this.create(url, profileId, groupId, '', opts.owner ?? null)
+    if (tab && activate) this.activeTabId = tab.id
     return tab
+  }
+
+  /** Finds a group by name inside a profile, or adds it. */
+  ensureGroup(profileId: string, name: string): Group | null {
+    if (!this.profiles.some((profile) => profile.id === profileId)) return null
+    const found = this.groups.find((g) => g.profileId === profileId && g.name === name)
+    if (found) return found
+    const group: Group = { id: randomUUID(), profileId, name }
+    this.groups.push(group)
+    return group
   }
 
   activate(id: string): boolean {
@@ -97,7 +115,13 @@ export class TabStore {
     }
   }
 
-  private create(url: string, profileId: string, groupId: string, title: string): Tab | null {
+  private create(
+    url: string,
+    profileId: string,
+    groupId: string,
+    title: string,
+    owner: string | null = null
+  ): Tab | null {
     const group =
       this.groups.find((g) => g.id === groupId && g.profileId === profileId) ??
       this.groups.find((g) => g.profileId === profileId)
@@ -109,7 +133,8 @@ export class TabStore {
       url,
       title,
       favicon: null,
-      sleeping: false
+      sleeping: false,
+      owner
     }
     this.tabs.push(tab)
     return tab

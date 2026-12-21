@@ -38,6 +38,28 @@ describe('open', () => {
   })
 })
 
+describe('agent tabs', () => {
+  it('opens in the background and records the owner', () => {
+    const mine = store.open('https://a.com', 'work', 'work-main', false)!
+    const group = store.ensureGroup('work', 'Agent: claude')!
+    const tab = store.open('https://b.com', 'work', group.id, false, { activate: false, owner: 'claude' })!
+    expect(store.activeId).toBe(mine.id)
+    expect(tab.owner).toBe('claude')
+    expect(tab.groupId).toBe(group.id)
+  })
+  it('reuses one group per name and rejects an unknown profile', () => {
+    const first = store.ensureGroup('work', 'Agent: claude')
+    expect(store.ensureGroup('work', 'Agent: claude')?.id).toBe(first?.id)
+    expect(store.ensureGroup('nope', 'Agent: claude')).toBeNull()
+  })
+  it('restores a closed agent tab as a tab the user owns', () => {
+    const group = store.ensureGroup('work', 'Agent: claude')!
+    const tab = store.open('https://b.com', 'work', group.id, false, { owner: 'claude' })!
+    store.close(tab.id)
+    expect(store.reopen('work', 1)[0]?.owner).toBeNull()
+  })
+})
+
 describe('close and reopen', () => {
   it('keeps only the last 5 closed tabs', () => {
     const ids = Array.from({ length: CLOSED_LIMIT + 2 }, (_, n) =>
