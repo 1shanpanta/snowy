@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { lineSplitter } from '../../shared/socket'
 import type { WireResponse } from '../../shared/tools'
 import { GrantStore } from './grants'
-import { startAgentServer, type AgentServer } from './server'
+import { startAgentServer, type AgentServer, type SecretRequest } from './server'
 import type { Host } from './tools'
 
 /** Ids of tabs that exist in the fake browser. Each is in profile "a". */
@@ -21,7 +21,29 @@ class FakePage extends EventEmitter {
   isDestroyed = () => false
   isLoading = () => false
   getURL = () => this.url
+  getTitle = () => 'Test page'
   executeJavaScript = async () => this.hasPassword
+  id = 1
+  getZoomFactor = () => 1
+  /** The text of the one field of the page, ref 7. It shows in the outline like any plain text field. */
+  fieldValue = ''
+  fieldFocusable = true
+  debugger = {
+    attach: () => undefined,
+    detach: () => undefined,
+    isAttached: () => true,
+    sendCommand: async (method: string, params?: { text?: string }): Promise<unknown> => {
+      if (method === 'Runtime.evaluate') return { result: { value: 1280 } }
+      if (method === 'DOM.resolveNode') return { object: { objectId: 'field' } }
+      if (method === 'Runtime.callFunctionOn') return { result: { value: this.fieldFocusable } }
+      if (method === 'Input.insertText') this.fieldValue = params?.text ?? ''
+      if (method === 'Accessibility.getFullAXTree') {
+        const value = this.fieldValue ? { value: { value: this.fieldValue } } : {}
+        return { nodes: [{ role: { value: 'textbox' }, name: { value: 'API token' }, backendDOMNodeId: 7, ...value }] }
+      }
+      return {}
+    }
+  }
   /** The user signs in: the form goes and the page moves on. */
   signIn() {
     this.hasPassword = false
@@ -76,8 +98,14 @@ let path: string
 let agents: AgentServer
 let stop: () => void
 let saves: number
+/** What the secret card does next, and the requests it was shown. */
+let secretReply: () => Promise<string | null>
+let secretRequests: SecretRequest[]
+let secretGone: AbortSignal | undefined
 
 beforeEach(async () => {
+  secretReply = async () => 'hunter2'
+  secretRequests = []
   dir = mkdtempSync('/tmp/snowy-test-')
   path = join(dir, 'agent.sock')
   saves = 0
@@ -91,6 +119,11 @@ beforeEach(async () => {
       saveGrants: () => saves++,
       confirmConnect: async () => true,
       confirmWrite: async () => true,
+      askSecret: (request, gone) => {
+        secretRequests.push(request)
+        secretGone = gone
+        return secretReply()
+      },
       onChange: () => undefined
     },
     path
@@ -224,6 +257,85 @@ describe('wait_for_signin', () => {
     const live = await sharedTab()
     expect((await live.send('wait_for_signin', { tabId: 'login-tab', timeout: 601 })).ok).toBe(false)
     expect((await live.send('wait_for_signin', { tabId: 'not-mine' })).ok).toBe(false)
+  })
+})
+
+describe('request_secret', () => {
+  const ask = { tabId: 'login-tab', ref: 7, label: 'GitHub token' }
+
+  async function sharedTab() {
+    existing = ['login-tab']
+    const { live } = await pair('claude-code')
+    agents.setShared('claude-code', 'login-tab', true)
+    return live
+  }
+
+  it('puts the value the user typed into the field and never returns it to the agent', async () => {
+    const live = await sharedTab()
+    const response = await live.send('request_secret', ask)
+    expect(response).toMatchObject({ ok: true, result: { filled: true } })
+    expect(page.fieldValue).toBe('hunter2')
+    expect(JSON.stringify(response)).not.toContain('hunter2')
+    expect(secretRequests).toEqual([
+      { client: 'claude-code', site: 'a.test', field: 'API token', label: 'GitHub token' }
+    ])
+  })
+
+  it('keeps the value out of read_page, find and the saved action result', async () => {
+    const live = await sharedTab()
+    page.fieldValue = 'visible-before'
+    expect(JSON.stringify(await live.send('read_page', { tabId: 'login-tab' }))).toContain('visible-before')
+
+    const filled = await live.send('request_secret', ask)
+    const outline = await live.send('read_page', { tabId: 'login-tab' })
+    expect(outline).toMatchObject({ ok: true, result: { outline: [{ ref: 7, role: 'textbox', name: 'API token' }] } })
+    const found = await live.send('find', { tabId: 'login-tab', query: 'token' })
+    const status = await live.send('action_status', { actionId: (filled as { actionId: string }).actionId })
+    for (const seen of [outline, found, status]) expect(JSON.stringify(seen)).not.toContain('hunter2')
+  })
+
+  it('types nothing when the user cancels, and does not ask again at once', async () => {
+    const live = await sharedTab()
+    secretReply = async () => null
+    expect(await live.send('request_secret', ask)).toMatchObject({ ok: true, result: { filled: false } })
+    expect(page.fieldValue).toBe('')
+    expect(await live.send('request_secret', ask)).toMatchObject({ ok: false, error: expect.stringContaining('cancelled') })
+    expect(secretRequests).toHaveLength(1)
+  })
+
+  it('shows one card at a time for one agent', async () => {
+    const live = await sharedTab()
+    let release: (value: string) => void = () => undefined
+    secretReply = () => new Promise((resolve) => (release = resolve))
+    const first = live.send('request_secret', ask)
+    await tick()
+    expect(await live.send('request_secret', ask)).toMatchObject({ ok: false, error: expect.stringContaining('already open') })
+    release('hunter2')
+    expect(await first).toMatchObject({ ok: true, result: { filled: true } })
+  })
+
+  it('refuses a ref that is not a text field without asking the user', async () => {
+    const live = await sharedTab()
+    expect(await live.send('request_secret', { ...ask, ref: 99 })).toMatchObject({ ok: false })
+    expect(secretRequests).toEqual([])
+  })
+
+  it('says so when the field takes no focus, and types nothing', async () => {
+    const live = await sharedTab()
+    page.fieldFocusable = false
+    expect(await live.send('request_secret', ask)).toMatchObject({ ok: false, error: expect.stringContaining('focus') })
+    expect(page.fieldValue).toBe('')
+  })
+
+  it('closes the card when the agent disconnects', async () => {
+    const live = await sharedTab()
+    secretReply = () => new Promise(() => undefined)
+    void live.send('request_secret', ask)
+    await tick()
+    expect(secretGone?.aborted).toBe(false)
+    live.close()
+    await tick()
+    expect(secretGone?.aborted).toBe(true)
   })
 })
 

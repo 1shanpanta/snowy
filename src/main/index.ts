@@ -8,13 +8,19 @@ import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { onAgentEvent, setWatched } from './agent/pointer'
-import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
+import {
+  startAgentServer,
+  type AgentServer,
+  type ConnectOrigin,
+  type SecretRequest,
+  type WriteRequest
+} from './agent/server'
 import type { Host } from './agent/tools'
 import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
-import { askUser } from './prompt'
+import { askSecret as askSecretCard, askUser } from './prompt'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
 
@@ -633,11 +639,26 @@ function confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean
   )
 }
 
+/** The field and label come from the page and the agent, so control characters are removed. */
+function askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | null> {
+  app.dock?.bounce('critical')
+  return askSecretCard(
+    {
+      kind: 'secret',
+      client: request.client,
+      site: plain(request.site),
+      field: plain(request.field),
+      label: plain(request.label)
+    },
+    gone
+  )
+}
+
 async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
   const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
   agentServer = await startAgentServer(
-    { host, grants, saveGrants, confirmConnect, confirmWrite, onChange: onAgentsChanged },
+    { host, grants, saveGrants, confirmConnect, confirmWrite, askSecret, onChange: onAgentsChanged },
     socketPath()
   )
 }

@@ -11,11 +11,12 @@ import { CLIENT_NAME, type GrantStore } from './grants'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
-import { callTool, ToolError, type Host, type RequireWrite } from './tools'
+import { callTool, ToolError, type Host, type RequireWrite, type SecretField } from './tools'
 import { WaitBoard } from './waits'
 
 const GRANT_TTL_MS = 12 * 3_600_000
 const CONNECT_COOLDOWN_MS = 10_000
+const SECRET_COOLDOWN_MS = 30_000
 
 /** The sites the agent's tabs are on, so the card shows where a write window would reach. */
 function tabSites(tabs: { url: string }[]): string[] {
@@ -33,6 +34,7 @@ function tabSites(tabs: { url: string }[]): string[] {
 function stepText(tool: string, args: Record<string, unknown>): string {
   if (tool === 'ask_user') return 'asking you a question'
   if (tool === 'wait_for_signin') return 'waiting on you: sign in'
+  if (tool === 'request_secret') return 'waiting on you: secret'
   if (tool === 'new_tab' || tool === 'navigate') {
     try {
       return `${tool} ${new URL(String(args['url'])).hostname}`
@@ -57,9 +59,16 @@ export type ServerDeps = {
   ): Promise<boolean>
   /** Asks the user to let one client click and type for a while. Resolves true only on an explicit hold. */
   confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean>
+  /**
+   * Asks the user to type a secret. Resolves with the value, or null when the user cancels or the
+   * agent goes away. The value goes into the page and nowhere else.
+   */
+  askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | null>
   /** Called when anything Home shows has changed: agents, steps, questions. */
   onChange(): void
 }
+
+export type SecretRequest = SecretField & { client: string }
 
 export type WriteRequest = {
   client: string
@@ -80,6 +89,10 @@ type ClientState = {
   /** One gate per guarded site, so a window on one site never reaches another. */
   guards: Map<string, WriteGate>
   pacer: Pacer
+  /** True while a secret card is open for this client, so an agent cannot stack cards. */
+  secretOpen: boolean
+  /** When the user last cancelled a secret card, so a refusal is not asked again at once. */
+  secretCancelledAt: number
 }
 
 /** Ends every write window the client holds. */
@@ -137,7 +150,15 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const stateFor = (client: string): ClientState => {
     let state = clients.get(client)
     if (!state) {
-      state = { scope: new Set(), results: new ResultLog(), gate: new WriteGate(), guards: new Map(), pacer: new Pacer() }
+      state = {
+        scope: new Set(),
+        results: new ResultLog(),
+        gate: new WriteGate(),
+        guards: new Map(),
+        pacer: new Pacer(),
+        secretOpen: false,
+        secretCancelledAt: 0
+      }
       clients.set(client, state)
     }
     return state
@@ -248,6 +269,20 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         })
       }
       const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
+      const askSecret = async (field: SecretField): Promise<string | null> => {
+        if (state.secretOpen) throw new ToolError('A secret request is already open. Wait for the user.')
+        if (Date.now() - state.secretCancelledAt < SECRET_COOLDOWN_MS) {
+          throw new ToolError('The user cancelled a moment ago. Try again later.')
+        }
+        state.secretOpen = true
+        try {
+          const value = await deps.askSecret({ client: current.client, ...field }, gone)
+          if (value === null && !gone.aborted) state.secretCancelledAt = Date.now()
+          return value
+        } finally {
+          state.secretOpen = false
+        }
+      }
       note(current.client, stepText(request.tool, args.data))
       let result: unknown
       try {
@@ -256,7 +291,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           pace: (site, guarded) => state.pacer.pace(site, guarded),
           askUser,
           beginWait: (kind) => waits.begin(current.client, kind),
-          gone
+          gone,
+          askSecret
         })
       } finally {
         note(current.client, null)

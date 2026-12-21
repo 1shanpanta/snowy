@@ -68,6 +68,11 @@ export const TOOLS = {
       options: z.array(z.string().min(1).max(80)).max(4).optional()
     }
   },
+  request_secret: {
+    description:
+      'Ask the user for a secret such as an API key or a password, and have snowy type it into a field. A card in snowy shows the field and takes the value. The value goes straight into the page and never comes back to you. Returns { filled }. Then use click to submit the form.',
+    input: { tabId, ref, label: z.string().min(1).max(80).describe('What the secret is, for example "GitHub token"') }
+  },
   wait_for_signin: {
     description:
       'Wait for the user to sign in. Call it when a tab shows a login, 2FA or CAPTCHA page. snowy shows "waiting on you: sign in" on Home and returns when the page is no longer a login page, or after the timeout. It never reads or sends a password. Returns { status: "signed-in" | "continued" | "timeout", url }.',

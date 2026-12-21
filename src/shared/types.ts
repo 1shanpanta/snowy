@@ -95,8 +95,13 @@ export type SnowyApi = {
 export type PromptData =
   | { kind: 'connect'; client: string; profiles: string[]; hours: number; from: string; folder: string }
   | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null }
+  | { kind: 'secret'; client: string; site: string; field: string; label: string }
 
-export type PromptApi = { answer(allow: boolean): void }
+export type PromptApi = {
+  answer(allow: boolean): void
+  /** Sends the secret the user typed. It goes to the page and never to the agent. */
+  submitSecret(value: string): void
+}
 
 /** What the overlay draws. `x` and `y` are screen pixels from the top left of the page area. */
 export type AgentEvent =
