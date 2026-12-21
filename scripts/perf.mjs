@@ -217,19 +217,25 @@ async function main() {
 
   /** Answers the approval card through its own page, so nobody has to click. */
   async function connectAgent(pages) {
-    const connecting = run(process.execPath, [cli, 'connect', CLIENT], { env })
-    const card = await attach('the approval card', async () => (await pages()).find((p) => p.url.includes('prompt.html')))
-    await waitFor('the Allow button', () =>
-      evaluate(
+    let connected = false
+    const connecting = run(process.execPath, [cli, 'connect', CLIENT], { env }).finally(() => (connected = true))
+    // The card closes the moment it is answered, so a failed call on it can mean it is already done.
+    await waitFor('the approval card', async () => {
+      if (connected) return true
+      const target = (await pages()).find((p) => p.url.includes('prompt.html'))
+      const card = target && (await cdp(target.webSocketDebuggerUrl).catch(() => null))
+      if (!card) return false
+      const clicked = await evaluate(
         card,
         `(() => {
           const allow = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Allow')
           allow?.click()
           return Boolean(allow)
         })()`
-      )
-    )
-    card.close()
+      ).catch(() => false)
+      card.close()
+      return clicked
+    })
     await connecting
   }
 
