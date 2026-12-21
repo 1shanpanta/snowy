@@ -1,17 +1,25 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
+import { MAX_SECRET_LENGTH } from '../shared/secret'
 import type { PromptData } from '../shared/types'
 
 /** Open cards by the id of their page. An answer counts only from the card it belongs to. */
-const open = new Map<number, (allow: boolean) => void>()
+type Registry<T> = Map<number, (answer: T) => void>
+const allowCards: Registry<boolean> = new Map()
+const secretCards: Registry<string | null> = new Map()
 
-ipcMain.on('prompt:answer', (e, allow) => open.get(e.sender.id)?.(allow === true))
+ipcMain.on('prompt:answer', (e, allow) => allowCards.get(e.sender.id)?.(allow === true))
+ipcMain.on('prompt:secret', (e, value) => {
+  if (typeof value === 'string' && value.length > 0 && value.length <= MAX_SECRET_LENGTH) {
+    secretCards.get(e.sender.id)?.(value)
+  }
+})
 
 /**
  * Shows a card as a floating panel. It opens without taking focus. Closing it by any route, or
- * the asking command going away, ends it as a no. Only an explicit Allow resolves true.
+ * the asking command going away, ends it with `none`. Only an explicit answer resolves anything else.
  */
-export function askUser(data: PromptData, gone: AbortSignal): Promise<boolean> {
+function showCard<T>(registry: Registry<T>, data: PromptData, gone: AbortSignal, none: T): Promise<T> {
   return new Promise((resolve) => {
     // A panel floats over every app without activating snowy, so the card is seen and focus stays put.
     const win = new BrowserWindow({
@@ -33,23 +41,33 @@ export function askUser(data: PromptData, gone: AbortSignal): Promise<boolean> {
       }
     })
     const id = win.webContents.id
-    const settle = (allow: boolean) => {
-      if (!open.delete(id)) return
-      resolve(allow)
+    const settle = (answer: T) => {
+      if (!registry.delete(id)) return
+      resolve(answer)
       if (!win.isDestroyed()) win.close()
     }
-    open.set(id, settle)
-    win.on('closed', () => settle(false))
+    registry.set(id, settle)
+    win.on('closed', () => settle(none))
     win.once('ready-to-show', () => {
       win.setAlwaysOnTop(true, 'floating')
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
       win.showInactive()
     })
-    gone.addEventListener('abort', () => settle(false), { once: true })
+    gone.addEventListener('abort', () => settle(none), { once: true })
 
     const query = { data: JSON.stringify(data) }
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (devUrl) void win.loadURL(`${devUrl}/prompt.html?${new URLSearchParams(query)}`)
     else void win.loadFile(join(__dirname, '../renderer/prompt.html'), { query })
   })
+}
+
+/** Asks the user to allow something. Only an explicit Allow resolves true. */
+export function askUser(data: PromptData, gone: AbortSignal): Promise<boolean> {
+  return showCard(allowCards, data, gone, false)
+}
+
+/** Asks the user to type a secret. Resolves with the value, or null when the user cancels. */
+export function askSecret(data: PromptData, gone: AbortSignal): Promise<string | null> {
+  return showCard(secretCards, data, gone, null)
 }
