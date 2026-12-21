@@ -8,11 +8,13 @@ import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { GrantStore, type Grant } from './agent/grants'
+import { eligibleAgents } from './agent/inbox'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
 import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
+import { Inspector } from './inspect'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { askUser } from './prompt'
@@ -53,16 +55,28 @@ let agentsStopped = false
 let homeOpen = false
 let agentServer: AgentServer | undefined
 
+const inspector = new Inspector(onInspectChange, notify)
+
 const appState = (): AppState => ({
   ...store.snapshot(),
   agentsStopped,
   home: homeOpen,
+  inspect: inspector.state(),
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? []
 })
 
 function emit(): void {
+  // Inspect mode belongs to one tab. Leaving that tab, or opening Home, ends it.
+  const inspected = inspector.tabId()
+  if (inspected && (homeOpen || store.activeId !== inspected)) return inspector.end()
   if (!win.isDestroyed()) win.webContents.send('state', appState())
+}
+
+/** Once the user has picked, the note field needs the keyboard, so the window UI takes it back from the page. */
+function onInspectChange(): void {
+  if (inspector.state().phase === 'note') win.webContents.focus()
+  emit()
 }
 
 /** A short confirmation in the window, such as "Sent to claude-code". */
@@ -87,6 +101,35 @@ async function sendActiveTab(): Promise<void> {
     }
   }
   sendToAgent(win, agentServer, tab.profileId, { kind: 'tab', url: tab.url, title: tab.title, selection }, { notify, detail })
+}
+
+/** Turns inspect mode on for the active tab, or off. Nobody to send to means nothing to pick for. */
+async function toggleInspect(): Promise<void> {
+  if (inspector.state().phase !== 'off') return inspector.end()
+  const tab = store.activeId ? store.get(store.activeId) : undefined
+  const wc = tab && !homeOpen ? views.get(tab.id)?.webContents : undefined
+  if (!tab || !wc) return notify('Open a tab to point at')
+  if (!agentServer || agentsStopped) return notify('Agents are stopped')
+  if (eligibleAgents(agentServer.agents(), tab.profileId).length === 0) return notify('No agent has access to this space')
+  try {
+    await inspector.start(wc, tab.id)
+    wc.focus()
+  } catch (error) {
+    console.error('could not start inspect mode', error)
+    notify('Could not inspect this page. Close DevTools on it first')
+  }
+}
+
+/** Sends the picked element, with the page address, the size of the page and the user's words. */
+function sendInspected(note: string): void {
+  const picked = inspector.picked()
+  if (!picked || !agentServer) return
+  if (agentsStopped) return notify('Agents are stopped')
+  const { tabId, selector, target, viewport, url, title } = picked
+  const tab = store.get(tabId)
+  if (!tab) return
+  const item = { kind: 'element' as const, url, title, selector, target, viewport, note }
+  sendToAgent(win, agentServer, tab.profileId, item, { notify, onSent: () => inspector.end() })
 }
 
 /**
@@ -437,6 +480,12 @@ function wireIpc(): void {
     const { kind, text } = reply as { kind?: unknown; text?: unknown }
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
+  ipcMain.on('inspect-toggle', (e) => {
+    if (fromChrome(e)) void toggleInspect()
+  })
+  ipcMain.on('inspect-send', (e, note) => {
+    if (fromChrome(e) && isStr(note)) sendInspected(note)
+  })
   ipcMain.on('agent-stop', (e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
   })
@@ -495,7 +544,8 @@ function buildMenu(): void {
             click: () => reopen(store.activeProfileId(), 1)
           },
           { type: 'separator' },
-          { label: 'Send Tab to Agent', accelerator: 'CmdOrCtrl+Shift+S', click: () => void sendActiveTab() }
+          { label: 'Send Tab to Agent', accelerator: 'CmdOrCtrl+Shift+S', click: () => void sendActiveTab() },
+          { label: 'Point at Element', accelerator: 'CmdOrCtrl+Shift+I', click: () => void toggleInspect() }
         ]
       },
       { role: 'editMenu' },

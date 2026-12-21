@@ -44,10 +44,14 @@ export type AgentInfo = {
   inbox: number
 }
 
+/** Inspect mode: picking an element, then the user's note about the one picked. */
+export type InspectState = { phase: 'off' } | { phase: 'picking' } | { phase: 'note'; target: string }
+
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */
 export type AppState = TabState & {
   agentsStopped: boolean
   home: boolean
+  inspect: InspectState
   agents: AgentInfo[]
   questions: Question[]
 }
@@ -83,6 +87,10 @@ export type SnowyApi = {
   renameSpace(id: string, name: string): void
   /** Opens the space's right-click menu, which deletes it after a confirmation. */
   spaceMenu(id: string): void
+  /** Starts or ends inspect mode on the active tab. */
+  toggleInspect(): void
+  /** Sends the picked element with the user's note to an agent. */
+  sendInspect(note: string): void
   /** Short confirmations from main, such as "Sent to claude-code". */
   onNotice(cb: (text: string) => void): () => void
 }

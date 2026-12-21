@@ -20,6 +20,7 @@ import type { AppState, Tab } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
 import FilesPanel from './FilesPanel'
 import Home from './Home'
+import { InspectBar, InspectButton } from './Inspect'
 import { getSnapshot, subscribe } from './state'
 import Toast from './Toast'
 
@@ -242,15 +243,20 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       <button className="icon" aria-label="Reload" disabled={!active} onClick={() => active && window.snowy.reload(active.id)}>
         <RotateCw size={16} />
       </button>
-      <form className="address" onSubmit={submit}>
-        <input
-          value={draft}
-          spellCheck={false}
-          placeholder="Search or enter address"
-          onChange={(e) => setDraft(e.target.value)}
-          onFocus={(e) => e.target.select()}
-        />
-      </form>
+      {state.inspect.phase === 'off' ? (
+        <form className="address" onSubmit={submit}>
+          <input
+            value={draft}
+            spellCheck={false}
+            placeholder="Search or enter address"
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.target.select()}
+          />
+        </form>
+      ) : (
+        <InspectBar inspect={state.inspect} />
+      )}
+      <InspectButton inspect={state.inspect} disabled={!active || state.home} />
       {filePath && (
         <button className="reopen" onClick={() => window.snowy.reveal(filePath)}>
           <FolderSearch size={14} />
