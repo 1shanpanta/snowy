@@ -63,8 +63,8 @@ export async function pageText(wc: WebContents): Promise<string> {
 }
 
 /** A socket line may be 1 MB, and base64 is a third larger than the bytes. */
-const MAX_IMAGE_BASE64 = 700_000
-const SHOT_STEPS = [
+export const MAX_IMAGE_BASE64 = 700_000
+export const SHOT_STEPS = [
   { quality: 70, scale: 1 },
   { quality: 50, scale: 0.6 },
   { quality: 40, scale: 0.4 }

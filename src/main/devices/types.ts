@@ -1,14 +1,9 @@
-export type Platform = 'ios' | 'android'
+import type { DeviceInfo, DeviceKey, DeviceState, Platform } from '../../shared/devices'
 
-export type DeviceState = 'shutdown' | 'booting' | 'booted'
-
-export type DeviceKey = 'home' | 'back' | 'enter'
+export type { DeviceInfo, DeviceKey, DeviceState, Platform }
 
 /** One picture of the screen. `width` and `height` are device pixels. */
 export type Frame = { data: Buffer; mime: 'image/jpeg' | 'image/png'; width: number; height: number }
-
-/** A device as a list shows it. The id is `<platform>:<native id>`. */
-export type DeviceInfo = { id: string; platform: Platform; name: string; state: DeviceState }
 
 /**
  * An iOS Simulator or an Android emulator behind one interface. Input is in device pixels,
