@@ -7,6 +7,7 @@ import { socketPath } from '../shared/socket'
 import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { GrantStore, type Grant } from './agent/grants'
+import { loadRecipes } from './agent/recipes'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
@@ -58,7 +59,8 @@ const appState = (): AppState => ({
   home: homeOpen,
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? [],
-  mentions: openableMentions()
+  mentions: openableMentions(),
+  recipeRuns: agentServer?.recipeRuns() ?? []
 })
 
 /** Newest first. A mention of a deleted space has nowhere to open, so it is left out. */
@@ -656,7 +658,15 @@ async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
   const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
   agentServer = await startAgentServer(
-    { host, grants, saveGrants, confirmConnect, confirmWrite, onChange: onAgentsChanged },
+    {
+      host,
+      grants,
+      saveGrants,
+      confirmConnect,
+      confirmWrite,
+      recipes: () => loadRecipes(join(app.getPath('userData'), 'recipes')),
+      onChange: onAgentsChanged
+    },
     socketPath()
   )
 }

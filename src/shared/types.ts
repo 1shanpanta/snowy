@@ -1,4 +1,5 @@
 import type { Mention } from './mentions'
+import type { RecipeRun } from './recipes'
 
 export type Profile ={ id: string; name: string }
 export type Group = { id: string; profileId: string; name: string }
@@ -52,6 +53,8 @@ export type AppState = TabState & {
   questions: Question[]
   /** What agents mentioned, newest first. Only mentions whose space still exists. */
   mentions: Mention[]
+  /** Where each agent is in each recipe it reported. */
+  recipeRuns: RecipeRun[]
 }
 
 export type SnowyApi = {

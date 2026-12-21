@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { lineSplitter } from '../../shared/socket'
 import type { WireResponse } from '../../shared/tools'
 import { GrantStore } from './grants'
+import type { RecipeLibrary } from './recipes'
 import { startAgentServer, type AgentServer } from './server'
 import type { Host } from './tools'
 
 /** Ids of tabs that exist in the fake browser. Each is in profile "a". */
 let existing: string[] = []
+let library: RecipeLibrary = { recipes: [], skipped: [] }
 const tabIn = (id: string, profile = 'a') => ({ id, profile, title: id, url: 'https://a.test/', owner: null, sleeping: false })
 const host = {
   profiles: () => [{ id: 'a', name: 'A' }],
@@ -62,6 +64,7 @@ beforeEach(async () => {
   path = join(dir, 'agent.sock')
   saves = 0
   existing = []
+  library = { recipes: [], skipped: [] }
   const server = await startAgentServer(
     {
       host,
@@ -69,6 +72,7 @@ beforeEach(async () => {
       saveGrants: () => saves++,
       confirmConnect: async () => true,
       confirmWrite: async () => true,
+      recipes: () => library,
       onChange: () => undefined
     },
     path
@@ -256,6 +260,71 @@ describe('revoke', () => {
     const admin = await Peer.open(path)
     expect(await admin.send('revoke', { client: 'nobody' })).toMatchObject({ ok: true, result: { revoked: false } })
     admin.close()
+  })
+})
+
+describe('recipes', () => {
+  const release = {
+    name: 'release',
+    site: 'a.test',
+    steps: [
+      { text: 'Open the app', stop: false },
+      { text: 'Submit for review', stop: true },
+      { text: 'Check status', stop: false }
+    ]
+  }
+
+  it('lists name, site and step count, and the files that were skipped', async () => {
+    library = { recipes: [release], skipped: ['bad.json'] }
+    const { live } = await pair('claude-code')
+    expect(await live.send('recipe_list', {})).toMatchObject({
+      ok: true,
+      result: { recipes: [{ name: 'release', site: 'a.test', steps: 3 }], skipped: ['bad.json'] }
+    })
+  })
+
+  it('gives the numbered steps with their stops, and an error for an unknown name', async () => {
+    library = { recipes: [release], skipped: [] }
+    const { live } = await pair('claude-code')
+    const got = await live.send('recipe_get', { name: 'release' })
+    expect(got).toMatchObject({ ok: true, result: { steps: [{ step: 1 }, { step: 2, stop: true }, { step: 3 }] } })
+    expect(await live.send('recipe_get', { name: 'nope' })).toMatchObject({ ok: false, error: expect.stringContaining('recipe_list') })
+  })
+
+  it('records progress for Home and refuses to jump past a stop', async () => {
+    library = { recipes: [release], skipped: [] }
+    const { live } = await pair('claude-code')
+    expect(await live.send('recipe_step', { name: 'release', step: 3 })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('Step 2 is a stop')
+    })
+    expect(agents.recipeRuns()).toEqual([])
+    expect(await live.send('recipe_step', { name: 'release', step: 1 })).toMatchObject({
+      ok: true,
+      result: { step: 1, total: 3, nextStop: { step: 2 } }
+    })
+    expect(await live.send('recipe_step', { name: 'release', step: 2 })).toMatchObject({
+      ok: true,
+      result: { stop: true, instruction: expect.stringContaining('ask_user') }
+    })
+    expect(agents.recipeRuns()).toMatchObject([{ client: 'claude-code', recipe: 'release', step: 2, stop: true }])
+    expect((await live.send('recipe_step', { name: 'release', step: 3 })).ok).toBe(true)
+  })
+
+  it('keeps each agent on its own step', async () => {
+    library = { recipes: [release], skipped: [] }
+    const first = await pair('first-agent')
+    const second = await pair('second-agent')
+    await first.live.send('recipe_step', { name: 'release', step: 1 })
+    expect((await second.live.send('recipe_step', { name: 'release', step: 3 })).ok).toBe(false)
+  })
+
+  it('drops the runs when the agent is stopped', async () => {
+    library = { recipes: [release], skipped: [] }
+    const { live } = await pair('claude-code')
+    await live.send('recipe_step', { name: 'release', step: 1 })
+    agents.setClientStopped('claude-code', true)
+    expect(agents.recipeRuns()).toEqual([])
   })
 })
 

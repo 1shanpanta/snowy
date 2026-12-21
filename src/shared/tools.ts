@@ -83,6 +83,21 @@ export const TOOLS = {
         .optional()
     }
   },
+  recipe_list: {
+    description:
+      'List the recipes the user saved for consoles such as App Store Connect or Cloudflare. Returns name, site and step count for each. skipped names files that are not valid recipes.',
+    input: {}
+  },
+  recipe_get: {
+    description:
+      'The steps of one recipe, numbered from 1. A step with stop true means: stop and ask the user with ask_user before you do it.',
+    input: { name: z.string().min(1).max(40) }
+  },
+  recipe_step: {
+    description:
+      'Say which step of a recipe you are on, so Home shows it to the user. Call it before each step. You cannot jump past a step with stop true: report that step first, ask the user, then go on.',
+    input: { name: z.string().min(1).max(40), step: z.number().int().min(1).max(100) }
+  },
   action_status: {
     description: 'Result of an earlier call by its action ID. Use it after a dropped connection.',
     input: { actionId: z.string().min(1) }

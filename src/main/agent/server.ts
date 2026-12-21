@@ -5,11 +5,13 @@ import { dirname } from 'node:path'
 import { z } from 'zod'
 import { isTool, TOOLS, type WireRequest, type WireResponse } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
+import type { RecipeRun } from '../../shared/recipes'
 import { lineSplitter } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
 import { WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
 import { MentionBoard } from './mentions'
+import { RecipeRuns, type RecipeLibrary } from './recipes'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
@@ -57,6 +59,8 @@ export type ServerDeps = {
   ): Promise<boolean>
   /** Asks the user to let one client click and type for a while. Resolves true only on an explicit hold. */
   confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean>
+  /** The recipe files the user saved, read fresh on each call so an edit shows at once. */
+  recipes(): RecipeLibrary
   /** Called when anything Home shows has changed: agents, steps, questions. */
   onChange(): void
 }
@@ -112,6 +116,8 @@ export type AgentServer = {
   questions(): Question[]
   /** What agents mentioned, newest first. */
   mentions(): Mention[]
+  /** Where each agent is in each recipe it reported. */
+  recipeRuns(): RecipeRun[]
   answer(id: string, reply: Reply): boolean
 }
 
@@ -122,6 +128,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   let paused = false
   const board = new QuestionBoard(() => deps.onChange())
   const mentions = new MentionBoard(() => deps.onChange())
+  const runs = new RecipeRuns(() => deps.onChange())
   const activity = new Map<string, { step: string | null; lastAt: number }>()
   const stopped = new Set<string>()
 
@@ -185,6 +192,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     activity.delete(client)
     board.drop(client)
     mentions.drop(client)
+    runs.drop(client)
     for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
     deps.onChange()
     return { revoked }
@@ -249,7 +257,12 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           requireWrite,
           pace: (site, guarded) => state.pacer.pace(site, guarded),
           askUser,
-          mention: (draft) => mentions.add(current.client, draft)
+          mention: (draft) => mentions.add(current.client, draft),
+          recipes: {
+            library: () => deps.recipes(),
+            current: (name) => runs.current(current.client, name),
+            record: (recipe, step) => runs.record(current.client, recipe, step)
+          }
         })
       } finally {
         note(current.client, null)
@@ -301,6 +314,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           for (const conn of open.keys()) conn.destroy()
           for (const state of clients.values()) closeWindows(state)
           board.drop()
+          runs.drop()
           deps.onChange()
         },
         setClientStopped(client, stop) {
@@ -313,6 +327,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           const state = clients.get(client)
           if (state) closeWindows(state)
           board.drop(client)
+          runs.drop(client)
           for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
           deps.onChange()
         },
@@ -344,6 +359,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         sharedWith: (tabId) => [...clients].filter(([, state]) => state.scope.has(tabId)).map(([client]) => client),
         questions: () => board.list(),
         mentions: () => mentions.list(),
+        recipeRuns: () => runs.list(),
         answer: (id, reply) => board.answer(id, reply),
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {

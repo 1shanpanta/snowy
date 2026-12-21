@@ -1,10 +1,12 @@
 import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
+import type { RecipeRun } from '../../shared/recipes'
 import type { Reply } from '../../shared/types'
 import { httpUrl } from '../../shared/url'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
 import { prepareMention, type MentionDraft, type MentionInput } from './mentions'
+import { checkStep, type Recipe, type RecipeLibrary } from './recipes'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { siteFacts } from './sites'
@@ -50,6 +52,12 @@ export type Hooks = {
   askUser: (question: string, options: string[]) => Promise<Reply>
   /** Puts a checked mention on the user's board. */
   mention: (draft: MentionDraft) => Mention
+  recipes: {
+    library: () => RecipeLibrary
+    /** The step this agent last reported for a recipe, or 0. */
+    current: (name: string) => number
+    record: (recipe: Recipe, step: number) => RecipeRun
+  }
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
@@ -73,7 +81,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, pace, askUser, mention }: Hooks
+  { requireWrite, pace, askUser, mention, recipes }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -83,6 +91,13 @@ export async function callTool(
     const wc = host.wc(id)
     if (!wc) throw new ToolError('That tab no longer exists.')
     return { id, wc }
+  }
+
+  const recipeArg = (): Recipe => {
+    const name = String(args['name'])
+    const found = recipes.library().recipes.find((recipe) => recipe.name === name)
+    if (!found) throw new ToolError(`No recipe named "${name}". Call recipe_list.`)
+    return found
   }
 
   switch (tool) {
@@ -154,6 +169,23 @@ export async function callTool(
       if (!prepared.ok) throw new ToolError(prepared.error)
       const { id, profile } = mention(prepared.draft)
       return { id, profile }
+    }
+    case 'recipe_list': {
+      const { recipes: found, skipped } = recipes.library()
+      return { recipes: found.map((r) => ({ name: r.name, site: r.site, steps: r.steps.length })), skipped }
+    }
+    case 'recipe_get': {
+      const recipe = recipeArg()
+      return { name: recipe.name, site: recipe.site, steps: recipe.steps.map((s, i) => ({ step: i + 1, ...s })) }
+    }
+    case 'recipe_step': {
+      const recipe = recipeArg()
+      const step = Number(args['step'])
+      const problem = checkStep(recipe, recipes.current(recipe.name), step)
+      if (problem) throw new ToolError(problem)
+      const { total, text, stop, nextStop } = recipes.record(recipe, step)
+      const instruction = stop ? { instruction: 'Stop. Ask the user with ask_user before you do this step.' } : {}
+      return { step, total, text, stop, nextStop, ...instruction }
     }
     case 'action_status': {
       const found = results.get(String(args['actionId']))

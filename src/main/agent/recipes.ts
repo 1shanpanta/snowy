@@ -131,7 +131,10 @@ export class RecipeRuns {
     return [...this.runs.values()].flatMap((own) => [...own.values()])
   }
 
-  drop(client: string): void {
-    if (this.runs.delete(client)) this.onChange()
+  /** Forgets the runs of one agent, or of all agents. */
+  drop(client?: string): void {
+    if (client === undefined) this.runs.clear()
+    else this.runs.delete(client)
+    this.onChange()
   }
 }
