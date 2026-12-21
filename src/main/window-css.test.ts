@@ -31,6 +31,19 @@ function winner(selectors: string[], property: string): string | undefined {
   return value
 }
 
+describe('card and question CSS', () => {
+  const read = (file: string) => readFileSync(join(root, 'src/renderer', file), 'utf8')
+
+  it('the list on an approval card scrolls, also with the wheel inside a drag window', () => {
+    const list = /^dl \{([^}]*)\}/m.exec(read('prompt.css'))![1]!
+    for (const rule of ['min-height: 0', 'overflow-y: auto', '-webkit-app-region: no-drag']) expect(list).toContain(rule)
+  })
+
+  it('a long address in a question wraps', () => {
+    expect(/^\.question p \{([^}]*)\}/m.exec(read('styles.css'))![1]).toContain('overflow-wrap: anywhere')
+  })
+})
+
 describe('window CSS', () => {
   it('the Record button is red while a recording runs', () => {
     expect(winner(['.reopen', '.reopen.on', '.record.on'], 'background')).toBe('rgba(255, 90, 90, 0.18)')
