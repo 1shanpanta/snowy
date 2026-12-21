@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, File, FolderPlus, FolderSearch, Search, X } from 'lucide-react'
 import type { FileEntry } from '../shared/types'
+import './files.css'
 
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/'))
 const baseOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
@@ -11,12 +12,18 @@ export default function FilesPanel() {
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<FileEntry[] | null>(null)
+  const [compareFirst, setCompareFirst] = useState<string | null>(null)
   const latest = useRef(0)
 
   // The folder list lives in the main process, so this syncs once with it when the panel opens.
   useEffect(() => {
     void window.snowy.filesRoots().then(setRoots)
   }, [])
+
+  // The row menu is built in main. It tells the panel which video starts a compare.
+  useEffect(() => window.snowy.onFilesCompare(setCompareFirst), [])
+
+  const menu = (path: string) => window.snowy.filesMenu(path, compareFirst)
 
   const toggle = async (path: string) => {
     const nowOpen = !open[path]
@@ -55,12 +62,20 @@ export default function FilesPanel() {
           <FolderPlus size={14} />
         </button>
       </div>
+      {compareFirst && (
+        <div className="files-compare">
+          <span title={compareFirst}>Right-click a video to compare with {baseOf(compareFirst)}</span>
+          <button className="icon" aria-label="Cancel compare" onClick={() => setCompareFirst(null)}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
       <div className="files-list">
         {hits ? (
           hits.length === 0 ? (
             <p className="files-empty">No match</p>
           ) : (
-            hits.map((hit) => <Row key={hit.path} entry={hit} hint={folderOf(hit.path)} />)
+            hits.map((hit) => <Row key={hit.path} entry={hit} hint={folderOf(hit.path)} onMenu={menu} />)
           )
         ) : roots.length === 0 ? (
           <p className="files-empty">Add a folder to see its files.</p>
@@ -71,7 +86,7 @@ export default function FilesPanel() {
                 <button
                   className="root-name"
                   onClick={() => void toggle(root)}
-                  onContextMenu={() => window.snowy.filesMenu(root)}
+                  onContextMenu={() => menu(root)}
                   title={root}
                 >
                   {open[root] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -86,7 +101,14 @@ export default function FilesPanel() {
                 </button>
               </div>
               {open[root] && (
-                <Branch entries={children[root] ?? []} depth={1} loaded={children} open={open} toggle={toggle} />
+                <Branch
+                  entries={children[root] ?? []}
+                  depth={1}
+                  loaded={children}
+                  open={open}
+                  toggle={toggle}
+                  onMenu={menu}
+                />
               )}
             </section>
           ))
@@ -102,22 +124,43 @@ type BranchProps = {
   loaded: Record<string, FileEntry[]>
   open: Record<string, boolean>
   toggle: (path: string) => Promise<void>
+  onMenu: (path: string) => void
 }
 
-function Branch({ entries, depth, loaded, open, toggle }: BranchProps) {
+function Branch({ entries, depth, loaded, open, toggle, onMenu }: BranchProps) {
   return entries.map((entry) => (
     <div key={entry.path}>
-      <Row entry={entry} depth={depth} onFolder={() => void toggle(entry.path)} expanded={open[entry.path]} />
+      <Row
+        entry={entry}
+        depth={depth}
+        onFolder={() => void toggle(entry.path)}
+        expanded={open[entry.path]}
+        onMenu={onMenu}
+      />
       {entry.dir && open[entry.path] && (
-        <Branch entries={loaded[entry.path] ?? []} depth={depth + 1} loaded={loaded} open={open} toggle={toggle} />
+        <Branch
+          entries={loaded[entry.path] ?? []}
+          depth={depth + 1}
+          loaded={loaded}
+          open={open}
+          toggle={toggle}
+          onMenu={onMenu}
+        />
       )}
     </div>
   ))
 }
 
-type RowProps = { entry: FileEntry; depth?: number; hint?: string; onFolder?: () => void; expanded?: boolean }
+type RowProps = {
+  entry: FileEntry
+  depth?: number
+  hint?: string
+  onFolder?: () => void
+  expanded?: boolean
+  onMenu: (path: string) => void
+}
 
-function Row({ entry, depth = 0, hint, onFolder, expanded }: RowProps) {
+function Row({ entry, depth = 0, hint, onFolder, expanded, onMenu }: RowProps) {
   const Chevron = expanded ? ChevronDown : ChevronRight
   return (
     <div
@@ -130,7 +173,7 @@ function Row({ entry, depth = 0, hint, onFolder, expanded }: RowProps) {
         e.preventDefault()
         window.snowy.filesDrag(entry.path)
       }}
-      onContextMenu={() => window.snowy.filesMenu(entry.path)}
+      onContextMenu={() => onMenu(entry.path)}
       title={entry.path}
     >
       {entry.dir ? <Chevron size={14} /> : <File size={14} />}

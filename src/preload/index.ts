@@ -27,7 +27,12 @@ const api: SnowyApi = {
   filesSearch: (root, query) => ipcRenderer.invoke('files:search', root, query),
   openFile: (path) => ipcRenderer.send('files:open', path),
   reveal: (path) => ipcRenderer.send('files:reveal', path),
-  filesMenu: (path) => ipcRenderer.send('files:menu', path),
+  filesMenu: (path, compareFirst) => ipcRenderer.send('files:menu', path, compareFirst),
+  onFilesCompare(cb) {
+    const handler = (_e: unknown, first: string | null) => cb(first)
+    ipcRenderer.on('files:compare-first', handler)
+    return () => ipcRenderer.removeListener('files:compare-first', handler)
+  },
   filesDrag: (path) => ipcRenderer.send('files:drag', path),
   tabMenu: (tabId) => ipcRenderer.send('tab-menu', tabId),
   addSpace: (name) => ipcRenderer.send('space-add', name),

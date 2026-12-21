@@ -7,6 +7,7 @@ import { MAX_ATTACHMENTS, type AttachResult } from './agent/attachments'
 import { isInside } from './files'
 import { githubRepoUrl, openInCursor } from './folder-actions'
 import { plain } from './plain'
+import { resolveVideo, viewerPage, viewerUrl } from './video'
 
 /** What the right-click menus of the files panel need from the app. */
 export type FileMenuDeps = {
@@ -73,12 +74,38 @@ export function wireFileMenu(deps: FileMenuDeps): void {
     return items
   }
 
-  ipcMain.on('files:menu', async (e, path) => {
+  /** Review a video, or compare two. The first of a pair is remembered by the panel, which gets it back as `first`. */
+  async function videoItems(path: string, firstPath: unknown): Promise<Item[]> {
+    const video = await resolveVideo(deps.roots(), path)
+    if (!video) return []
+    const first = typeof firstPath === 'string' ? await resolveVideo(deps.roots(), firstPath) : null
+    const review: Item = { label: 'Review video', click: () => deps.openUrl(viewerUrl(viewerPage(), video)) }
+    if (first && first !== video) {
+      return [
+        review,
+        {
+          label: `Compare with ${plain(basename(first))}`,
+          click: () => {
+            deps.openUrl(viewerUrl(viewerPage(), first, video))
+            deps.win().webContents.send('files:compare-first', null)
+          }
+        }
+      ]
+    }
+    return [review, { label: 'Compare with...', click: () => deps.win().webContents.send('files:compare-first', video) }]
+  }
+
+  ipcMain.on('files:menu', async (e, path, first) => {
     if (!deps.fromChrome(e.sender) || typeof path !== 'string' || !(await isInside(deps.roots(), path))) return
     // The row's own claim of file or folder is not trusted: the disk decides.
     const info = await stat(path).catch(() => null)
     if (!info) return
-    const items = info.isDirectory() ? await folderItems(path) : [await attachItem(path)]
+    const items = info.isDirectory() ? await folderItems(path) : await fileItems(path, first)
     Menu.buildFromTemplate(items).popup({ window: deps.win() })
   })
+
+  async function fileItems(path: string, first: unknown): Promise<Item[]> {
+    const video = await videoItems(path, first)
+    return [await attachItem(path), ...(video.length ? [{ type: 'separator' as const }, ...video] : [])]
+  }
 }

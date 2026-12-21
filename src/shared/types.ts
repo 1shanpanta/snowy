@@ -74,8 +74,10 @@ export type SnowyApi = {
   filesSearch(root: string, query: string): Promise<FileEntry[]>
   openFile(path: string): void
   reveal(path: string): void
-  /** Opens the right-click menu of a files panel row. */
-  filesMenu(path: string): void
+  /** Opens the right-click menu of a files panel row. `compareFirst` is the video picked earlier for a compare, if any. */
+  filesMenu(path: string, compareFirst: string | null): void
+  /** Tells the panel which video starts a compare, or null when the compare ended. */
+  onFilesCompare(cb: (first: string | null) => void): () => void
   /** Starts a native drag of a file, so a page can take it. Call it from the row's dragstart. */
   filesDrag(path: string): void
   /** Opens the tab's right-click menu: share it with an agent, or take it back. */

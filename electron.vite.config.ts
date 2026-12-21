@@ -27,7 +27,8 @@ export default defineConfig({
           index: 'src/renderer/index.html',
           prompt: 'src/renderer/prompt.html',
           overlay: 'src/renderer/overlay.html',
-          palette: 'src/renderer/palette.html'
+          palette: 'src/renderer/palette.html',
+          video: 'src/renderer/video.html'
         }
       }
     }
