@@ -5,6 +5,9 @@
   "private": true,
   "license": "MIT",
   "main": "./out/main/index.js",
+  "bin": {
+    "snowy": "./out/main/snowy.js"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
