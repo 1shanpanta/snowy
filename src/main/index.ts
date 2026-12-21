@@ -38,6 +38,7 @@ import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
 import { wireFileMenu } from './file-menu'
 import { lookupLocal } from './local'
+import { guardPermissions } from './permissions'
 import { createTabSaver, readTabs } from './persist'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
@@ -98,12 +99,18 @@ const devices = startDevices(() => win)
 
 const downloadsDir = ()=> downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
 
+/** The agent that owns the tab showing this page, or null. */
+function ownerOf(wc: WebContents): string | null {
+  const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
+  return (id && store.get(id)?.owner) || null
+}
+
+// Every session passes here once, so each space gets the handlers before its first page loads.
+app.on('session-created', (created) => guardPermissions(created, { window: () => win, ownedByAgent: (wc) => ownerOf(wc) !== null }))
+
 const downloads = new Downloads({
   downloadsDir,
-  ownerOf(wc) {
-    const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
-    return (id && store.get(id)?.owner) || null
-  },
+  ownerOf,
   window: () => win,
   onChange: () => emit()
 })
