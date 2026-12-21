@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Pause, Play } from 'lucide-react'
 import type { AgentInfo, AppState, Question } from '../shared/types'
+import RecipeRuns from './RecipeRuns'
 import ReviewQueue from './ReviewQueue'
 
 export default function Home({ state }: { state: AppState }) {
@@ -17,6 +18,7 @@ export default function Home({ state }: { state: AppState }) {
         </section>
       )}
       <ReviewQueue mentions={state.mentions} names={names} />
+      <RecipeRuns runs={state.recipeRuns} />
       <section>
         <h2>Agents</h2>
         {state.agents.length === 0 ? (
