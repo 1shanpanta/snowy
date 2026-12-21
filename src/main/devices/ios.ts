@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Run } from './exec'
 import { imageInfo } from './imagesize'
 import {
@@ -72,8 +75,16 @@ class IosDevice implements Device {
 
   async frame(): Promise<Frame> {
     requireBooted(this)
-    const data = await this.run('xcrun', ['simctl', 'io', this.sim.udid, 'screenshot', '--type=jpeg', '-'])
-    return { data, ...imageInfo(data) }
+    // `simctl io screenshot` cannot write to stdout: a path of `-` makes it save a file named `-` in the current folder.
+    const folder = await mkdtemp(join(tmpdir(), 'snowy-frame-'))
+    try {
+      const file = join(folder, 'frame.jpg')
+      await this.run('xcrun', ['simctl', 'io', this.sim.udid, 'screenshot', '--type=jpeg', file])
+      const data = await readFile(file)
+      return { data, ...imageInfo(data) }
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
   }
 
   async tap(x: number, y: number) {

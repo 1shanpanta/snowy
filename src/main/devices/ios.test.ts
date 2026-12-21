@@ -1,3 +1,5 @@
+import { existsSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Run } from './exec'
 import { iosDriver, parseDensity, parseSimctlList } from './ios'
@@ -95,13 +97,29 @@ describe('iOS device', () => {
   })
 
   it('captures a frame as JPEG with its pixel size', async () => {
+    // Like the real simctl, the fake saves the picture to the path it gets and prints nothing.
     const { run, calls } = fakeRun((call) => {
       if (call.args[1] === 'list') return Buffer.from(SIMCTL_LIST)
-      return call.args[1] === 'io' ? JPEG : undefined
+      if (call.args[1] === 'io') writeFileSync(call.args.at(-1) as string, JPEG)
+      return undefined
     })
     const frame = await (await first(run)).frame()
     expect(frame).toMatchObject({ mime: 'image/jpeg', width: 1206, height: 2622 })
-    expect(calls.at(-1)?.args).toEqual(['simctl', 'io', 'AAAA-1', 'screenshot', '--type=jpeg', '-'])
+    const path = calls.at(-1)?.args.at(-1) as string
+    expect(calls.at(-1)?.args.slice(0, 5)).toEqual(['simctl', 'io', 'AAAA-1', 'screenshot', '--type=jpeg'])
+    expect(path).not.toBe('-')
+    expect(existsSync(dirname(path))).toBe(false)
+  })
+
+  it('removes the temporary folder when the capture fails', async () => {
+    let path = ''
+    const { run } = fakeRun((call) => {
+      if (call.args[1] === 'list') return Buffer.from(SIMCTL_LIST)
+      if (call.args[1] === 'io') path = call.args.at(-1) as string
+      return undefined
+    })
+    await expect((await first(run)).frame()).rejects.toThrow()
+    expect(existsSync(dirname(path))).toBe(false)
   })
 
   it('taps in points, and asks idb for the density only once', async () => {
