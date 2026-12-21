@@ -211,6 +211,12 @@ it('opens a popup of a background tab behind the page the user reads', async () 
   expect(viewOn('https://popup.com/')).toBeDefined()
 })
 
+it('makes an agent tab that takes no focus and opens no dialog', async () => {
+  await start()
+  host().newTab('personal', B, 'bot')
+  expect(viewOn(B).options.webPreferences).toMatchObject({ focusOnNavigation: false, disableDialogs: true })
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()
