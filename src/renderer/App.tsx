@@ -21,6 +21,7 @@ import { NEW_TAB_URL } from '../shared/url'
 import FilesPanel from './FilesPanel'
 import Home from './Home'
 import { getSnapshot, subscribe } from './state'
+import Toast from './Toast'
 
 export default function App() {
   const state = useSyncExternalStore(subscribe, getSnapshot)
@@ -150,6 +151,7 @@ function Sidebar({ state }: { state: AppState }) {
         )}
       </nav>
       )}
+      <Toast />
       <div className="switch">
         <button className={view === 'tabs' ? 'on' : ''} aria-label="Tabs" onClick={() => setView('tabs')}>
           <Layers size={15} />
