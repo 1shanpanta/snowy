@@ -1,0 +1,69 @@
+# Components
+
+## Main process
+
+| File | Job |
+| --- | --- |
+| `src/main/index.ts` | App start, window, page views, menu, IPC, wiring. |
+| `src/main/store.ts` | Tab, group and space model. No Electron. |
+| `src/main/spaces.ts` | Reads `spaces.json`. Gives the default space. |
+| `src/main/files.ts` | Folder listing and search, with the root check. |
+| `src/main/prompt.ts` | Shows a card and waits for the answer. |
+| `src/main/palette.ts` | The Cmd+K window. |
+| `src/main/overlay.ts` | The agent pointer window. |
+
+## Agent server (`src/main/agent`)
+
+| File | Job |
+| --- | --- |
+| `server.ts` | Socket server. Pairing, grants, per-client state, kill switch, per-agent stop. |
+| `tools.ts` | Runs one tool call. Defines `Host`, the app functions a tool may use. |
+| `cdp.ts` | Chrome debugger calls: outline, text, click, type, screenshot. |
+| `outline.ts` | Turns the accessibility tree into a list of refs. |
+| `gate.ts` | The 10 minute write window. |
+| `sites.ts` | The list of guarded sites. |
+| `pacer.ts` | Random pause and per-minute limit. |
+| `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
+| `grants.ts` | Grants with hashed keys. |
+| `session.ts` | One connection: its profiles and its tab scope. |
+| `pointer.ts` | Events for the pointer overlay. |
+
+## Shared (`src/shared`)
+
+| File | Job |
+| --- | --- |
+| `types.ts` | `AppState`, `Tab`, `AgentInfo`, `PromptData`, `SnowyApi`. |
+| `tools.ts` | The tool list with its zod schemas. |
+| `args.ts` | Turns `key=value` words into tool arguments. |
+| `socket.ts` | Socket path and the line splitter. |
+| `palette.ts` | Command bar results and bangs. |
+| `image.ts` | Splits the image off a tool result. |
+| `url.ts` | Turns typed text into a URL or a search. |
+
+## Window UI (`src/renderer`)
+
+| File | Job |
+| --- | --- |
+| `App.tsx` | Sidebar, spaces, tabs, toolbar. |
+| `Home.tsx` | Agents and questions. |
+| `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
+| `ConnectCard.tsx`, `WriteCard.tsx` | The two approval cards. |
+| `Palette.tsx` | The command bar. |
+| `overlay-main.ts` | Draws the agent cursor, ripple and glow. |
+| `state.ts` | Holds the latest `AppState` for React. |
+
+## Tools
+
+`list_profiles`, `list_tabs`, `new_tab`, `close_tab`, `navigate`, `read_page`, `get_page_text`, `find`, `screenshot`, `click`, `type`, `ask_user`, `action_status`.
+
+`click` and `type` are write tools. All other tools only read.
+
+## Keyboard
+
+| Key | Action |
+| --- | --- |
+| Cmd+T | New tab |
+| Cmd+K | Command bar |
+| Cmd+W | Close tab |
+| Cmd+Shift+T | Reopen closed tab |
+| Cmd+Shift+. | Stop all agents |

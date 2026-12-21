@@ -1,0 +1,63 @@
+# Architecture
+
+snowy is an Electron app. One main process owns all state. Small renderer windows only draw it.
+
+## Processes
+
+| Part | Where | Job |
+| --- | --- | --- |
+| Main process | `src/main` | Holds the tab store, makes page views, runs the agent server. |
+| Window UI | `src/renderer` | Draws the sidebar, toolbar, Home and files panel. Gets state from main. |
+| Page views | one `WebContentsView` per tab | Show web pages. They have a sandbox and no preload, so a page cannot reach app IPC. |
+| Cards | `prompt.html` | Floating windows that ask the user to allow something. |
+| Command bar | `palette.html` | A small floating window for Cmd+K. |
+| Pointer overlay | `overlay.html` | A click-through window that draws the agent cursor over the page. |
+| `snowy` command | `src/cli` | A thin client of the agent server. Also serves stdio MCP (`src/mcp`). |
+
+## State flow
+
+1. Main holds the state in `TabStore` (`src/main/store.ts`). It has no Electron imports, so tests run it alone.
+2. Main sends `AppState` to the window on every change (`emit()` in `src/main/index.ts`).
+3. The window sends small events back through the preload API (`window.snowy`).
+4. Main checks the sender and the arguments of every event before it acts.
+
+## Agent door
+
+```
+agent --(MCP stdio or shell)--> snowy command --(Unix socket)--> agent server in main
+```
+
+- The socket is `agent.sock` in the app data folder. The mode is 0600 and the folder is 0700.
+- Messages are one JSON object per line. A line over 1 MB is refused.
+- `snowy connect <client>` shows a card. After Allow, the client gets a 32-byte key. snowy stores only the SHA-256 hash. The key file is in `clients/<client>.key` with mode 0600. The grant lasts 12 hours.
+- A later connection sends `hello {client, key}`.
+- An agent sees only tabs it opened in its granted spaces, and tabs the user shared with it.
+- The tools are in `src/shared/tools.ts`. Each call goes through `callTool` in `src/main/agent/tools.ts`.
+
+## How an agent acts without taking focus
+
+- An agent tab opens in the background. It stays in the window, parked off screen, because Chromium drops mouse input for a hidden view.
+- snowy attaches the Chrome debugger only while one action runs. Then it detaches.
+- A parked tab that reports a width under 100 pixels gets a 1280x800 viewport for the action.
+- The pointer overlay shows only when the user looks at an agent tab.
+
+## Write control
+
+Reading is free. A click or type passes these checks in order:
+
+1. **Kill switch.** When on, the server refuses everything except revoke.
+2. **Write gate** (`gate.ts`). The first write shows a card. The user must press and hold for 600 ms. Then the agent may write for 10 minutes. A deny blocks new questions for 30 seconds.
+3. **Guarded sites** (`sites.ts`). Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID have their own gate for each site. A window on one site does not reach another.
+4. **Pacer** (`pacer.ts`). A random pause before each write, and a limit for each minute. Normal sites: 0.3 to 0.9 s and 30 a minute. Guarded sites: 1.5 to 4 s and 8 a minute.
+
+## Spaces
+
+A space is a profile. Each space has its own Electron session, named `persist:<space id>`. Cookies and logins never cross spaces. The user makes, renames and deletes spaces. Deleting one closes its tabs and clears its session data.
+
+## Files
+
+`src/main/files.ts` lists and searches folders. A path must stay inside a chosen root. It checks `..` and symlinks.
+
+## Build
+
+`electron-vite` builds three targets. The main target has two entries: the app and the `snowy` command. The preload and renderer targets each have four entries: window, prompt, overlay and palette.
