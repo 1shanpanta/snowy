@@ -49,6 +49,12 @@ describe('parseTabs', () => {
     expect(parsed.tabs[0]?.title).toBe('ok')
   })
 
+  it('keeps a tab with a long address', () => {
+    const url = `https://a.com/play/#code/${'x'.repeat(9000)}`
+    const long = { ...state, tabs: [{ ...state.tabs[0]!, url }], activeTabId: null }
+    expect(parseTabs(serializeTabs(long)).tabs[0]?.url).toBe(url)
+  })
+
   it('drops an active id that no saved tab has', () => {
     const text = JSON.stringify({ version: 1, groups: [], tabs: state.tabs, activeTabId: 'ghost' })
     expect(parseTabs(text).activeTabId).toBeNull()

@@ -9,7 +9,8 @@ export type SavedState = { groups: Group[]; tabs: SavedTab[]; activeTabId: strin
 const VERSION = 1
 const MAX_TABS = 1000
 const MAX_ID = 100
-const MAX_URL = 8192
+// The longest address Chromium loads. A tab over the limit is dropped, so the limit is not below it.
+const MAX_URL = 2 * 1024 * 1024
 const MAX_TITLE = 300
 const OPEN_SCHEMES = ['http:', 'https:', 'file:']
 
