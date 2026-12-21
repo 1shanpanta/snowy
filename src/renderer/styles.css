@@ -29,7 +29,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .home section { max-width: 620px; }
 .dim { color: var(--dim); }
 .question { margin-bottom: 10px; padding: 14px; border-radius: 10px; background: rgba(143, 194, 255, 0.1); border: 1px solid rgba(143, 194, 255, 0.28); }
-.question .who { color: var(--ice); font-weight: 600; margin-bottom: 4px; }
+.question .who { display: flex; align-items: center; justify-content: space-between; color: var(--ice); font-weight: 600; margin-bottom: 4px; }
+.question .copy { width: 24px; height: 24px; }
 .question p { margin: 0 0 10px; font-size: 14px; line-height: 1.45; user-select: text; }
 .options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .options button { padding: 6px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.1); }

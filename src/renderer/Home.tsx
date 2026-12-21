@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Pause, Play } from 'lucide-react'
+import { Check, Copy, Pause, Play } from 'lucide-react'
 import type { AgentInfo, AppState, Question } from '../shared/types'
 
 export default function Home({ state }: { state: AppState }) {
@@ -29,13 +29,29 @@ export default function Home({ state }: { state: AppState }) {
 
 function QuestionCard({ question }: { question: Question }) {
   const [text, setText] = useState('')
+  const [copied, setCopied] = useState(false)
   const send = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim()) window.snowy.answerQuestion(question.id, { kind: 'typed', text: text.trim() })
   }
+  // Copies the agent's words only. The answer the user is typing is never copied.
+  const copy = () => {
+    navigator.clipboard.writeText(question.text).then(
+      () => {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      },
+      (error: unknown) => console.error('snowy: copy failed', error)
+    )
+  }
   return (
     <div className="question">
-      <div className="who">{question.client} asks</div>
+      <div className="who">
+        {question.client} asks
+        <button className="icon copy" aria-label="Copy question" onClick={copy}>
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+        </button>
+      </div>
       <p>{question.text}</p>
       {question.options.length > 0 && (
         <div className="options">
