@@ -9,6 +9,8 @@ export type ToolDef = {
 
 const tabId = z.string().min(1).describe('Tab ID from list_tabs or new_tab')
 const ref = z.number().int().describe('Element ref from read_page or find')
+const deviceId = z.string().min(1).describe('Device ID from device_list')
+const devicePixel = z.number().int().min(0).describe('Device pixels from the top left')
 
 export const TOOLS = {
   list_profiles: {
@@ -58,6 +60,36 @@ export const TOOLS = {
   type: {
     description: 'Replace the text of a field by ref. Set submit to press Enter after.',
     input: { tabId, ref, text: z.string(), submit: z.boolean().optional() },
+    write: true
+  },
+  device_list: {
+    description:
+      'List the iOS simulators and Android emulators the user opened in the snowy Devices panel. Only these may be used.',
+    input: {}
+  },
+  device_screenshot: {
+    description:
+      'A JPEG of a device screen. Device tools take x and y in device pixels, deviceWidth by deviceHeight in the result. If the image width is smaller, multiply a position in the image by deviceWidth / width.',
+    input: { deviceId }
+  },
+  device_tap: {
+    description: 'Tap a point on a device screen.',
+    input: { deviceId, x: devicePixel, y: devicePixel },
+    write: true
+  },
+  device_swipe: {
+    description: 'Swipe from one point to another on a device screen. To scroll down, swipe up. ms is the duration and defaults to 300.',
+    input: { deviceId, x1: devicePixel, y1: devicePixel, x2: devicePixel, y2: devicePixel, ms: z.number().int().min(50).max(3000).optional() },
+    write: true
+  },
+  device_type: {
+    description: 'Type text into the focused field of a device. Android takes ASCII text without the % character.',
+    input: { deviceId, text: z.string().min(1).max(500) },
+    write: true
+  },
+  device_key: {
+    description: 'Press home, back or enter on a device. iOS has no back key.',
+    input: { deviceId, key: z.enum(['home', 'back', 'enter']) },
     write: true
   },
   ask_user: {

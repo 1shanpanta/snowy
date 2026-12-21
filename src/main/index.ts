@@ -590,6 +590,7 @@ const host: Host = {
     closeTab(id)
     return true
   },
+  devices,
   wc(id) {
     const tab = store.get(id)
     if (!tab) return undefined

@@ -1,7 +1,9 @@
 import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
 import type { Reply } from '../../shared/types'
+import { DeviceError } from '../devices/types'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
+import { callDeviceTool, type DeviceAccess, type RequireDevice } from './device-tools'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { siteFacts } from './sites'
@@ -22,6 +24,8 @@ export type Host = {
   closeTab(id: string): boolean
   /** The tab's page, waking it if it sleeps. */
   wc(id: string): WebContents | undefined
+  /** The simulators and emulators the user opened in the Devices panel. */
+  devices: DeviceAccess
 }
 
 /** An error the agent can read and act on. Anything else is hidden behind a generic message. */
@@ -46,6 +50,8 @@ export type RequireWrite = (describe: () => Promise<string>, guard: string | nul
 /** What a tool call may ask of the app: the user's permission to write, and the user's answer to a question. */
 export type Hooks = {
   requireWrite: RequireWrite
+  /** Called before any use of a device, a read too. The approval covers that device only. */
+  requireDevice: RequireDevice
   /** Resolves after a random pause, or throws when the site is over its per-minute cap. */
   pace: (site: string, guarded: boolean) => Promise<void>
   askUser: (question: string, options: string[]) => Promise<Reply>
@@ -72,7 +78,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, pace, askUser }: Hooks
+  { requireWrite, requireDevice, pace, askUser }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -143,6 +149,17 @@ export async function callTool(
       await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client)
       return pageState(wc)
     }
+    case 'device_list':
+    case 'device_screenshot':
+    case 'device_tap':
+    case 'device_swipe':
+    case 'device_type':
+    case 'device_key':
+      try {
+        return await callDeviceTool(host.devices, tool, args, { requireDevice, pace })
+      } catch (error) {
+        throw error instanceof DeviceError ? new ToolError(error.message) : error
+      }
     case 'ask_user': {
       const options = Array.isArray(args['options']) ? args['options'].map(String) : []
       return askUser(String(args['question']), options)

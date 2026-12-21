@@ -11,6 +11,7 @@ import { CLIENT_NAME, type GrantStore } from './grants'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
+import type { RequireDevice } from './device-tools'
 import { callTool, ToolError, type Host, type RequireWrite } from './tools'
 
 const GRANT_TTL_MS = 12 * 3_600_000
@@ -66,6 +67,8 @@ export type WriteRequest = {
   minutes: number
   /** The guarded site this approval covers, or null for an ordinary window. */
   guard: string | null
+  /** The name of the device this approval covers, or null for a window on tabs. */
+  device: string | null
 }
 
 /** What the program says about itself. snowy cannot check it, so the box labels it as a claim. */
@@ -77,6 +80,8 @@ type ClientState = {
   gate: WriteGate
   /** One gate per guarded site, so a window on one site never reaches another. */
   guards: Map<string, WriteGate>
+  /** One gate per device, so an approval on tabs or on one device never reaches another. */
+  devices: Map<string, WriteGate>
   pacer: Pacer
 }
 
@@ -84,6 +89,7 @@ type ClientState = {
 function closeWindows(state: ClientState): void {
   state.gate = new WriteGate()
   state.guards.clear()
+  state.devices.clear()
 }
 
 const requestShape = z.object({ id: z.number().int(), tool: z.string(), args: z.unknown().optional() })
@@ -128,7 +134,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const stateFor = (client: string): ClientState => {
     let state = clients.get(client)
     if (!state) {
-      state = { scope: new Set(), results: new ResultLog(), gate: new WriteGate(), guards: new Map(), pacer: new Pacer() }
+      state = {
+        scope: new Set(),
+        results: new ResultLog(),
+        gate: new WriteGate(),
+        guards: new Map(),
+        devices: new Map(),
+        pacer: new Pacer()
+      }
       clients.set(client, state)
     }
     return state
@@ -228,7 +241,19 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           const what = await describe()
           const sites = guard ? [guard] : tabSites(deps.host.tabs(current.scope))
           const allowed = await deps.confirmWrite(
-            { client: current.client, what, sites, minutes: WRITE_WINDOW_MS / 60_000, guard },
+            { client: current.client, what, sites, minutes: WRITE_WINDOW_MS / 60_000, guard, device: null },
+            gone
+          )
+          if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
+          return allowed
+        })
+      }
+      const requireDevice: RequireDevice = (what, device) => {
+        const gate = state.devices.get(device.id) ?? new WriteGate()
+        state.devices.set(device.id, gate)
+        return gate.require(async () => {
+          const allowed = await deps.confirmWrite(
+            { client: current.client, what, sites: [], minutes: WRITE_WINDOW_MS / 60_000, guard: null, device: device.name },
             gone
           )
           if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
@@ -241,13 +266,15 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       try {
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
           requireWrite,
+          requireDevice,
           pace: (site, guarded) => state.pacer.pace(site, guarded),
           askUser
         })
       } finally {
         note(current.client, null)
       }
-      if (request.tool !== 'action_status' && request.tool !== 'screenshot') state.results.put(actionId, result)
+      const bulky = request.tool === 'screenshot' || request.tool === 'device_screenshot'
+      if (request.tool !== 'action_status' && !bulky) state.results.put(actionId, result)
       return { id: request.id, ok: true, result, actionId }
     } catch (error) {
       if (error instanceof ToolError) return fail(error.message)
