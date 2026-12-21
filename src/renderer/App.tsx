@@ -31,6 +31,7 @@ import DevicesPanel from './DevicesPanel'
 import DownloadToast from './DownloadToast'
 import FilesPanel from './FilesPanel'
 import Home from './Home'
+import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
 import RecordButton from './RecordButton'
 import { getSnapshot, subscribe } from './state'
@@ -77,6 +78,7 @@ function NameInput({
       onFocus={(e) => e.currentTarget.select()}
       onBlur={onDone}
       onKeyDown={(e) => {
+        if (composing(e)) return
         if (e.key === 'Escape') onDone()
         if (e.key === 'Enter') {
           onSave(e.currentTarget.value)
@@ -334,7 +336,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
             onFocus={(e) => e.target.select()}
             onKeyDown={(e) => {
               // Enter searches Perplexity. Shift+Enter searches Google.
-              if (e.key !== 'Enter' || !e.shiftKey) return
+              if (e.key !== 'Enter' || !e.shiftKey || composing(e)) return
               e.preventDefault()
               go(googleSearch(draft))
             }}

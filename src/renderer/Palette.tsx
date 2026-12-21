@@ -3,6 +3,7 @@ import { Command, Globe, Search } from 'lucide-react'
 import type { Bookmark } from '../shared/bookmarks'
 import { buildResults, type PaletteData } from '../shared/palette'
 import { googleSearch } from '../shared/url'
+import { composing } from './ime'
 
 export default function Palette({ data }: { data: PaletteData }) {
   const [query, setQuery] = useState('')
@@ -22,6 +23,7 @@ export default function Palette({ data }: { data: PaletteData }) {
 
   const onKeyDown = (e: KeyboardEvent) => {
     const item = items[pick]
+    if (composing(e)) return
     if (e.key === 'Escape') window.snowyPalette.close()
     // Shift+Enter searches Google, the same as in the address bar.
     else if (e.key === 'Enter' && e.shiftKey && item?.id === 'typed' && item.action.type === 'open')
