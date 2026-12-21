@@ -30,3 +30,8 @@ export type DeviceDriver = { platform: Platform; list(): Promise<Device[]> }
 
 /** An error with a message the user or an agent can read and act on. */
 export class DeviceError extends Error {}
+
+/** Input and capture need a running device. A clear message beats the tool's own error. */
+export function requireBooted(device: DeviceInfo): void {
+  if (device.state !== 'booted') throw new DeviceError(`${device.name} is not booted. Boot it first.`)
+}

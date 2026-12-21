@@ -125,6 +125,15 @@ describe('iOS device', () => {
     expect(args.slice(-2)).toEqual(['--', '-rf hello'])
   })
 
+  it('refuses input and capture on a device that is not booted', async () => {
+    const { run, calls } = fakeRun((call) => (call.args[1] === 'list' ? Buffer.from(SIMCTL_LIST) : undefined))
+    const shutdown = (await iosDriver(run).list())[1]
+    expect(shutdown?.state).toBe('shutdown')
+    await expect(shutdown?.tap(10, 10)).rejects.toThrow(/not booted/)
+    await expect(shutdown?.frame()).rejects.toThrow(/not booted/)
+    expect(calls).toHaveLength(1)
+  })
+
   it('presses home and enter, and refuses back', async () => {
     const { run, calls } = fakeRun((call) => (call.args[1] === 'list' ? Buffer.from(SIMCTL_LIST) : undefined))
     const device = await first(run)

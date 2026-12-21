@@ -1,6 +1,14 @@
 import type { Run } from './exec'
 import { imageInfo } from './imagesize'
-import { DeviceError, type Device, type DeviceDriver, type DeviceKey, type DeviceState, type Frame } from './types'
+import {
+  DeviceError,
+  requireBooted,
+  type Device,
+  type DeviceDriver,
+  type DeviceKey,
+  type DeviceState,
+  type Frame
+} from './types'
 
 const REASON = 'snowy device panel'
 /** HID keyboard usage code of Return, for `idb ui key`. */
@@ -64,6 +72,7 @@ class IosDevice implements Device {
   }
 
   async frame(): Promise<Frame> {
+    requireBooted(this)
     const data = await this.run('xcrun', ['simctl', 'io', this.sim.udid, 'screenshot', '--type=jpeg', '-'])
     return { data, ...imageInfo(data) }
   }
@@ -100,7 +109,8 @@ class IosDevice implements Device {
     return density
   }
 
-  private idb(command: string[], tail: string[] = []): Promise<Buffer> {
+  private async idb(command: string[], tail: string[] = []): Promise<Buffer> {
+    requireBooted(this)
     return this.run('idb', [...command, '--udid', this.sim.udid, '--reason', REASON, ...tail])
   }
 }
