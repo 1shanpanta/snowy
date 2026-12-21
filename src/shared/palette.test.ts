@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildResults, expandBang, type CommandName, type PaletteTab } from './palette'
+import { availableCommands, buildResults, expandBang, type CommandName, type PaletteTab } from './palette'
 
 const tabs: PaletteTab[] = [
   { id: 't1', title: 'Pull request 12', url: 'https://github.com/a/b/pull/12', profile: 'Work' },
@@ -19,6 +19,30 @@ describe('expandBang', () => {
     expect(expandBang('!nope text')).toBeNull()
     expect(expandBang('!gh')).toBeNull()
     expect(expandBang('!gh   ')).toBeNull()
+  })
+})
+
+describe('availableCommands', () => {
+  const idle = { canReopen: false, canOpenLast: false, agentsStopped: false }
+
+  it('offers Open last only when there is a mention to open', () => {
+    expect(availableCommands(idle)).not.toContain('open-last')
+    expect(availableCommands({ ...idle, canOpenLast: true })).toContain('open-last')
+  })
+
+  it('offers reopen only with a closed tab, and resume only while stopped', () => {
+    expect(availableCommands(idle)).toEqual(['new-tab', 'home', 'stop-agents'])
+    expect(availableCommands({ ...idle, canReopen: true, agentsStopped: true })).toEqual([
+      'new-tab',
+      'reopen-tab',
+      'home',
+      'resume-agents'
+    ])
+  })
+
+  it('shows Open last in the command bar for the typed text "last"', () => {
+    const items = buildResults('last', [], availableCommands({ ...idle, canOpenLast: true }))
+    expect(items.map((item) => item.label)).toContain('Open last')
   })
 })
 

@@ -1,4 +1,6 @@
-export type Profile = { id: string; name: string }
+import type { Mention } from './mentions'
+
+export type Profile ={ id: string; name: string }
 export type Group = { id: string; profileId: string; name: string }
 
 export type Tab = {
@@ -48,6 +50,8 @@ export type AppState = TabState & {
   home: boolean
   agents: AgentInfo[]
   questions: Question[]
+  /** What agents mentioned, newest first. Only mentions whose space still exists. */
+  mentions: Mention[]
 }
 
 export type SnowyApi = {
@@ -65,6 +69,8 @@ export type SnowyApi = {
   resumeAgents(): void
   setHome(open: boolean): void
   answerQuestion(id: string, reply: Reply): void
+  /** Opens a mention and its links as tabs in its space, and shows the first. */
+  openMention(id: string): void
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void
   filesRoots(): Promise<string[]>

@@ -11,7 +11,8 @@ import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
 import { isInside, listDir, searchFiles } from './files'
-import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
+import type { Mention } from '../shared/mentions'
+import { availableCommands, COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { askUser } from './prompt'
@@ -56,8 +57,15 @@ const appState = (): AppState => ({
   agentsStopped,
   home: homeOpen,
   agents: agentServer?.agents() ?? [],
-  questions: agentServer?.questions() ?? []
+  questions: agentServer?.questions() ?? [],
+  mentions: openableMentions()
 })
+
+/** Newest first. A mention of a deleted space has nowhere to open, so it is left out. */
+function openableMentions(): Mention[] {
+  const spaces = new Set(store.snapshot().profiles.map((profile) => profile.id))
+  return (agentServer?.mentions() ?? []).filter((mention) => spaces.has(mention.profile))
+}
 
 function emit(): void {
   if (!win.isDestroyed()) win.webContents.send('state', appState())
@@ -234,6 +242,22 @@ function openFileTab(path: string): void {
   openTab(pathToFileURL(path).href, profileId, active?.groupId ?? `${profileId}-main`, true)
 }
 
+/** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front. */
+function openMention(mention: Mention): void {
+  const group = `${mention.profile}-main`
+  const urls = [mention.url, ...mention.links.map((link) => link.url)]
+  const tabs = urls.flatMap((url, index) => {
+    const tab = store.open(url, mention.profile, group, true, { activate: index === 0 })
+    return tab ? [tab] : []
+  })
+  // Load every tab now, so the sidebar shows titles. The sleep timer counts from here.
+  for (const tab of tabs) {
+    ensureView(tab.id)
+    lastActive.set(tab.id, Date.now())
+  }
+  showActive()
+}
+
 function togglePalette(): void {
   const snapshot = store.snapshot()
   const names = Object.fromEntries(snapshot.profiles.map((profile) => [profile.id, profile.name]))
@@ -242,9 +266,11 @@ function togglePalette(): void {
     .toSorted((a, b) => recent(b.id) - recent(a.id))
     .slice(0, 60)
     .map((tab) => ({ id: tab.id, title: tab.title, url: tab.url, profile: names[tab.profileId] ?? tab.profileId }))
-  const available: CommandName[] = ['new-tab']
-  if ((snapshot.closedCount[store.activeProfileId()] ?? 0) > 0) available.push('reopen-tab')
-  available.push('home', agentsStopped ? 'resume-agents' : 'stop-agents')
+  const available = availableCommands({
+    canReopen: (snapshot.closedCount[store.activeProfileId()] ?? 0) > 0,
+    canOpenLast: openableMentions().length > 0,
+    agentsStopped
+  })
   palette.toggle(win, { tabs, available })
 }
 
@@ -262,7 +288,10 @@ function runPaletteAction(action: PaletteAction): void {
   }
   if (action.name === 'new-tab') newTab()
   else if (action.name === 'reopen-tab') reopen(store.activeProfileId(), 1)
-  else if (action.name === 'home') {
+  else if (action.name === 'open-last') {
+    const [last] = openableMentions()
+    if (last) openMention(last)
+  } else if (action.name === 'home') {
     homeOpen = true
     layout()
     emit()
@@ -411,7 +440,11 @@ function wireIpc(): void {
     const { kind, text } = reply as { kind?: unknown; text?: unknown }
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
-  ipcMain.on('agent-stop', (e, client, stop) => {
+  ipcMain.on('mention-open', (e, id) => {
+    const mention = fromChrome(e) && isStr(id) ? openableMentions().find((m) => m.id === id) : undefined
+    if (mention) openMention(mention)
+  })
+  ipcMain.on('agent-stop',(e, client, stop) => {
     if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
   })
   ipcMain.on('open', (e, input, profileId, groupId, reuse) => {
