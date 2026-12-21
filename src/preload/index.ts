@@ -41,6 +41,7 @@ const api: SnowyApi = {
     return () => ipcRenderer.removeListener('files:compare-first', handler)
   },
   filesDrag: (path) => ipcRenderer.send('files:drag', path),
+  toggleRecording: () => ipcRenderer.send('recording:toggle'),
   tabMenu: (tabId) => ipcRenderer.send('tab-menu', tabId),
   addSpace: (name) => ipcRenderer.send('space-add', name),
   renameSpace: (id, name) => ipcRenderer.send('space-rename', id, name),

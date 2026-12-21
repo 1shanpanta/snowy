@@ -25,6 +25,7 @@ import DownloadToast from './DownloadToast'
 import FilesPanel from './FilesPanel'
 import Home from './Home'
 import { InspectBar, InspectButton } from './Inspect'
+import RecordButton from './RecordButton'
 import { getSnapshot, subscribe } from './state'
 import Toast from './Toast'
 
@@ -287,6 +288,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
           Show in Finder
         </button>
       )}
+      <RecordButton recording={state.recording} canRecord={active !== undefined} />
       <button
         className="reopen"
         disabled={closedCount === 0}

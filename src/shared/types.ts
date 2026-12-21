@@ -1,7 +1,8 @@
 import type { Mention } from './mentions'
 import type { RecipeRun } from './recipes'
+import type { Recording } from './recording'
 
-export type Profile ={ id: string; name: string }
+export type Profile = { id: string; name: string }
 export type Group = { id: string; profileId: string; name: string }
 
 export type Tab = {
@@ -58,8 +59,18 @@ export type AgentInfo = {
   inbox: number
 }
 
-/** A download that ended. `by` is the agent that made it, or null for the user's own tab. */
-export type DownloadToast = { id: number; name: string; path: string; ok: boolean; by: string | null }
+/**
+ * A download that ended. `by` is the agent that made it, or null for the user's own tab.
+ * A finished tab recording uses the same toast, with `recording` set.
+ */
+export type DownloadToast = {
+  id: number
+  name: string
+  path: string
+  ok: boolean
+  by: string | null
+  recording?: boolean
+}
 
 /** Inspect mode: picking an element, then the user's note about the one picked. */
 export type InspectState = { phase: 'off' } | { phase: 'picking' } | { phase: 'note'; target: string }
@@ -76,6 +87,8 @@ export type AppState = TabState & {
   mentions: Mention[]
   /** Where each agent is in each recipe it reported. */
   recipeRuns: RecipeRun[]
+  /** The tab recording that runs now, or null. */
+  recording: Recording | null
 }
 
 export type SnowyApi = {
@@ -120,6 +133,8 @@ export type SnowyApi = {
   onFilesCompare(cb: (first: string | null) => void): () => void
   /** Starts a native drag of a file, so a page can take it. Call it from the row's dragstart. */
   filesDrag(path: string): void
+  /** Starts recording the active tab, or stops the recording that runs. */
+  toggleRecording(): void
   /** Opens the tab's right-click menu: share it with an agent, or take it back. */
   tabMenu(tabId: string): void
   /** Makes a space and opens a tab in it. */
