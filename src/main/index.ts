@@ -1,6 +1,11 @@
-import { app, BrowserWindow, ipcMain, Menu, WebContentsView, type IpcMainEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, WebContentsView, type IpcMainEvent } from 'electron'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { socketPath } from '../shared/socket'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
+import { GrantStore, type Grant } from './agent/grants'
+import { startAgentServer } from './agent/server'
+import type { Host } from './agent/tools'
 import { CLOSED_LIMIT, TabStore } from './store'
 
 const SIDEBAR_W = 240
@@ -29,10 +34,20 @@ function emit(): void {
   if (!win.isDestroyed()) win.webContents.send('state', store.snapshot())
 }
 
+/**
+ * The active tab fills the page area. An agent tab stays visible but sits left of the window,
+ * because Chromium drops mouse input for a hidden view. Other tabs are hidden.
+ */
 function layout(): void {
   const { width, height } = win.getContentBounds()
-  const bounds = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
-  for (const view of views.values()) view.setBounds(bounds)
+  const shown = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
+  const parked = { ...shown, x: -shown.width - 200 }
+  for (const [id, view] of views) {
+    const active = id === store.activeId
+    const agent = store.get(id)?.owner != null
+    view.setVisible(active || agent)
+    view.setBounds(active ? shown : parked)
+  }
 }
 
 function ensureView(id: string): WebContentsView | undefined {
@@ -41,8 +56,14 @@ function ensureView(id: string): WebContentsView | undefined {
   const tab = store.get(id)
   if (!tab) return undefined
   // Page views get no preload and a sandbox, so a page cannot reach the app's IPC.
+  // An agent tab keeps running in the background, so its throttling is off.
   const view = new WebContentsView({
-    webPreferences: { partition: `persist:${tab.profileId}`, sandbox: true, contextIsolation: true }
+    webPreferences: {
+      partition: `persist:${tab.profileId}`,
+      sandbox: true,
+      contextIsolation: true,
+      backgroundThrottling: tab.owner === null
+    }
   })
   const wc = view.webContents
   wc.on('page-title-updated', (_e, title) => {
@@ -60,7 +81,8 @@ function ensureView(id: string): WebContentsView | undefined {
   wc.setWindowOpenHandler(({ url }) => {
     const current = store.get(id)
     const target = toUrl(url)
-    if (current && target) openTab(target, current.profileId, current.groupId, true)
+    // A popup from an agent tab is dropped, so an agent never opens a tab in front of the user.
+    if (current && current.owner === null && target) openTab(target, current.profileId, current.groupId, true)
     return { action: 'deny' }
   })
   win.contentView.addChildView(view)
@@ -82,13 +104,14 @@ function showActive(): void {
   const id = store.activeId
   if (shownId && shownId !== id) lastActive.set(shownId, Date.now())
   shownId = id
-  for (const [tabId, view] of views) view.setVisible(tabId === id)
   if (id) {
     const view = ensureView(id)
-    view?.setVisible(true)
+    layout()
     view?.webContents.focus()
     store.update(id, { sleeping: false })
     lastActive.set(id, Date.now())
+  } else {
+    layout()
   }
   emit()
 }
@@ -98,10 +121,12 @@ function openTab(url: string, profileId: string, groupId: string, reuse: boolean
 }
 
 function closeTab(id: string): void {
+  const wasActive = id === store.activeId
   if (!store.close(id)) return
   destroyView(id)
   lastActive.delete(id)
-  showActive()
+  if (wasActive) showActive()
+  else emit()
 }
 
 function reopen(profileId: string, count: number): void {
@@ -118,6 +143,7 @@ function sleepIdleTabs(): void {
   let changed = false
   for (const [id, view] of views) {
     if (id === store.activeId || view.webContents.isCurrentlyAudible()) continue
+    if (store.get(id)?.owner !== null) continue
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
     destroyView(id)
     store.update(id, { sleeping: true })
@@ -220,10 +246,97 @@ function createWindow(): void {
   })
 }
 
-app.whenReady().then(() => {
-  wireIpc()
-  buildMenu()
-  createWindow()
-  setInterval(sleepIdleTabs, 30_000)
-})
+const WRITE_ENABLED = process.env['SNOWY_AGENT_WRITE'] === '1'
+const grantsFile = () => join(app.getPath('userData'), 'grants.json')
+
+function loadGrants(): Grant[] {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(grantsFile(), 'utf8'))
+    return Array.isArray(parsed) ? (parsed as Grant[]) : []
+  } catch {
+    return []
+  }
+}
+
+const host: Host = {
+  profiles: () => store.snapshot().profiles,
+  tabs: (ids) => {
+    const wanted = new Set(ids)
+    return store
+      .snapshot()
+      .tabs.filter((tab) => wanted.has(tab.id))
+      .map((tab) => ({
+        id: tab.id,
+        profile: tab.profileId,
+        title: tab.title,
+        url: tab.url,
+        owner: tab.owner,
+        sleeping: tab.sleeping
+      }))
+  },
+  newTab(profileId, url, owner) {
+    const group = store.ensureGroup(profileId, `Agent: ${owner}`)
+    const tab = group && store.open(url, profileId, group.id, false, { activate: false, owner })
+    if (!tab) return null
+    ensureView(tab.id)
+    emit()
+    return tab.id
+  },
+  closeTab(id) {
+    if (!store.get(id) || store.get(id)?.owner === null) return false
+    closeTab(id)
+    return true
+  },
+  wc(id) {
+    const tab = store.get(id)
+    if (!tab) return undefined
+    const view = ensureView(id)
+    if (tab.sleeping) {
+      store.update(id, { sleeping: false })
+      emit()
+    }
+    return view?.webContents
+  }
+}
+
+async function confirmConnect(client: string, names: string[], hours: number): Promise<boolean> {
+  // A request must be seen, but it must not pull the window in front of what the user is doing.
+  app.dock?.bounce('critical')
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    buttons: ['Deny', 'Allow'],
+    defaultId: 0,
+    cancelId: 0,
+    message: `Let "${client}" read pages in ${names.join(', ')}?`,
+    detail:
+      'A program on this computer asked to connect and gave this name. snowy cannot verify the name.\n\n' +
+      `It can open tabs in those profiles and read them. ${WRITE_ENABLED ? 'It can also click and type.' : 'It cannot click or type.'} ` +
+      `Access ends in ${hours} hours.`
+  })
+  return response === 1
+}
+
+let agentServer: { stop(): void } | undefined
+
+async function startAgent(): Promise<void> {
+  const grants = new GrantStore(loadGrants())
+  const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
+  agentServer = await startAgentServer(
+    { host, grants, saveGrants, confirmConnect, writeEnabled: WRITE_ENABLED },
+    socketPath()
+  )
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.whenReady().then(async () => {
+    wireIpc()
+    buildMenu()
+    createWindow()
+    await startAgent()
+    setInterval(sleepIdleTabs, 30_000)
+  })
+}
+app.on('before-quit', () => agentServer?.stop())
 app.on('window-all-closed', () => app.quit())
