@@ -15,7 +15,12 @@ export type Tab = {
   audible: boolean
   /** The page's sound is off. A tab an agent opened starts muted. */
   muted: boolean
+  /** For a localhost tab: the repo and branch of the program that serves it, when main could find them. */
+  source: LocalSource | null
 }
+
+/** Where a local server runs from. `branch` is null on a detached HEAD or a repo with no commit. */
+export type LocalSource = { repo: string; branch: string | null }
 
 export type ClosedTab = { url: string; title: string; groupId: string }
 

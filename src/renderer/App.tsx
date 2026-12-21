@@ -19,6 +19,7 @@ import {
   X
 } from 'lucide-react'
 import type { AppState, Tab } from '../shared/types'
+import { localLabel, localPort } from '../shared/local'
 import { NEW_TAB_URL } from '../shared/url'
 import FilesPanel from './FilesPanel'
 import Home from './Home'
@@ -174,6 +175,8 @@ function Sidebar({ state }: { state: AppState }) {
 }
 
 function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
+  const port = localPort(tab.url)
+  const where = port === null ? null : localLabel(port, tab.source)
   return (
     <div
       className={`tab${active ? ' active' : ''}${tab.sleeping ? ' sleeping' : ''}`}
@@ -188,6 +191,11 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
         <Globe size={14} />
       )}
       <span className="title">{tab.title || tab.url}</span>
+      {where && (
+        <span className="where" title={where}>
+          {where}
+        </span>
+      )}
       {tab.audible && (
         <button
           className="icon sound"

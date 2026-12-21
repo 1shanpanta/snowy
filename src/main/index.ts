@@ -7,6 +7,7 @@ import { socketPath } from '../shared/socket'
 import type { AppState, Profile } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { GrantStore, type Grant } from './agent/grants'
+import { localPort, sameSource } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import { startAgentServer, type AgentServer, type ConnectOrigin, type WriteRequest } from './agent/server'
 import type { Host } from './agent/tools'
@@ -14,6 +15,7 @@ import { isInside, listDir, searchFiles } from './files'
 import { COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
+import { lookupLocal } from './local'
 import { createTabSaver, readTabs } from './persist'
 import { askUser } from './prompt'
 import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
@@ -134,7 +136,9 @@ function ensureView(id: string): WebContentsView | undefined {
     if (store.update(id, { title })) emit()
   })
   wc.on('did-navigate', (_e, url) => {
-    if (store.update(id, { url })) emit()
+    if (!store.update(id, { url })) return
+    refreshSource(id)
+    emit()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (isMainFrame && store.update(id, { url })) emit()
@@ -156,6 +160,24 @@ function ensureView(id: string): WebContentsView | undefined {
   return view
 }
 
+/** Looks up the repo and branch behind a localhost tab. It runs off the main loop, and the sidebar updates when the answer comes. */
+function refreshSource(id: string): void {
+  const port = localPort(store.get(id)?.url ?? '')
+  if (port === null) {
+    if (store.get(id)?.source && store.update(id, { source: null })) emit()
+    return
+  }
+  lookupLocal(port).then(
+    (source) => {
+      const tab = store.get(id)
+      if (!tab || localPort(tab.url) !== port || sameSource(tab.source, source)) return
+      store.update(id, { source })
+      emit()
+    },
+    (error: unknown) => console.error('snowy: local server lookup', error)
+  )
+}
+
 function destroyView(id: string): void {
   const view = views.get(id)
   if (!view) return
@@ -175,6 +197,7 @@ function showActive(): void {
     view?.webContents.focus()
     store.update(id, { sleeping: false })
     lastActive.set(id, Date.now())
+    refreshSource(id)
   } else {
     layout()
   }
@@ -546,6 +569,7 @@ function createWindow(): void {
       const profileId = store.activeProfileId()
       store.open(NEW_TAB_URL, profileId, `${profileId}-main`, false)
     }
+    store.snapshot().tabs.forEach((tab) => refreshSource(tab.id))
     showActive()
   })
 }
