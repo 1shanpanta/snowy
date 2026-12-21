@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MENTION_KINDS, MENTION_LABEL_MAX, MENTION_LINKS_MAX } from './mentions'
 
 export type ToolDef = {
   description: string
@@ -66,6 +67,20 @@ export const TOOLS = {
     input: {
       question: z.string().min(1).max(500),
       options: z.array(z.string().min(1).max(80)).max(4).optional()
+    }
+  },
+  mention: {
+    description:
+      'Tell the user about something you made or found: a pull request, task, report, repo or page. The user opens the latest one from the command bar (Open last), and pull requests also queue on Home for review. Put related pages in links, for example the task or a video.',
+    input: {
+      kind: z.enum(MENTION_KINDS),
+      label: z.string().min(1).max(MENTION_LABEL_MAX).describe('Short title the user reads'),
+      url: z.string().min(1).max(2000).describe('http or https URL'),
+      profile: z.string().min(1).optional().describe('Profile ID from list_profiles. Default: your first profile'),
+      links: z
+        .array(z.strictObject({ label: z.string().min(1).max(MENTION_LABEL_MAX), url: z.string().min(1).max(2000) }))
+        .max(MENTION_LINKS_MAX)
+        .optional()
     }
   },
   action_status: {

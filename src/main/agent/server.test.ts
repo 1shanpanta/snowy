@@ -258,3 +258,32 @@ describe('revoke', () => {
     admin.close()
   })
 })
+
+describe('mention', () => {
+  const pr = { kind: 'pr', label: 'Fix login', url: 'https://github.com/a/b/pull/1' }
+
+  it('puts the mention on the board in the first granted space', async () => {
+    const { live } = await pair('claude-code')
+    const links = [{ label: 'Task', url: 'https://tasks.test/1' }]
+    expect(await live.send('mention', { ...pr, links })).toMatchObject({ ok: true, result: { profile: 'a' } })
+    expect(agents.mentions()).toMatchObject([{ client: 'claude-code', kind: 'pr', label: 'Fix login', profile: 'a', links }])
+  })
+
+  it('refuses a space outside the grant, a bad url and unknown fields', async () => {
+    const { live } = await pair('claude-code')
+    expect((await live.send('mention', { ...pr, profile: 'bank' })).ok).toBe(false)
+    expect((await live.send('mention', { ...pr, url: 'javascript:alert(1)' })).ok).toBe(false)
+    expect((await live.send('mention', { ...pr, kind: 'video' })).ok).toBe(false)
+    expect((await live.send('mention', { ...pr, extra: 1 })).ok).toBe(false)
+    expect(agents.mentions()).toEqual([])
+  })
+
+  it('forgets the mentions of a revoked client', async () => {
+    const { live } = await pair('claude-code')
+    await live.send('mention', pr)
+    const admin = await Peer.open(path)
+    await admin.send('revoke', { client: 'claude-code' })
+    expect(agents.mentions()).toEqual([])
+    admin.close()
+  })
+})

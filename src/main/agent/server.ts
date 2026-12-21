@@ -4,10 +4,12 @@ import net from 'node:net'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 import { isTool, TOOLS, type WireRequest, type WireResponse } from '../../shared/tools'
+import type { Mention } from '../../shared/mentions'
 import { lineSplitter } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
 import { WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
+import { MentionBoard } from './mentions'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
@@ -108,6 +110,8 @@ export type AgentServer = {
   /** The agents that can use this tab now. */
   sharedWith(tabId: string): string[]
   questions(): Question[]
+  /** What agents mentioned, newest first. */
+  mentions(): Mention[]
   answer(id: string, reply: Reply): boolean
 }
 
@@ -117,6 +121,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   let lastDenied = 0
   let paused = false
   const board = new QuestionBoard(() => deps.onChange())
+  const mentions = new MentionBoard(() => deps.onChange())
   const activity = new Map<string, { step: string | null; lastAt: number }>()
   const stopped = new Set<string>()
 
@@ -179,6 +184,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     stopped.delete(client)
     activity.delete(client)
     board.drop(client)
+    mentions.drop(client)
     for (const [conn, session] of open) if (session.current?.client === client) conn.destroy()
     deps.onChange()
     return { revoked }
@@ -242,7 +248,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
           requireWrite,
           pace: (site, guarded) => state.pacer.pace(site, guarded),
-          askUser
+          askUser,
+          mention: (draft) => mentions.add(current.client, draft)
         })
       } finally {
         note(current.client, null)
@@ -336,6 +343,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         },
         sharedWith: (tabId) => [...clients].filter(([, state]) => state.scope.has(tabId)).map(([client]) => client),
         questions: () => board.list(),
+        mentions: () => mentions.list(),
         answer: (id, reply) => board.answer(id, reply),
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {

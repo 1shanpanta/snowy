@@ -1,8 +1,10 @@
 import type { WebContents } from 'electron'
 import type { ToolName } from '../../shared/tools'
+import type { Mention } from '../../shared/mentions'
 import type { Reply } from '../../shared/types'
 import { httpUrl } from '../../shared/url'
 import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef } from './cdp'
+import { prepareMention, type MentionDraft, type MentionInput } from './mentions'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { siteFacts } from './sites'
@@ -46,6 +48,8 @@ export type Hooks = {
   /** Resolves after a random pause, or throws when the site is over its per-minute cap. */
   pace: (site: string, guarded: boolean) => Promise<void>
   askUser: (question: string, options: string[]) => Promise<Reply>
+  /** Puts a checked mention on the user's board. */
+  mention: (draft: MentionDraft) => Mention
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
@@ -69,7 +73,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, pace, askUser }: Hooks
+  { requireWrite, pace, askUser, mention }: Hooks
 ): Promise<unknown> {
   const tabArg = (): { id: string; wc: WebContents } => {
     const id = String(args['tabId'])
@@ -143,6 +147,13 @@ export async function callTool(
     case 'ask_user': {
       const options = Array.isArray(args['options']) ? args['options'].map(String) : []
       return askUser(String(args['question']), options)
+    }
+    case 'mention': {
+      // The server checked the shape against the tool schema.
+      const prepared = prepareMention(args as MentionInput, session.profiles)
+      if (!prepared.ok) throw new ToolError(prepared.error)
+      const { id, profile } = mention(prepared.draft)
+      return { id, profile }
     }
     case 'action_status': {
       const found = results.get(String(args['actionId']))
