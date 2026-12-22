@@ -368,6 +368,14 @@ describe('the address of a tab', () => {
   })
 })
 
+it('tells the window which space to use when no tab is open', async () => {
+  putTabs(saved('a', A), saved('w', B, 'work'))
+  await start()
+  ipc('activate', 'w')
+  ipc('close', 'w')
+  expect(state()).toMatchObject({ activeTabId: null, activeProfileId: 'work' })
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()

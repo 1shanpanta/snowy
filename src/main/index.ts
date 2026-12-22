@@ -206,6 +206,7 @@ const appState = (): AppState => ({
   agentsStopped,
   update,
   home: homeOpen,
+  activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
   devices: devicesOpen,
   agents: agentServer?.agents() ?? [],

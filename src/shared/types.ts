@@ -83,6 +83,8 @@ export type AppState = TabState & {
   /** A newer release than this app, or null. The sidebar shows a button for it. */
   update: UpdateInfo | null
   home: boolean
+  /** The space of the tab in front, or the last one used when no tab is open. */
+  activeProfileId: string
   inspect: InspectState
   /** The Devices panel is open. It fills the page area, like Home. */
   devices: boolean

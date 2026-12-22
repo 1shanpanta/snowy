@@ -245,6 +245,12 @@ describe('spaces', () => {
     expect(store.removeProfile('personal')).toBeNull()
     expect(store.snapshot().profiles).toHaveLength(1)
   })
+  it('stays in a space after its last tab closes', () => {
+    const tab = store.open('https://a.com', 'work', 'work-main', false)!
+    store.close(tab.id)
+    expect(store.activeProfileId()).toBe('work')
+    expect(store.reopen(store.activeProfileId(), 1).map((t) => t.url)).toEqual(['https://a.com'])
+  })
   it('never gives a new space the id of a deleted one', () => {
     store.removeProfile('work')
     expect(store.addProfile('Work')?.id).toBe('work-2')

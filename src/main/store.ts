@@ -16,6 +16,8 @@ type TabPatch = Partial<Pick<Tab, 'url' | 'title' | 'favicon' | 'sleeping' | 'au
 export class TabStore {
   private tabs: Tab[] = []
   private activeTabId: string | null = null
+  /** The space of the tab whose close left no tab on screen. */
+  private lastProfileId: string | null = null
   private closed = new Map<string, ClosedTab[]>()
 
   private profiles: Profile[]
@@ -75,10 +77,11 @@ export class TabStore {
     return this.tabs.find((tab) => tab.id === id)
   }
 
-  /** The profile of the active tab, else the first profile. */
+  /** The profile of the active tab, else the last one used, else the first. */
   activeProfileId(): string {
     const active = this.activeTabId ? this.get(this.activeTabId) : undefined
-    return active?.profileId ?? this.profiles[0]?.id ?? ''
+    const last = this.profiles.find((p) => p.id === this.lastProfileId)
+    return active?.profileId ?? last?.id ?? this.profiles[0]?.id ?? ''
   }
 
   /** An agent opens with `activate: false` so it never takes focus from the user. */
@@ -130,6 +133,7 @@ export class TabStore {
       const next =
         siblings[at + 1] ?? siblings[at - 1] ?? this.tabs.filter((o) => o.profileId === tab.profileId).at(-1)
       this.activeTabId = next?.id ?? null
+      if (!next) this.lastProfileId = tab.profileId
     }
     return tab
   }
