@@ -1,5 +1,5 @@
 import type { WebContents } from 'electron'
-import { withCdp } from './cdp'
+import { withCdp, type Confirm } from './cdp'
 import type { OutlineEntry } from './outline'
 
 const TEXT_ROLES = new Set(['textbox', 'searchbox', 'spinbutton'])
@@ -33,7 +33,7 @@ const FOCUS_AND_MASK = `function () {
  * Puts the value in the field through the debugger. Returns false, with nothing typed, when the
  * element is not an input or takes no focus. The value is never logged and goes nowhere but into the page.
  */
-export async function fillSecret(wc: WebContents, ref: number, value: string, confirm: () => void): Promise<boolean> {
+export async function fillSecret(wc: WebContents, ref: number, value: string, confirm: Confirm): Promise<boolean> {
   const refs = filled.get(wc) ?? new Set<number>()
   filled.set(wc, refs)
   // Marked first, so the value stays hidden even if a later step fails after the text landed.
@@ -42,7 +42,7 @@ export async function fillSecret(wc: WebContents, ref: number, value: string, co
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
     const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
-    confirm()
+    await confirm(send)
     const focused = (await send('Runtime.callFunctionOn', {
       objectId: object.objectId,
       functionDeclaration: FOCUS_AND_MASK,

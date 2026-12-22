@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeviceInfo } from '../../shared/devices'
 import { callDeviceTool, type DeviceAccess } from './device-tools'
+import { setWatched } from './pointer'
 import type { Stops } from './stops'
 import { Peer, Rig, tick } from './test-kit'
 
@@ -31,14 +32,15 @@ describe('a click that waits when access ends', () => {
     expect(rig.page.writes).toHaveLength(1)
   })
 
-  it('never runs when the stop comes while it waits for its turn on the tab', async () => {
+  it('never runs when the stop comes while the pointer glides to the element', async () => {
     const live = await rig.agent()
-    rig.page.outlineDelay = 200
-    void live.send('read_page', { tabId: 'tab' })
+    setWatched(() => true)
     void live.send('click', { tabId: 'tab', ref: 7 })
-    await tick(30)
+    await tick(100)
     rig.agents.setPaused(true)
     await tick(600)
+    setWatched(() => false)
+    expect(rig.page.calls.map((call) => call.method)).toContain('DOM.getContentQuads')
     expect(rig.page.writes).toEqual([])
   })
 })

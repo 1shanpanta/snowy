@@ -53,6 +53,8 @@ export class FakeField extends FakeInput {
 export class FakePage extends EventEmitter {
   id = 1
   url = 'https://a.test/form'
+  /** Chromium gives each loaded document its own loader id. */
+  loaderId = 1
   title = 'Test page'
   fields = new Map<number, FakeField>()
   focused: FakeField | null = null
@@ -69,6 +71,7 @@ export class FakePage extends EventEmitter {
   executeJavaScript = async () => false
   loadURL = async (url: string) => {
     this.url = url
+    this.loaderId++
     this.emit('did-stop-loading')
   }
 
@@ -97,6 +100,7 @@ export class FakePage extends EventEmitter {
         const wantsText = String(params?.['expression']).includes('innerText')
         return { result: { value: wantsText ? ['Page text', ...editable].join('\n') : 1280 } }
       }
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: String(this.loaderId) } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }
       if (method === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
       if (method === 'Page.getLayoutMetrics') {

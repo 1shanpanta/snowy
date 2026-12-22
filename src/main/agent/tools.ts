@@ -7,7 +7,19 @@ import { httpUrl } from '../../shared/url'
 import { DeviceError } from '../devices/types'
 import { AttachError, readAttachmentText, verifyAttached } from './attachment-files'
 import type { Attachment } from './attachments'
-import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef, uploadFile } from './cdp'
+import {
+  clickRef,
+  navigateAndWait,
+  pageState,
+  pageText,
+  readDocument,
+  readOutline,
+  screenshotPage,
+  typeRef,
+  uploadFile,
+  withCdp,
+  type Confirm
+} from './cdp'
 import { callDeviceTool, type DeviceAccess, type RequireDevice } from './device-tools'
 import type { InboxItem } from './inbox'
 import { prepareMention, type MentionDraft, type MentionInput } from './mentions'
@@ -163,7 +175,19 @@ export async function callTool(
   const stillAllowed = (tabId: string): void => {
     if (gone.aborted || !session.allows(tabId)) throw new ToolError('The user ended the access. Nothing was done.')
   }
-  const stateOf = (wc: WebContents) => pageState(wc, (outline) => hideSecrets(wc, outline))
+  /**
+   * Holds the document and site of the tab as the call starts. The write reads both again in its CDP slot, so
+   * an approval or a secret never lands on another page. A new call asks for the guard of the new site.
+   */
+  const confirmFor = async (tabId: string, wc: WebContents): Promise<Confirm> => {
+    const seen = await withCdp(wc, (send) => readDocument(send, wc))
+    return async (send) => {
+      const now = await readDocument(send, wc)
+      stillAllowed(tabId)
+      if (now !== seen) throw new ToolError('The page changed. Call read_page again.')
+    }
+  }
+  const stateOf =(wc: WebContents) => pageState(wc, (outline) => hideSecrets(wc, outline))
   const attached =(name: string): Attachment => {
     const file = attachments.find(name)
     if (!file) throw new ToolError('No attached file has that name. Call attached_files.')
@@ -222,23 +246,23 @@ export async function callTool(
     }
     case 'click': {
       const { id, wc } = tabArg()
+      const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
-      const confirm = () => stillAllowed(id)
       await requireWrite(() => describeWrite(tool, wc, args), site.guard)
-      confirm()
+      stillAllowed(id)
       await pace(site.host, site.guard !== null)
-      confirm()
+      stillAllowed(id)
       await clickRef(wc, Number(args['ref']), session.client, confirm)
       return stateOf(wc)
     }
     case 'type': {
       const { id, wc } = tabArg()
+      const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
-      const confirm = () => stillAllowed(id)
       await requireWrite(() => describeWrite(tool, wc, args), site.guard)
-      confirm()
+      stillAllowed(id)
       await pace(site.host, site.guard !== null)
-      confirm()
+      stillAllowed(id)
       await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client, confirm)
       return stateOf(wc)
     }
@@ -253,12 +277,12 @@ export async function callTool(
     case 'upload_file': {
       const { id, wc } = tabArg()
       const file = attached(String(args['name']))
+      const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
-      const confirm = () => stillAllowed(id)
       await requireWrite(async () => `Upload "${clip(file.name, 60)}" to ${site.host || 'this page'}`, site.guard)
-      confirm()
+      stillAllowed(id)
       await pace(site.host, site.guard !== null)
-      confirm()
+      stillAllowed(id)
       // The user may have taken a while to answer, so the file is checked again right before it moves.
       await refusal(() => verifyAttached(file))
       const outcome = await uploadFile(wc, Number(args['ref']), file.path, session.client, confirm)
@@ -285,7 +309,8 @@ export async function callTool(
     case 'request_secret': {
       const { id, wc } = tabArg()
       const ref = Number(args['ref'])
-      const field = (await readOutline(wc)).find((entry) => entry.ref === ref)
+      const confirm = await confirmFor(id, wc)
+      const field =(await readOutline(wc)).find((entry) => entry.ref === ref)
       if (!field || !isTextField(field.role)) {
         throw new ToolError('That ref is not a text field. Call read_page for the refs.')
       }
@@ -296,7 +321,7 @@ export async function callTool(
         label: String(args['label'])
       })
       if (value === null) return { filled: false, reason: 'The user did not enter a value.' }
-      if (!(await fillSecret(wc, ref, value, () => stillAllowed(id)))) {
+      if (!(await fillSecret(wc, ref, value, confirm))) {
         throw new ToolError('That field is not an input or takes no focus, so nothing was typed.')
       }
       return { filled: true }

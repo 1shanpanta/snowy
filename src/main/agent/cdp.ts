@@ -3,8 +3,15 @@ import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
+import { siteFacts } from './sites'
 
 type Send = (method: string, params?: object) => Promise<any> // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/**
+ * Every write takes a `confirm` that runs right before the input, inside the CDP slot, and throws when the
+ * write must not happen any more. A write can wait behind a card, a pause and other work on the tab.
+ */
+export type Confirm = (send: Send) => Promise<void>
 
 const AGENT_VIEWPORT = { width: 1280, height: 800 }
 const chains = new Map<number, Promise<unknown>>()
@@ -44,6 +51,12 @@ export function withCdp<T>(wc: WebContents, fn: (send: Send) => Promise<T>): Pro
     if (chains.get(wc.id) === next) chains.delete(wc.id)
   }).catch(() => undefined)
   return next
+}
+
+/** Which document the tab shows, and on which site. A load or a move to another site changes it. */
+export async function readDocument(send: Send, wc: WebContents): Promise<string> {
+  const { frameTree } = (await send('Page.getFrameTree')) as { frameTree: { frame: { loaderId: string } } }
+  return `${frameTree.frame.loaderId} ${siteFacts(wc.getURL()).host}`
 }
 
 export async function readOutline(wc: WebContents): Promise<OutlineEntry[]> {
@@ -172,11 +185,7 @@ async function showPointer(wc: WebContents, at: { x: number; y: number }, who: s
   if (isWatched(wc)) await sleep(CURSOR_GLIDE_MS)
 }
 
-/**
- * Every write takes a `confirm` that runs right before the input, inside the CDP slot, and throws when the
- * write must not happen any more. A write can wait behind other work on the tab.
- */
-export async function clickRef(wc: WebContents, ref: number, who: string, confirm: () => void): Promise<void> {
+export async function clickRef(wc: WebContents, ref: number, who: string, confirm: Confirm): Promise<void> {
   await withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -185,7 +194,7 @@ export async function clickRef(wc: WebContents, ref: number, who: string, confir
     if (!point) throw new Error('That element has no visible box')
     const { x, y } = point
     await showPointer(wc, point, who)
-    confirm()
+    await confirm(send)
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
     emitAgentEvent(wc, { kind: 'click' })
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
@@ -206,7 +215,7 @@ export async function uploadFile(
   ref: number,
   path: string,
   who: string,
-  confirm: () => void
+  confirm: Confirm
 ): Promise<UploadOutcome> {
   const outcome = await withCdp(wc, async (send): Promise<UploadOutcome> => {
     await send('DOM.enable')
@@ -227,8 +236,8 @@ export async function uploadFile(
     // A hidden input has no box, and the pointer only decorates the action.
     const point = await boxCenter(send, ref).catch(() => null)
     if (point) await showPointer(wc, point, who)
-    confirm()
-    await send('DOM.setFileInputFiles',{ files: [path], backendNodeId: ref })
+    await confirm(send)
+    await send('DOM.setFileInputFiles', { files: [path], backendNodeId: ref })
     const held = await send('Runtime.callFunctionOn', {
       objectId,
       functionDeclaration: 'function(){return Array.from(this.files, (file) => file.name)}',
@@ -247,7 +256,7 @@ export async function typeRef(
   text: string,
   submit: boolean,
   who: string,
-  confirm: () => void
+  confirm: Confirm
 ): Promise<void> {
   await withCdp(wc, async (send) => {
     await send('DOM.enable')
@@ -257,7 +266,7 @@ export async function typeRef(
     const point = await boxCenter(send, ref).catch(() => null)
     if (point) await showPointer(wc, point, who)
     const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
-    confirm()
+    await confirm(send)
     await send('Runtime.callFunctionOn', {
       objectId: object.objectId,
       functionDeclaration: 'function(){this.focus(); if (typeof this.select === "function") this.select()}'

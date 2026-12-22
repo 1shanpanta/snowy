@@ -36,7 +36,7 @@ it('gives the same outline hash for two different secrets', async () => {
 it('masks a password field too, so Show password does not put the secret in a screenshot', async () => {
   const page = new FakePage()
   const field = page.add(7, 'password')
-  expect(await fillSecret(page.wc, 7, 'hunter2', () => undefined)).toBe(true)
+  expect(await fillSecret(page.wc, 7, 'hunter2', async () => undefined)).toBe(true)
   // The page's own Show password button does this.
   field.type = 'text'
   expect(field.css['-webkit-text-security']).toBe('disc')
