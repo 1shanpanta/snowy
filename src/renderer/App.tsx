@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,6 +11,7 @@ import {
   Globe,
   House,
   Layers,
+  PanelLeft,
   Pause,
   Plus,
   RotateCw,
@@ -44,12 +45,19 @@ export default function App() {
 
 function Shell({ state }: { state: AppState }) {
   const active = state.tabs.find((tab) => tab.id === state.activeTabId)
+  const sidebar = useRef<HTMLElement>(null)
+  // Before the browser drops the focus of the hidden field, which it does at the next frame.
+  useLayoutEffect(() => {
+    if (!state.sidebar && sidebar.current?.contains(document.activeElement)) window.snowy.focusPage()
+  }, [state.sidebar])
   return (
-    <div className="app">
-      <Sidebar state={state} />
+    <div className={state.sidebar ? 'app' : 'app no-sidebar'}>
+      {/* Hidden with CSS, so open folders and collapsed spaces are still there when it shows again. */}
+      <Sidebar state={state} ref={sidebar} />
       <Toolbar state={state} active={active} profileId={state.activeProfileId} />
       {state.home && <Home state={state} />}
       {state.devices && <DeviceScreen />}
+      <Toast />
       <DownloadToast toast={state.toast} />
     </div>
   )
@@ -88,7 +96,7 @@ function NameInput({
   )
 }
 
-function Sidebar({ state }: { state: AppState }) {
+function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement | null> }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -102,8 +110,12 @@ function Sidebar({ state }: { state: AppState }) {
   const bookmarkProfile = state.activeProfileId
   const bookmarkGroup = activeTab?.groupId ?? `${bookmarkProfile}-main`
   return (
-    <aside className="sidebar">
-      <div className="sidebar-top" />
+    <aside className="sidebar" ref={ref}>
+      <div className="sidebar-top">
+        <button className="icon" aria-label="Hide sidebar" title="Hide sidebar" onClick={() => window.snowy.setSidebar(false)}>
+          <PanelLeft size={16} />
+        </button>
+      </div>
       {/* Outside the views, so Home is one click away in Tabs, Files and Devices alike. */}
       <div className="home-wrap">
         <button className={`home-row${state.home ? ' active' : ''}`} onClick={() => window.snowy.setHome(!state.home)}>
@@ -192,7 +204,6 @@ function Sidebar({ state }: { state: AppState }) {
         )}
       </nav>
       )}
-      <Toast />
       {state.update && (
         <button
           className="update"
@@ -323,6 +334,12 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
 
   return (
     <header className="toolbar">
+      {!state.sidebar && (
+        <button className="icon show-sidebar" aria-label="Show sidebar" title="Show sidebar" onClick={() => window.snowy.setSidebar(true)}>
+          <PanelLeft size={16} />
+          {state.questions.length > 0 && <span className="badge">{state.questions.length}</span>}
+        </button>
+      )}
       <button className="icon" aria-label="Back" disabled={!active} onClick={() => active && window.snowy.back(active.id)}>
         <ArrowLeft size={16} />
       </button>
@@ -373,6 +390,12 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
         Reopen
         <span className="count">{closedCount}</span>
       </button>
+      {!state.sidebar && state.agentsStopped && (
+        <button className="reopen on" title="Agents are stopped" onClick={() => window.snowy.resumeAgents()}>
+          <Pause size={14} />
+          Resume
+        </button>
+      )}
     </header>
   )
 }

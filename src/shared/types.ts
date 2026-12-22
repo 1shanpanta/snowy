@@ -90,6 +90,8 @@ export type AppState = TabState & {
   inspect: InspectState
   /** The Devices panel is open. It fills the page area, like Home. */
   devices: boolean
+  /** False when the user hid the sidebar. The page area then takes the whole window width. */
+  sidebar: boolean
   agents: AgentInfo[]
   questions: Question[]
   toast: DownloadToast | null
@@ -120,6 +122,9 @@ export type SnowyApi = {
   resumeAgents(): void
   setHome(open: boolean): void
   setDevices(open: boolean): void
+  setSidebar(shown: boolean): void
+  /** Gives the keyboard to the page of the tab in front. */
+  focusPage(): void
   answerQuestion(id: string, reply: Reply): void
   /** Puts the text of an open question on the clipboard. Gives false when the question is gone. */
   copyQuestion(id: string): Promise<boolean>

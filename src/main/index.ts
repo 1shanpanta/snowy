@@ -44,7 +44,7 @@ import { wireFileMenu } from './file-menu'
 import { lookupLocal } from './local'
 import { perFrame } from './per-frame'
 import { guardPermissions } from './permissions'
-import { createTabSaver, readTabs, setAside, writeFileAtomic } from './persist'
+import { createTabSaver, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
@@ -138,6 +138,9 @@ let update: UpdateInfo | null = null
 // Home is the first screen. Opening or activating a tab replaces it.
 let homeOpen = true
 let devicesOpen = false
+const sidebarFile = () => join(app.getPath('userData'), 'sidebar.json')
+let sidebarShown = readSidebar(sidebarFile())
+const sidebarWidth = () => (sidebarShown ? SIDEBAR_W : 0)
 let agentServer: AgentServer | undefined
 const devices = startDevices(() => win)
 
@@ -220,6 +223,7 @@ const appState = (): AppState => ({
   activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
   devices: devicesOpen,
+  sidebar: sidebarShown,
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? [],
   toast: downloads.toast(),
@@ -311,7 +315,8 @@ const covered = (): boolean => homeOpen || devicesOpen
 
 function pageArea(): Rectangle {
   const { width, height } = win.getContentBounds()
-  return { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
+  const left = sidebarWidth()
+  return { x: left, y: TOOLBAR_H, width: width - left, height: height - TOOLBAR_H }
 }
 
 /** Left of the window, out of sight. */
@@ -362,7 +367,8 @@ function placeOverlay(): void {
   const wc = watchedAgentTab()?.webContents
   if (!wc || win.isMinimized()) return overlay.place(null)
   const c = win.getContentBounds()
-  overlay.place({ x: c.x + SIDEBAR_W, y: c.y + TOOLBAR_H, width: c.width - SIDEBAR_W, height: c.height - TOOLBAR_H })
+  const left = sidebarWidth()
+  overlay.place({ x: c.x + left, y: c.y + TOOLBAR_H, width: c.width - left, height: c.height - TOOLBAR_H })
   overlay.send({ kind: 'busy', on: busyPages.has(wc.id) })
 }
 
@@ -941,6 +947,13 @@ function wireIpc(): void {
   ipcMain.on('toast:dismiss', (e, id) => {
     if (fromChrome(e) && typeof id === 'number') downloads.dismiss(id)
   })
+  ipcMain.on('sidebar', (e, shown) => {
+    if (fromChrome(e) && typeof shown === 'boolean') setSidebar(shown)
+  })
+  // Hiding the sidebar takes its focused field away, so the keyboard goes to the page.
+  ipcMain.on('focus-page', (e) => {
+    if (fromChrome(e) && !covered() && store.activeId) views.get(store.activeId)?.webContents.focus()
+  })
   ipcMain.on('resume-agents', (e) => {
     if (fromChrome(e)) setAgentsStopped(false)
   })
@@ -1129,7 +1142,27 @@ function buildMenu(): void {
         ]
       },
       { role: 'editMenu' },
-      { role: 'viewMenu' },
+      {
+        label: 'View',
+        // The entries of Electron's viewMenu role, after the sidebar item.
+        submenu: [
+          {
+            label: sidebarShown ? 'Hide Sidebar' : 'Show Sidebar',
+            accelerator: 'Ctrl+Cmd+S',
+            click: () => setSidebar(!sidebarShown)
+          },
+          { type: 'separator' },
+          { role: 'reload' },
+          { role: 'forceReload' },
+          { role: 'toggleDevTools' },
+          { type: 'separator' },
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          { type: 'separator' },
+          { role: 'togglefullscreen' }
+        ]
+      },
       {
         label: 'Agents',
         submenu: [
@@ -1145,6 +1178,18 @@ function buildMenu(): void {
       { role: 'windowMenu' }
     ])
   )
+}
+
+function setSidebar(shown: boolean): void {
+  sidebarShown = shown
+  try {
+    writeFileAtomic(sidebarFile(), String(shown))
+  } catch (error) {
+    console.error('snowy: sidebar file', error)
+  }
+  buildMenu()
+  layout()
+  emit()
 }
 
 /** The kill switch. Stopping cuts every agent at once. Only the user resumes, from inside snowy. */

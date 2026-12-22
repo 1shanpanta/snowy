@@ -157,7 +157,8 @@ export function fakeElectron(fake: FakeElectron) {
     loadURL = async (url: string) => void (this.file = url)
     getContentBounds = () => ({ x: 0, y: 0, width: 1280, height: 800 })
     getBounds = () => this.getContentBounds()
-    setBounds = () => undefined
+    bounds: any
+    setBounds = (bounds: any) => void (this.bounds = bounds)
     setIgnoreMouseEvents = () => undefined
     setAlwaysOnTop = () => undefined
     setVisibleOnAllWorkspaces = () => undefined

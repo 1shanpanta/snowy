@@ -55,6 +55,8 @@ flowchart LR
 3. The window sends small events back through the preload API (`window.snowy`).
 4. Main checks the sender and the arguments of every event before it acts.
 
+A page view covers the window UI below it. When the user hides the sidebar, main moves the page views and the pointer overlay to the left edge. The toolbar then shows the notices, the count of open questions and the Resume button.
+
 ## Sleeping tabs
 
 A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.

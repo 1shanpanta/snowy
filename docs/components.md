@@ -98,4 +98,5 @@
 | Cmd+Shift+S | Send tab to agent |
 | Cmd+Shift+I | Point at an element and send it |
 | Cmd+Option+R | Record tab, or stop |
+| Ctrl+Cmd+S | Hide or show the sidebar |
 | Cmd+Shift+. | Stop all agents |

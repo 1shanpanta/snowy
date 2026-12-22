@@ -9,10 +9,13 @@ const tab = (patch: Partial<Tab>): Tab => ({
 const appState = (patch: Partial<AppState>): AppState => ({
   profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
   tabs: [tab({})], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' },
-  devices: false, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], recording: null, ...patch
+  devices: false, sidebar: true, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], recording: null, ...patch
 })
 
 const navigate = vi.fn()
+const setSidebar = vi.fn()
+const resumeAgents = vi.fn()
+const focusPage = vi.fn()
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -22,7 +25,7 @@ async function openApp(state: AppState) {
   Object.assign(window, {
     snowy: {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
-      commandState: async () => ({ kind: 'ready' })
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage
     },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
@@ -94,6 +97,42 @@ describe('tab icon', () => {
     expect(icons(page.container)).toHaveLength(0)
     await page.act(() => publish(appState({ tabs: [tab({ favicon: 'https://example.com/icon.png' })] })))
     expect(icons(page.container)).toHaveLength(1)
+  })
+})
+
+describe('sidebar', () => {
+  const button = (root: FakeNode, label: string) => findAll(root, (n) => n.getAttribute('aria-label') === label)[0]
+  const resumes = (root: FakeNode) => findAll(root, (n) => n.nodeName === 'BUTTON' && n.textContent === 'Resume')
+  const questions = [{ id: 'q1', client: 'bot', text: 'Which one?', options: [], askedAt: 0 }]
+
+  it('shown, has the hide button, and the toolbar adds nothing', async () => {
+    const page = await openApp(appState({ agentsStopped: true, questions }))
+    await page.act(() => propsOf(button(page.container, 'Hide sidebar')).onClick(event()))
+    expect(setSidebar).toHaveBeenCalledWith(false)
+    expect(button(page.container, 'Show sidebar')).toBeUndefined()
+    expect(resumes(byClass(page.container, 'toolbar')[0]!)).toHaveLength(0)
+  })
+
+  it('hidden, the toolbar shows it again, counts the questions and resumes the agents', async () => {
+    const page = await openApp(appState({ sidebar: false, agentsStopped: true, questions }))
+    expect(byClass(page.container, 'app')[0]!.getAttribute('class')).toBe('app no-sidebar')
+    const toolbar = byClass(page.container, 'toolbar')[0]!
+    const show = button(toolbar, 'Show sidebar')!
+    expect(show.textContent).toBe('1')
+    await page.act(() => propsOf(show).onClick(event()))
+    expect(setSidebar).toHaveBeenCalledWith(true)
+    await page.act(() => propsOf(resumes(toolbar)[0]!).onClick(event()))
+    expect(resumeAgents).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a field in it', 'sidebar', 1],
+    ['the address field', 'address', 0]
+  ])('hiding with the keyboard in %s gives the page the keyboard only for the sidebar', async (_name, where, calls) => {
+    const page = await openApp(appState({}))
+    findAll(byClass(page.container, where)[0]!, (n) => n.nodeName === 'INPUT' || n.nodeName === 'BUTTON')[0]!.focus()
+    await page.act(() => publish(appState({ sidebar: false })))
+    expect(focusPage).toHaveBeenCalledTimes(calls)
   })
 })
 
