@@ -38,8 +38,19 @@ function setup(owner: string | null) {
     session.emit('will-download', {}, item, wc)
     return path
   }
-  return { wc, begin }
+  return { wc, begin, downloads }
 }
+
+it('dismisses a toast by id and ignores a stale id', () => {
+  const { downloads } = setup(null)
+  downloads.announceRecording('/d/a.mp4')
+  const first = downloads.toast()!.id
+  downloads.announceRecording('/d/b.mp4')
+  downloads.dismiss(first)
+  expect(downloads.toast()?.name).toBe('b.mp4')
+  downloads.dismiss(downloads.toast()!.id)
+  expect(downloads.toast()).toBeNull()
+})
 
 it('treats two quick saves of one image both as saves by the user', () => {
   const { wc, begin } = setup('claude-code')

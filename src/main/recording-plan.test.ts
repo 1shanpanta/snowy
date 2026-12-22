@@ -43,15 +43,15 @@ describe('scaledSize', () => {
 
 describe('limitReached', () => {
   it('goes on below both limits', () => {
-    expect(limitReached(RECORD_MAX_MS - 1, RECORD_MAX_BYTES - 1)).toBeNull()
+    expect(limitReached(RECORD_MAX_MS - 1, RECORD_MAX_BYTES - 1)).toBe(false)
   })
 
   it('stops at the time limit', () => {
-    expect(limitReached(RECORD_MAX_MS, 0)).toBe('time')
+    expect(limitReached(RECORD_MAX_MS, 0)).toBe(true)
   })
 
   it('stops at the size limit', () => {
-    expect(limitReached(1000, RECORD_MAX_BYTES)).toBe('size')
+    expect(limitReached(1000, RECORD_MAX_BYTES)).toBe(true)
   })
 })
 

@@ -162,15 +162,9 @@ export function searchBookmarks(list: Bookmark[], query: string, limit: number):
   return out
 }
 
-/** Reads a saved bookmarks.json. A bad file or a bad entry gives fewer bookmarks, never a crash. */
-export function parseSavedBookmarks(text: string): Bookmark[] {
-  let data: unknown
-  try {
-    data = JSON.parse(text)
-  } catch {
-    return []
-  }
-  const list = (data as { bookmarks?: unknown } | null)?.bookmarks
+/** Reads the object from bookmarks.json. A bad entry gives fewer bookmarks, never a crash. */
+export function parseSavedBookmarks(root: Record<string, unknown>): Bookmark[] {
+  const list = root['bookmarks']
   if (!Array.isArray(list)) return []
   const found: Bookmark[] = []
   for (const item of list.slice(0, MAX_BOOKMARKS)) {

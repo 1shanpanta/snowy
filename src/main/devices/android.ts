@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Run } from './exec'
-import { imageInfo } from './imagesize'
+import { imageInfo, PNG_SIGNATURE } from './imagesize'
 import {
   DeviceError,
   requireBooted,
@@ -16,8 +16,6 @@ import {
 
 export type SdkTools = { adb: string; emulator: string | null }
 
-const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47])
-
 /**
  * Finds adb and the emulator binary. ANDROID_HOME or ANDROID_SDK_ROOT names the SDK, and the
  * default macOS folder is the fallback. Without an SDK, adb is looked up on PATH.
@@ -29,16 +27,14 @@ export function locateSdk(env: Record<string, string | undefined>, home: string,
   return { adb: exists(adb) ? adb : 'adb', emulator: exists(emulator) ? emulator : null }
 }
 
-export type AdbEntry = { serial: string; state: string }
-
-/** The emulators from `adb devices`. A phone on a cable is not an emulator, so it is left out. */
-export function parseAdbDevices(out: string): AdbEntry[] {
-  const entries: AdbEntry[] = []
+/** The serials of the ready emulators in `adb devices`. A phone on a cable is not an emulator, so it is left out. */
+export function parseAdbDevices(out: string): string[] {
+  const serials: string[] = []
   for (const line of out.split('\n')) {
     const [serial, state] = line.trim().split(/\s+/)
-    if (serial?.startsWith('emulator-') && state) entries.push({ serial, state })
+    if (serial?.startsWith('emulator-') && state === 'device') serials.push(serial)
   }
-  return entries
+  return serials
 }
 
 /** AVD names from `emulator -list-avds`. A name has no spaces, so an INFO line is not taken for one. */
@@ -48,14 +44,6 @@ export function parseAvdList(out: string): string[] {
     .map((line) => line.trim())
     .filter((line) => /^[\w.-]+$/.test(line))
 }
-
-/** `adb emu avd name` prints the name, then OK. */
-export function parseAvdName(out: string): string {
-  return out.split('\n')[0]?.trim() ?? ''
-}
-
-/** `adb shell getprop sys.boot_completed` prints 1 once the system is up. */
-export const parseBootCompleted = (out: string): boolean => out.trim() === '1'
 
 /**
  * `adb shell` joins the arguments and a shell on the device parses them again, so shell characters
@@ -109,7 +97,7 @@ class AndroidDevice implements Device {
   async frame(): Promise<Frame> {
     const out = await this.adb(['exec-out', 'screencap', '-p'])
     // With more than one display, screencap prints a warning on stdout before the picture.
-    const data = out.subarray(Math.max(0, out.indexOf(PNG_START)))
+    const data = out.subarray(Math.max(0, out.indexOf(PNG_SIGNATURE)))
     return { data, ...imageInfo(data) }
   }
 
@@ -157,11 +145,14 @@ export function androidDriver(
 
   /** The AVD behind each running emulator. An emulator that cannot answer is skipped, not fatal to the list. */
   async function running(): Promise<Map<string, Running>> {
-    const entries = parseAdbDevices((await run(tools.adb, ['devices'])).toString()).filter((e) => e.state === 'device')
+    const serials = parseAdbDevices((await run(tools.adb, ['devices'])).toString())
     const named = await Promise.allSettled(
-      entries.map(async ({ serial }) => {
-        const name = parseAvdName((await run(tools.adb, ['-s', serial, 'emu', 'avd', 'name'])).toString())
-        const booted = parseBootCompleted((await run(tools.adb, ['-s', serial, 'shell', 'getprop', 'sys.boot_completed'])).toString())
+      serials.map(async (serial) => {
+        const adb = async (...args: string[]) => (await run(tools.adb, ['-s', serial, ...args])).toString()
+        // `emu avd name` prints the name, then OK.
+        const name = (await adb('emu', 'avd', 'name')).split('\n')[0]?.trim() ?? ''
+        // The property is 1 once the system is up.
+        const booted = (await adb('shell', 'getprop', 'sys.boot_completed')).trim() === '1'
         return { name, serial, booted }
       })
     )

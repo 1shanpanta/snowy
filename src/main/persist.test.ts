@@ -13,20 +13,11 @@ const state: SavedState = {
   activeTabId: 't2'
 }
 
+const parse = (text: string) => parseTabs(JSON.parse(text) as Record<string, unknown>)
+
 describe('parseTabs', () => {
   it('reads back what serializeTabs wrote', () => {
-    expect(parseTabs(serializeTabs(state))).toEqual(state)
-  })
-
-  it.each([
-    ['empty text', ''],
-    ['bad JSON', '{"version":1,'],
-    ['a list', '[]'],
-    ['null', 'null'],
-    ['the wrong version', JSON.stringify({ version: 2, groups: [], tabs: state.tabs, activeTabId: null })],
-    ['a missing version', JSON.stringify({ groups: [], tabs: state.tabs })]
-  ])('gives an empty restore for %s', (_name, text) => {
-    expect(parseTabs(text)).toEqual({ groups: [], tabs: [], activeTabId: null })
+    expect(parse(serializeTabs(state))).toEqual(state)
   })
 
   it('skips a bad entry and keeps the good ones', () => {
@@ -43,7 +34,7 @@ describe('parseTabs', () => {
       ],
       activeTabId: 'a'
     })
-    const parsed = parseTabs(text)
+    const parsed = parse(text)
     expect(parsed.groups.map((g) => g.name)).toEqual(['Docs'])
     expect(parsed.tabs.map((t) => t.id)).toEqual(['a'])
     expect(parsed.tabs[0]?.title).toBe('ok')
@@ -52,12 +43,12 @@ describe('parseTabs', () => {
   it('keeps a tab with a long address', () => {
     const url = `https://a.com/play/#code/${'x'.repeat(9000)}`
     const long = { ...state, tabs: [{ ...state.tabs[0]!, url }], activeTabId: null }
-    expect(parseTabs(serializeTabs(long)).tabs[0]?.url).toBe(url)
+    expect(parse(serializeTabs(long)).tabs[0]?.url).toBe(url)
   })
 
   it('drops an active id that no saved tab has', () => {
     const text = JSON.stringify({ version: 1, groups: [], tabs: state.tabs, activeTabId: 'ghost' })
-    expect(parseTabs(text).activeTabId).toBeNull()
+    expect(parse(text).activeTabId).toBeNull()
   })
 
   it('keeps only an http favicon and cuts a long title', () => {
@@ -70,7 +61,7 @@ describe('parseTabs', () => {
         { ...tab, id: 'b', favicon: 'https://ok.com/f.ico' }
       ]
     })
-    const [first, second] = parseTabs(text).tabs
+    const [first, second] = parse(text).tabs
     expect(first?.favicon).toBeNull()
     expect(second?.favicon).toBe('https://ok.com/f.ico')
     expect(first?.title.length).toBeLessThan(1000)
@@ -105,13 +96,17 @@ describe('readTabs', () => {
   })
 
   it.each([
+    ['is empty', ''],
     ['is cut off', '{"version":1,"tabs":[{'],
-    ['has another version', serializeTabs(state).replace('"version":1', '"version":2')]
+    ['is a list', '[]'],
+    ['is null', 'null'],
+    ['has another version', serializeTabs(state).replace('"version":1', '"version":2')],
+    ['has no version', JSON.stringify({ groups: [], tabs: state.tabs })]
   ])('keeps a file that %s as .bad', (_name, text) => {
     const file = join(dir, 'tabs.json')
     writeFileSync(file, text)
     const onBad = vi.fn()
-    readTabs(file, onBad)
+    expect(readTabs(file, onBad)).toEqual({ groups: [], tabs: [], activeTabId: null })
     expect(readFileSync(`${file}.bad`, 'utf8')).toBe(text)
     expect(existsSync(file)).toBe(false)
     expect(onBad).toHaveBeenCalledTimes(1)
@@ -147,7 +142,7 @@ describe('createTabSaver', () => {
     expect(reads).toBe(0)
     vi.advanceTimersByTime(500)
     expect(reads).toBe(1)
-    expect(parseTabs(readFileSync(file, 'utf8'))).toEqual(state)
+    expect(parse(readFileSync(file, 'utf8'))).toEqual(state)
     expect(statSync(file).mode & 0o777).toBe(0o600)
   })
 
@@ -166,7 +161,7 @@ describe('createTabSaver', () => {
     expect(() => statSync(file)).toThrow()
     saver.schedule()
     saver.flush()
-    expect(parseTabs(readFileSync(file, 'utf8'))).toEqual(state)
+    expect(parse(readFileSync(file, 'utf8'))).toEqual(state)
   })
 
   it('does not rewrite an unchanged state', () => {

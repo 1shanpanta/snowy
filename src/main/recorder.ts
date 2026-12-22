@@ -1,11 +1,11 @@
 import { BrowserWindow, ipcMain, type WebContents } from 'electron'
 import { existsSync, mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { RECORD_MAX_WIDTH, type Recording, type VideoFormat, type VideoSample } from '../shared/recording'
 import { uniquePath } from './downloads-plan'
 import { mp4 } from './mp4'
 import { delayToNextFrame, hostLabel, limitReached, recordingName, scaledSize } from './recording-plan'
+import { chromePrefs, loadPage } from './window-page'
 
 const JPEG_QUALITY = 85
 
@@ -134,18 +134,11 @@ export class Recorder {
       show: false,
       focusable: false,
       skipTaskbar: true,
-      webPreferences: {
-        preload: join(__dirname, '../preload/recorder.js'),
-        sandbox: true,
-        contextIsolation: true,
-        // The encoder is never visible, and throttling would slow its timers and its video encoder.
-        backgroundThrottling: false
-      }
+      // The encoder is never visible, and throttling would slow its timers and its video encoder.
+      webPreferences: { ...chromePrefs('recorder'), backgroundThrottling: false }
     })
-    const devUrl = process.env['ELECTRON_RENDERER_URL']
     try {
-      if (devUrl) await encoder.loadURL(`${devUrl}/recorder.html`)
-      else await encoder.loadFile(join(__dirname, '../renderer/recorder.html'))
+      await loadPage(encoder, 'recorder')
     } catch (error) {
       encoder.destroy()
       throw error

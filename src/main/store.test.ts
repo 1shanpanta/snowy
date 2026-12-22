@@ -5,14 +5,10 @@ const profiles = [
   { id: 'work', name: 'Work' },
   { id: 'personal', name: 'Personal' }
 ]
-const groups = [
-  { id: 'work-main', profileId: 'work', name: 'Main' },
-  { id: 'personal-main', profileId: 'personal', name: 'Main' }
-]
 
 let store: TabStore
 beforeEach(() => {
-  store = new TabStore(profiles, groups)
+  store = new TabStore(profiles)
 })
 
 describe('open', () => {
@@ -39,25 +35,20 @@ describe('open', () => {
 })
 
 describe('agent tabs', () => {
-  it('opens in the background and records the owner', () => {
+  it('opens muted in the background and records the owner, while a user tab has sound', () => {
     const mine = store.open('https://a.com', 'work', 'work-main', false)!
     const group = store.ensureGroup('work', 'Agent: claude')!
     const tab = store.open('https://b.com', 'work', group.id, false, { activate: false, owner: 'claude' })!
     expect(store.activeId).toBe(mine.id)
     expect(tab.owner).toBe('claude')
     expect(tab.groupId).toBe(group.id)
+    expect(tab.muted).toBe(true)
+    expect(mine.muted).toBe(false)
   })
   it('reuses one group per name and rejects an unknown profile', () => {
     const first = store.ensureGroup('work', 'Agent: claude')
     expect(store.ensureGroup('work', 'Agent: claude')?.id).toBe(first?.id)
     expect(store.ensureGroup('nope', 'Agent: claude')).toBeNull()
-  })
-  it('starts an agent tab muted and a user tab with sound', () => {
-    const mine = store.open('https://a.com', 'work', 'work-main', false)!
-    const group = store.ensureGroup('work', 'Agent: claude')!
-    const agent = store.open('https://b.com', 'work', group.id, false, { activate: false, owner: 'claude' })!
-    expect(agent.muted).toBe(true)
-    expect(mine.muted).toBe(false)
   })
   it('opens a reopened agent tab with sound, because the user owns it now', () => {
     const group = store.ensureGroup('work', 'Agent: claude')!
@@ -142,7 +133,7 @@ describe('save and restore', () => {
     store.update(b.id, { title: 'B', favicon: 'https://b.com/f.ico' })
     store.activate(a.id)
 
-    const fresh = new TabStore(profiles, groups)
+    const fresh = new TabStore(profiles)
     fresh.restore(store.saveState())
     const snap = fresh.snapshot()
     expect(snap.tabs.map((t) => [t.id, t.groupId, t.sleeping, t.owner])).toEqual([
@@ -158,7 +149,7 @@ describe('save and restore', () => {
     const extra = store.ensureGroup('work', 'Reading')!
     store.open('https://a.com', 'work', extra.id, false)
     store.open('https://b.com', 'personal', 'personal-main', false)
-    const fresh = new TabStore([profiles[1]!], [groups[1]!])
+    const fresh = new TabStore([profiles[1]!])
     fresh.restore(store.saveState())
     const snap = fresh.snapshot()
     expect(snap.tabs.map((t) => t.url)).toEqual(['https://b.com'])
@@ -166,7 +157,7 @@ describe('save and restore', () => {
   })
 
   it('puts a tab of a missing group in the first group of its space', () => {
-    const fresh = new TabStore(profiles, groups)
+    const fresh = new TabStore(profiles)
     fresh.restore({
       groups: [],
       tabs: [{ id: 'x', profileId: 'work', groupId: 'gone', url: 'https://a.com', title: '', favicon: null }],
@@ -176,7 +167,7 @@ describe('save and restore', () => {
   })
 
   it('falls back to the last tab when the saved active tab is unknown, and to none when empty', () => {
-    const fresh = new TabStore(profiles, groups)
+    const fresh = new TabStore(profiles)
     fresh.restore({
       groups: [],
       tabs: [
@@ -186,7 +177,7 @@ describe('save and restore', () => {
       activeTabId: 'ghost'
     })
     expect(fresh.activeId).toBe('y')
-    const none = new TabStore(profiles, groups)
+    const none = new TabStore(profiles)
     none.restore({ groups: [], tabs: [], activeTabId: null })
     expect(none.activeId).toBeNull()
   })
@@ -219,7 +210,7 @@ describe('spaces', () => {
   })
   it('does not let a rename leak into the next store', () => {
     store.renameProfile('work', 'Changed')
-    expect(new TabStore(profiles, groups).snapshot().profiles[0]?.name).toBe('Work')
+    expect(new TabStore(profiles).snapshot().profiles[0]?.name).toBe('Work')
   })
   it('removes a space with its tabs, groups and closed tabs', () => {
     const a = store.open('https://a.com', 'work', 'work-main', false)!

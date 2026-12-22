@@ -18,13 +18,8 @@ export const withinRoots = (roots: string[], real: string): boolean =>
 
 /** True when `path` is inside one of `roots` after symlinks and `..` are resolved. */
 export async function isInside(roots: string[], path: string): Promise<boolean> {
-  let real: string
-  try {
-    real = await realpath(path)
-  } catch {
-    return false
-  }
-  return withinRoots(roots, real)
+  const real = await realpath(path).catch(() => null)
+  return real !== null && withinRoots(roots, real)
 }
 
 /** The real path of `path` when it is inside a root, else null. It does not wait, for a caller that must act inside a native event. */

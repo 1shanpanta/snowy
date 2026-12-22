@@ -8,7 +8,6 @@ import {
   mediaMenuTemplate,
   safeFileName,
   sidecarPath,
-  ToastSlot,
   uniquePath
 } from './downloads-plan'
 
@@ -31,7 +30,9 @@ export type DownloadDeps = {
 export class Downloads {
   private hooked = new WeakSet<Session>()
   private agents = new AgentDownloads()
-  private toasts = new ToastSlot()
+  /** The one toast the window shows. A newer download replaces the older toast. */
+  private shown: DownloadToast | null = null
+  private seq = 0
   /** Paths picked but not yet on disk, in lower case: the macOS file system does not tell case apart. */
   private reserved = new Set<string>()
   /** How many saves the user asked for from the menu, per address, that have not started to download. */
@@ -56,11 +57,14 @@ export class Downloads {
   }
 
   toast(): DownloadToast | null {
-    return this.toasts.current()
+    return this.shown
   }
 
+  /** Dismisses only the toast with this id, so a late timer never hides a newer toast. */
   dismiss(id: number): void {
-    if (this.toasts.dismiss(id)) this.deps.onChange()
+    if (this.shown?.id !== id) return
+    this.shown = null
+    this.deps.onChange()
   }
 
   /** A tab recording ended, so the window shows the same toast as a finished download. `path` is null on failure. */
@@ -114,7 +118,8 @@ export class Downloads {
   }
 
   private notify(note: Omit<DownloadToast, 'id'>): void {
-    const { id } = this.toasts.show(note)
+    const id = ++this.seq
+    this.shown = { ...note, id }
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.dismiss(id), TOAST_MS)
     this.deps.onChange()

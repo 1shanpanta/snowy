@@ -6,13 +6,8 @@ import { withinRoots } from './files'
 
 /** The real path of a video file inside a files root, or null for anything else. */
 export async function resolveVideo(roots: string[], path: string): Promise<string | null> {
-  let real: string
-  try {
-    real = await realpath(path)
-  } catch {
-    return null
-  }
-  if (!withinRoots(roots, real) || !isVideoPath(real)) return null
+  const real = await realpath(path).catch(() => null)
+  if (real === null || !withinRoots(roots, real) || !isVideoPath(real)) return null
   return (await stat(real)).isFile() ? real : null
 }
 

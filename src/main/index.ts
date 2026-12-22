@@ -53,7 +53,7 @@ import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
 import { recordingsDir } from './recording-plan'
 import { sendToAgent } from './send'
-import { DEFAULT_SPACES, mainGroups, parseSpaces } from './spaces'
+import { DEFAULT_SPACES, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
 
 const SIDEBAR_W = 240
@@ -115,7 +115,7 @@ function loadRetired(): string[] {
 }
 
 const initialSpaces = loadSpaces()
-const store = new TabStore(initialSpaces, mainGroups(initialSpaces), loadRetired())
+const store = new TabStore(initialSpaces, loadRetired())
 
 store.restore(savedTabs)
 const tabsError = (error: unknown) => console.error('snowy: tabs file', error)

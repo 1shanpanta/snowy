@@ -52,8 +52,8 @@ export function readBookmarksFile(path: string): Bookmark[] {
 }
 
 export function loadBookmarks(file: string, onBad: (error: unknown) => void): Bookmark[] {
-  const text = readSaved(file, 'bookmarks', onBad)
-  return text === null ? [] : parseSavedBookmarks(text)
+  const root = readSaved(file, 'bookmarks', onBad)
+  return root ? parseSavedBookmarks(root) : []
 }
 
 export function saveBookmarks(file: string, list: Bookmark[]): void {

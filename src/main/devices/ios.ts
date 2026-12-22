@@ -47,6 +47,8 @@ const points = (pixels: number, density: number) => String(Math.floor(pixels / d
 class IosDevice implements Device {
   readonly platform = 'ios'
   readonly id: string
+  readonly name: string
+  readonly state: DeviceState
 
   constructor(
     private sim: SimDevice,
@@ -54,14 +56,8 @@ class IosDevice implements Device {
     private densities: Map<string, number>
   ) {
     this.id = `ios:${sim.udid}`
-  }
-
-  get name() {
-    return this.sim.name
-  }
-
-  get state() {
-    return this.sim.state
+    this.name = sim.name
+    this.state = sim.state
   }
 
   // `simctl boot` starts the simulator without Simulator.app, so no window opens.
