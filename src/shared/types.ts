@@ -1,3 +1,4 @@
+import type { ActivityEntry } from './activity'
 import type { Bookmark } from './bookmarks'
 import type { Mention } from './mentions'
 import type { RecipeRun } from './recipes'
@@ -99,6 +100,8 @@ export type AppState = TabState & {
   mentions: Mention[]
   /** Where each agent is in each recipe it reported. */
   recipeRuns: RecipeRun[]
+  /** How many agent actions were ever logged, so it changes on each one. */
+  activity: number
   /** The tab recording that runs now, or null. */
   recording: Recording | null
 }
@@ -143,6 +146,10 @@ export type SnowyApi = {
   copyAgentCommand(kind: string, step: 'connect' | 'mcp'): Promise<boolean>
   /** Opens a mention and its links as tabs in its space, and shows the first. */
   openMention(id: string): void
+  /** The newest 50 agent actions, newest first. */
+  activity(): Promise<ActivityEntry[]>
+  /** Asks where to save the whole activity log as JSON. */
+  saveActivity(): void
   /** Stops one agent now, or lets it connect again. */
   stopAgent(client: string, stop: boolean): void
   /** Tells an agent that waits for a sign-in to go on, for a page that only looked like a login. */
@@ -200,7 +207,7 @@ export type SnowyApi = {
 /** What a card shows. `from` and `folder` are the program's own words, not checked by snowy. */
 export type PromptData =
   | { kind: 'connect'; client: string; profiles: string[]; hours: number; from: string; folder: string }
-  | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null; device: string | null }
+  | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null; device: string | null; from: string[] | null }
   | { kind: 'secret'; client: string; site: string; field: string; label: string }
   | { kind: 'attach'; client: string; name: string; size: number }
 

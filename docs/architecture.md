@@ -112,7 +112,7 @@ sequenceDiagram
 
 ## Write control
 
-Reading is free. A click or type passes these checks in order:
+Reading is free. A link that can carry what was read to another site asks first (see below). A click or type passes these checks in order:
 
 ```mermaid
 flowchart TD
@@ -136,6 +136,8 @@ flowchart TD
 2. **Write gate** (`gate.ts`). The first write shows a card. The user must press and hold for 600 ms. Then the agent may write for 10 minutes. A deny blocks new questions for 30 seconds.
 3. **Guarded sites** (`sites.ts`). Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID have their own gate for each site. A window on one site does not reach another.
 4. **Pacer** (`pacer.ts`). A random pause before each write, and a limit for each minute. Normal sites: 0.3 to 0.9 s and 30 a minute. Guarded sites: 1.5 to 4 s and 8 a minute.
+
+`new_tab` and `navigate` show a card when the address has a query, a hash, a user name, a password or a path over 200 characters, and the agent has read something from another site. Pages on this machine are free. An allow covers that host for the session for 10 minutes, and a deny quiets all hosts for 30 seconds. An open write window on tabs covers ordinary sites, never a guarded one.
 
 ## Spaces
 
@@ -175,6 +177,7 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 - **Sign-in.** `wait_for_signin` shows "waiting on you" on Home until the page leaves the login screen or the user presses Continue. snowy never reads a password.
 - **Secrets.** `request_secret` shows a masked card. snowy types the value into the field. The value never returns to the agent, and `read_page` and `find` hide it.
 - **Mentions.** `mention` puts a PR, task, report, repo or page on a board. Cmd+K, Open last, opens the newest. Pull requests also queue in the Review queue on Home. A mention is accepted only for a space in the agent's grant.
+- **Activity.** `agent/action-log.ts` keeps one entry for each tool call, at most 1000, in memory only. Only the arguments on its allowlist are kept as they are, and a URL loses its query. Home shows the newest 50 and saves all of them as JSON.
 - **Recipes.** A recipe is a file in `recipes/` in the app data folder. `recipe_step` shows progress on Home. A step with `stop` needs `ask_user` first, and the server refuses to jump past it.
 
 ## Local servers

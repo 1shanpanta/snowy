@@ -14,7 +14,7 @@ export const tab = (patch: Partial<Tab> = {}): Tab => ({
 export const appState = (patch: Partial<AppState> = {}): AppState => ({
   profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
   tabs: [tab()], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' },
-  devices: false, sidebar: true, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], recording: null, ...patch
+  devices: false, sidebar: true, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, ...patch
 })
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any

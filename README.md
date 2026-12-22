@@ -38,7 +38,7 @@ flowchart LR
 | **Command bar** | Cmd+K to search, open a tab, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. |
 | **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |
 | **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, add a picture or video to a GitHub pull request comment, open a folder in Cursor or on GitHub, review a video. |
-| **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. A review queue holds the pull requests agents made. |
+| **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. See what agents did, and save it as JSON. A review queue holds the pull requests agents made. |
 | **Send to agent** | Cmd+Shift+S sends a tab. Cmd+Shift+I picks an element and adds a note. |
 | **Sign-in and secrets** | An agent waits while you sign in. It asks for an API key in a masked card, and never sees the value. |
 | **Downloads** | A toast for each download. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
@@ -101,6 +101,7 @@ The installed app asks GitHub for the latest release every 6 hours. The request 
 
 - An agent session sees only the tabs it opened, and the tabs you share with that agent. Right-click a tab to share it. A shared tab runs at full speed while the agent can use it.
 - The first click or type needs a press and hold. It then lasts 10 minutes. Stop All Agents (Cmd+Shift+.) ends it at once.
+- A link that can carry what an agent read to another site asks you first.
 - Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID need their own approval. One approval covers that site for up to 10 minutes.
 - Clicks and typing get a random pause and a limit per minute for each site.
 - Cmd+Q asks first when an agent used snowy in the last 5 minutes.

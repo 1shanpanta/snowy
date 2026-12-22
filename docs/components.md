@@ -33,6 +33,7 @@
 | `cdp.ts` | Chrome debugger calls: outline, text, click, type, screenshot. |
 | `outline.ts` | Turns the accessibility tree into a list of refs. |
 | `gate.ts` | The 10 minute write window. |
+| `action-log.ts` | What each agent did, in memory. Keeps no typed text and no URL query. |
 | `sites.ts` | The list of guarded sites. |
 | `pacer.ts` | Random pause and per-minute limit. |
 | `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
@@ -67,6 +68,7 @@
 | --- | --- |
 | `App.tsx` | Sidebar, spaces, tabs, toolbar. |
 | `Home.tsx` | Agents, questions, the Review queue and recipe progress. |
+| `Activity.tsx` | The list of what the agents did, on Home. |
 | `ReviewQueue.tsx`, `RecipeRuns.tsx` | The two Home lists. |
 | `QuestionText.tsx` | The text of a question card. |
 | `CommandLine.tsx` | A terminal command to copy, and the Copy button that question cards use too. |
@@ -91,7 +93,7 @@
 - **Devices:** `device_list`, `device_screenshot`, `device_tap`, `device_swipe`, `device_type`, `device_key`.
 - **Other:** `action_status`.
 
-`click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools, and need an approval. `device_screenshot` needs the same device approval. Other tools show no approval card, but some change things: `new_tab`, `navigate` and `close_tab` change tabs, and `request_secret` types the value that the user enters.
+`click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools, and need an approval. `device_screenshot` needs the same device approval. `new_tab` and `navigate` show a card only for a link that can carry what was read to another site. Other tools show no approval card, but some change things: `close_tab` changes tabs, and `request_secret` types the value that the user enters.
 
 ## Keyboard
 

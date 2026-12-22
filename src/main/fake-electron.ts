@@ -21,6 +21,8 @@ export type FakeElectron = {
   boxes: any[]
   response: number
   openPaths: string[]
+  /** What the save box returns. Empty is a cancel. */
+  savePath: string
   /** Every write to the clipboard. */
   copied: unknown[]
   clearStorage: () => Promise<void>
@@ -44,6 +46,7 @@ export function resetFake(fake: FakeElectron, dir: string): void {
     boxes: [],
     response: 1,
     openPaths: [],
+    savePath: '',
     copied: [],
     clearStorage: async () => undefined,
     quits: 0,
@@ -242,6 +245,10 @@ export function fakeElectron(fake: FakeElectron) {
       showMessageBox: async (_parent: unknown, options: unknown) => {
         fake.boxes.push(options)
         return { response: fake.response }
+      },
+      showSaveDialog: async (_parent: unknown, options: unknown) => {
+        fake.boxes.push(options)
+        return { canceled: !fake.savePath, filePath: fake.savePath }
       },
       showOpenDialog: async () => ({ canceled: fake.openPaths.length === 0, filePaths: fake.openPaths })
     },

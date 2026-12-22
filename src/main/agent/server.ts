@@ -3,12 +3,15 @@ import { chmodSync, mkdirSync, rmSync } from 'node:fs'
 import net from 'node:net'
 import { dirname } from 'node:path'
 import { z } from 'zod'
-import { isTool, TOOLS, type WireRequest, type WireResponse } from '../../shared/tools'
+import { isTool, TOOLS, type ToolName, type WireRequest, type WireResponse } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
+import type { ActivityEntry } from '../../shared/activity'
 import { clip } from '../../shared/clip'
+import { localPort } from '../../shared/local'
 import { CWD_MAX, lineSplitter, MAX_LINE } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
+import { ActionLog } from './action-log'
 import { type Attachment, type AttachResult, AttachmentStore } from './attachments'
 import { newTurns, type Turns, Unanswered, WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
@@ -18,6 +21,7 @@ import { RecipeRuns, type RecipeLibrary } from './recipes'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
 import { AgentSession, ResultLog } from './session'
+import { carriesData, siteFacts } from './sites'
 import type { Stops } from './stops'
 import type { RequireDevice } from './device-tools'
 import { callTool, ToolError, type Host, type RequireWrite, type SecretField } from './tools'
@@ -40,6 +44,25 @@ function tabSites(tabs: { url: string }[]): string[] {
     }
   })
   return [...new Set(hosts.filter(Boolean))]
+}
+
+/**
+ * Adds the sites one call shows the agent to `read`, the newest last: the site of its tab, and those its
+ * reply names. `reply` is absent before the call runs.
+ */
+function noteRead(read: Set<string>, tool: ToolName, tabUrl: string | undefined, reply?: unknown): void {
+  // A navigate replies with the new page only, so the page it leaves was not read.
+  if (tool === 'close_tab' || (tool === 'navigate' && reply === undefined)) return
+  const { url, items = [] } = (reply ?? {}) as { url?: string; items?: { url: string }[] }
+  const listed = tool === 'list_tabs' && Array.isArray(reply) ? (reply as { url: string }[]) : items
+  const sites = [tabUrl, url, ...listed.map((page) => page.url)].map((page) =>
+    page === undefined || localPort(page) !== null ? '' : siteFacts(page).host
+  )
+  if (tool === 'read_attachment' && reply !== undefined) sites.push('an attached file')
+  for (const site of sites.filter(Boolean)) {
+    read.delete(site)
+    read.add(site)
+  }
 }
 
 /** A short line for Home: what the agent is doing right now. */
@@ -96,6 +119,8 @@ export type WriteRequest = {
   guard: string | null
   /** The name of the device this approval covers, or null for a window on tabs. */
   device: string | null
+  /** For a link: what the agent read, the newest first, without the target. Null for any other action. */
+  from: string[] | null
 }
 
 /** What the program says about itself. snowy cannot check it, so the box labels it as a claim. */
@@ -114,8 +139,10 @@ type ClientState = {
   shared: Set<string>
   /** By session id, the least recently used first. */
   sessions: Map<string, SessionState>
-  /** By the same keys as the gates. */
+  /** By the same keys as the gates. All `open` gates share one. */
   turns: Map<string, Turns>
+  /** The sites the agent has read. Per client, because a caller picks its session id. */
+  read: Set<string>
   results: ResultLog
   pacer: Pacer
   /** True while a secret card is open for this client, so an agent cannot stack cards. */
@@ -195,6 +222,10 @@ export type AgentServer = {
   mentions(): Mention[]
   /** Where each agent is in each recipe it reported. */
   recipeRuns(): RecipeRun[]
+  /** What the agents did, newest first. */
+  activity(count?: number): ActivityEntry[]
+  /** How many actions were ever logged. */
+  activityTotal(): number
   answer(id: string, reply: Reply): boolean
   /**
    * Puts something the user sent in an agent's inbox. False when the agent has no access to the
@@ -212,6 +243,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const waits = new WaitBoard(() => deps.onChange())
   const mentions = new MentionBoard(() => deps.onChange())
   const runs = new RecipeRuns(() => deps.onChange())
+  const actions = new ActionLog(() => deps.onChange())
   /** `steps` holds one line per call that runs, the newest last. */
   const activity = new Map<string, { steps: string[]; lastAt: number }>()
   // Home lists only agents with a grant, so a stop with no grant left could never be resumed.
@@ -236,6 +268,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         shared: new Set(),
         sessions: new Map(),
         turns: new Map(),
+        read: new Set(),
         results: new ResultLog(),
         pacer: new Pacer(),
         secretOpen: false,
@@ -406,29 +439,51 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       const actionId = randomUUID()
       const state = stateFor(current.client)
       const session = useSession(state, current.id)
-      const gateFor = (key: string): WriteGate => {
-        const turns = state.turns.get(key) ?? newTurns()
-        state.turns.set(key, turns)
+      const gateFor = (key: string, turnsKey = key): WriteGate => {
+        const turns = state.turns.get(turnsKey) ?? newTurns()
+        state.turns.set(turnsKey, turns)
         const gate = session.gates.get(key) ?? new WriteGate(Date.now, turns)
         session.gates.set(key, gate)
         return gate
       }
       /** A card for an agent that has gone would wait for nobody, so none opens. */
-      const approve = async (request: Pick<WriteRequest, 'what' | 'sites' | 'guard' | 'device'>): Promise<boolean> => {
+      const approve = async (request: Pick<WriteRequest, 'what' | 'sites' | 'guard' | 'device' | 'from'>): Promise<boolean> => {
         if (gone.aborted) throw new Unanswered()
         const full = { client: current.client, minutes: WRITE_WINDOW_MS / 60_000, ...request }
         const allowed = await deps.confirmWrite(full, gone)
         if (gone.aborted) throw new Unanswered()
         return allowed
       }
-      const requireWrite: RequireWrite = (describe, guard) =>
-        gateFor(guard ? `site ${guard}` : 'tabs').require(async () => {
+      let approval: ActivityEntry['approval']
+      const requireWrite: RequireWrite = async (describe, guard) => {
+        approval = await gateFor(guard ? `site ${guard}` : 'tabs').require(async () => {
           const what = await describe()
           const sites = guard ? [guard] : tabSites(deps.host.tabs(current.tabs))
-          return approve({ what, sites, guard, device: null })
+          return approve({ what, sites, guard, device: null, from: null })
         })
-      const requireDevice: RequireDevice = (what, device) =>
-        gateFor(`device ${device.id}`).require(() => approve({ what, sites: [], guard: null, device: device.name }))
+      }
+      const requireDevice: RequireDevice = async (what, device) => {
+        approval = await gateFor(`device ${device.id}`).require(() =>
+          approve({ what, sites: [], guard: null, device: device.name, from: null })
+        )
+      }
+      /** Asks before a link can carry what the agent read to another site. */
+      const requireOpen = async (url: string): Promise<void> => {
+        if (localPort(url) !== null || !carriesData(url)) return
+        const { host, guard } = siteFacts(url)
+        const from = [...state.read].filter((site) => site !== host).reverse()
+        if (from.length === 0) return
+        // With a write window the agent can already type into an ordinary site.
+        if (!guard && session.gates.get('tabs')?.open) {
+          approval = 'window'
+          return
+        }
+        // One queue for all hosts, so a denial cannot be dodged with another host.
+        approval = await gateFor(`open ${host}`, 'open').require(() =>
+          approve({ what: url, sites: [host], guard: null, device: null, from })
+        )
+        stillGranted()
+      }
       const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
       const askSecret = async (field: SecretField): Promise<string | null> => {
         if (gone.aborted) return null
@@ -440,20 +495,27 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         try {
           const value = await deps.askSecret({ client: current.client, ...field }, gone)
           if (value === null && !gone.aborted) state.secretCancelledAt = Date.now()
+          if (value !== null) approval = 'card'
           stillGranted()
           return value
         } finally {
           state.secretOpen = false
         }
       }
+      const record = actions.begin(current, request.tool, args.data, deps.host)
       const step = stepText(request.tool, args.data)
       const steps = note(current.client)
       steps.push(step)
       deps.onChange()
+      const tabId = String((args.data as Record<string, unknown>)['tabId'])
+      const tabUrl = () => (current.allows(tabId) ? deps.host.tabs([tabId])[0]?.url : undefined)
+      noteRead(state.read, request.tool, tabUrl())
       let result: unknown
+      let failure: string | undefined
       try {
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
           requireWrite,
+          requireOpen,
           requireDevice,
           pace: async (site, guarded) => {
             await state.pacer.pace(site, guarded)
@@ -475,7 +537,13 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
             find: (name) => attachments.find(current.client, name)
           }
         })
+        // Both, because the page can move or close while the call runs.
+        noteRead(state.read, request.tool, tabUrl(), result)
+      } catch (error) {
+        failure = error instanceof ToolError ? error.message : 'Internal error'
+        throw error
       } finally {
+        record({ approval, error: failure, result })
         steps.splice(steps.indexOf(step), 1)
         // A revoked client has no activity left to update.
         if (activity.get(current.client)?.steps === steps) note(current.client)
@@ -625,6 +693,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         questions: () => board.list(),
         mentions: () => mentions.list(),
         recipeRuns: () => runs.list(),
+        activity: (count) => actions.list(count),
+        activityTotal: () => actions.total,
         answer: (id, reply) => board.answer(id, reply),
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {

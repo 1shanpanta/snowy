@@ -31,16 +31,24 @@ export class WriteGate {
     private turns: Turns = newTurns()
   ) {}
 
+  /** True while an approval still lasts. */
+  get open(): boolean {
+    return this.now() < this.until
+  }
+
   /** `ask` throws when the question was never answered. That is not a denial. */
-  async require(ask: () => Promise<boolean>): Promise<void> {
-    if (this.now() < this.until) return
+  async require(ask: () => Promise<boolean>): Promise<'window' | 'card'> {
+    if (this.open) return 'window'
     this.refuseAfterDenial()
     if (this.asking) {
       // Another call's question. When its connection goes, this call asks for itself.
-      return this.asking.catch((error: unknown) => {
-        if (!(error instanceof Unanswered)) throw error
-        return this.require(ask)
-      })
+      return this.asking.then(
+        () => 'card' as const,
+        (error: unknown) => {
+          if (!(error instanceof Unanswered)) throw error
+          return this.require(ask)
+        }
+      )
     }
     const turn = this.turns.last ? this.turns.last.then(() => this.run(ask)) : this.run(ask)
     this.turns.last = turn.catch(() => undefined)
@@ -48,6 +56,7 @@ export class WriteGate {
       this.asking = null
     })
     await this.asking
+    return 'card'
   }
 
   private refuseAfterDenial(): void {
