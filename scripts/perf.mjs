@@ -95,9 +95,16 @@ async function cdp(url) {
     if (message.error) call.fail(new Error(message.error.message))
     else call.done(message.result)
   }
+  // A closed page sends no reply, so a call on it would wait forever.
+  ws.onclose = () => {
+    for (const call of pending.values()) call.fail(new Error('The page closed'))
+    pending.clear()
+  }
   return {
     send: (method, params = {}) =>
       new Promise((done, fail) => {
+        // A closed socket drops a message with no error.
+        if (ws.readyState !== WebSocket.OPEN) return fail(new Error('The page closed'))
         const id = ++nextId
         pending.set(id, { done, fail })
         ws.send(JSON.stringify({ id, method, params }))
