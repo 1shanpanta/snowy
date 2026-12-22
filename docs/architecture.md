@@ -119,7 +119,7 @@ flowchart TD
   C["click or type"] --> K{"Kill switch on?"}
   K -- yes --> R1["Refused"]
   K -- no --> G{"Guarded site?"}
-  G -- no --> W1{"10 minute window open?"}
+  G -- no --> W1{"Window for this host open?"}
   G -- yes --> W2{"Window for this site open?"}
   W1 -- no --> H["Card: press and hold 600 ms"]
   W2 -- no --> H
@@ -133,7 +133,7 @@ flowchart TD
 ```
 
 1. **Kill switch.** When on, the server refuses everything except revoke.
-2. **Write gate** (`gate.ts`). The first write shows a card. The user must press and hold for 600 ms. Then the agent may write for 10 minutes. A deny blocks new questions for 30 seconds.
+2. **Write gate** (`gate.ts`). The first write on a host shows a card. The user must press and hold for 600 ms. Then the agent may write on that exact host for 10 minutes. Every other host stays read-only until the user allows it too. Ports of localhost are one host. A deny blocks new questions for all ordinary hosts for 30 seconds.
 3. **Guarded sites** (`sites.ts`). Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID have their own gate for each site. A window on one site does not reach another.
 4. **Pacer** (`pacer.ts`). A random pause before each write, and a limit for each minute. Normal sites: 0.3 to 0.9 s and 30 a minute. Guarded sites: 1.5 to 4 s and 8 a minute.
 
@@ -143,7 +143,7 @@ A write lands on the element the agent chose, or nowhere:
 - Right before a click, snowy looks at the click point. It clicks only the element itself, something inside it, or its label. The error names what covers it.
 - snowy records each write before it runs (`session.ts`). After a dropped connection, `action_status` with no ID tells the session what its last writes did.
 
-`new_tab` and `navigate` show a card when the address has a query, a hash, a user name, a password or a path over 200 characters, and the agent has read something from another site. Pages on this machine are free. An allow covers that host for the session for 10 minutes, and a deny quiets all hosts for 30 seconds. An open write window on tabs covers ordinary sites, never a guarded one.
+`new_tab` and `navigate` show a card when the address has a query, a hash, a user name, a password or a path over 200 characters, and the agent has read something from another site. Pages on this machine are free. An allow covers that host for the session for 10 minutes, and a deny quiets all hosts for 30 seconds. An open write window covers links to its own host only, and a guarded site always asks.
 
 ## Spaces
 

@@ -32,7 +32,7 @@ import { findInOutline, type OutlineEntry } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { fillSecret, hideSecrets, isTextField } from './secret'
 import { looksLikeSignin, PASSWORD_FIELD_PROBE, waitForSignin, withoutQuery } from './signin'
-import { siteFacts } from './sites'
+import { siteFacts, type SiteFacts } from './sites'
 import { ToolError } from './tool-error'
 
 /** The element a write is for, and the check that runs right before the input. */
@@ -70,9 +70,9 @@ export function webUrl(input: string): string {
 
 /**
  * Called before a click or type. It resolves when the user allows, and throws when not.
- * `guard` names a guarded site such as Instagram, where the approval covers that site only.
+ * The approval covers the site of `site` only.
  */
-export type RequireWrite = (describe: () => Promise<string>, guard: string | null) => Promise<void>
+export type RequireWrite = (describe: () => Promise<string>, site: SiteFacts) => Promise<void>
 
 /** The files the user attached to the calling agent. */
 export type Attached = { list(): Attachment[]; find(name: string): Attachment | undefined }
@@ -149,17 +149,16 @@ async function refusal<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** What a card calls the page: its site, or the name of a local file. */
-function pageName(wc: WebContents): string {
-  const url = wc.getURL()
+function pageName(url: string): string {
   const { host } = siteFacts(url)
   return host || (url.startsWith('file:') ? clip(basename(fileURLToPath(url)), 60, '...') : '') || 'this page'
 }
 
 /** One line for the approval card, for example: Click "Learn more" on example.com */
-async function describeWrite(tool: ToolName, wc: WebContents, node: number, args: Record<string, unknown>): Promise<string> {
+async function describeWrite(tool: ToolName, wc: WebContents, args: Record<string, unknown>, node: number, page: string): Promise<string> {
   const name = (await readOutline(wc)).entries.find((entry) => entry.ref === node)?.name || 'an element'
   const verb = tool === 'type' ? `Type "${clip(String(args['text']), 60, '...')}" in` : 'Click'
-  return `${verb} "${clip(name, 60, '...')}" on ${pageName(wc)}`
+  return `${verb} "${clip(name, 60, '...')}" on ${page}`
 }
 
 export async function callTool(
@@ -213,11 +212,12 @@ export async function callTool(
   const approveWrite = async (
     tabId: string,
     wc: WebContents,
-    describe: (node: number) => Promise<string>
+    describe: (node: number, page: string) => Promise<string>
   ): Promise<Target> => {
     const target = await targetOf(tabId, wc)
-    const site = siteFacts(wc.getURL())
-    await requireWrite(() => describe(target.node), site.guard)
+    // Both from one address, because the page can move before the card opens.
+    const [site, page] = [siteFacts(wc.getURL()), pageName(wc.getURL())]
+    await requireWrite(() => describe(target.node, page), site)
     stillAllowed(tabId)
     await pace(site.host, site.guard !== null)
     stillAllowed(tabId)
@@ -304,13 +304,13 @@ export async function callTool(
     }
     case 'click': {
       const { id, wc } = tabArg()
-      const { node, confirm } = await approveWrite(id, wc, (target) => describeWrite(tool, wc, target, args))
+      const { node, confirm } = await approveWrite(id, wc, (target, page) => describeWrite(tool, wc, args, target, page))
       await clickRef(wc, node, session.client, confirm)
       return stateOf(wc)
     }
     case 'type': {
       const { id, wc } = tabArg()
-      const { node, confirm } = await approveWrite(id, wc, (target) => describeWrite(tool, wc, target, args))
+      const { node, confirm } = await approveWrite(id, wc, (target, page) => describeWrite(tool, wc, args, target, page))
       const submit = args['submit'] === true
       if (!(await typeRef(wc, node, String(args['text']), submit, session.client, confirm))) {
         throw new ToolError('That element takes no focus, so nothing was typed. Call read_page for the refs.')
@@ -331,7 +331,7 @@ export async function callTool(
       const { node, confirm } = await approveWrite(
         id,
         wc,
-        async () => `Upload "${clip(file.name, 60, '...')}" to ${pageName(wc)}`
+        async (_node, page) => `Upload "${clip(file.name, 60, '...')}" to ${page}`
       )
       // The user may have taken a while to answer, so the file is checked again right before it moves.
       await refusal(() => verifyAttached(file))
@@ -365,7 +365,7 @@ export async function callTool(
       }
       // The card is the approval: the user types the value, so no press and hold is asked.
       const value = await askSecret({
-        site: pageName(wc),
+        site: pageName(wc.getURL()),
         field: field.name || 'a field',
         label: String(args['label'])
       })

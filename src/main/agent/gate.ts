@@ -19,8 +19,8 @@ export type Turns = { deniedAt: number; last?: Promise<unknown> }
 export const newTurns = (): Turns => ({ deniedAt: -Infinity })
 
 /**
- * One per session and kind of question. After the user allows, the session may click and type until the
- * window ends. A denial blocks new questions for a short time, so a retrying agent cannot spam the user.
+ * One per session and thing asked about: a site, a link target or a device. After the user allows, the
+ * session may act on it until the window ends. A denial blocks new questions for a short time, so a retrying agent cannot spam the user.
  */
 export class WriteGate {
   private until = 0

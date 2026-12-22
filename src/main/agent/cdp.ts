@@ -246,7 +246,8 @@ export async function clickRef(wc: WebContents, ref: number, who: string, confir
     await showPointer(wc, point, who)
     await confirm(send)
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
-    // Last, because the page can change until the press.
+    // Again, because the page can change while the pointer moves.
+    await confirm(send)
     const cover = await coverAt(point)
     if (cover !== null) {
       const what = clip(plain(String(cover)), 80, '...')
