@@ -112,7 +112,7 @@ sequenceDiagram
 
 ## Write control
 
-Reading is free. A click or type passes these checks in order:
+Reading is free. A link that can carry what was read to another site asks first (see below). A click or type passes these checks in order:
 
 ```mermaid
 flowchart TD
@@ -136,6 +136,8 @@ flowchart TD
 2. **Write gate** (`gate.ts`). The first write shows a card. The user must press and hold for 600 ms. Then the agent may write for 10 minutes. A deny blocks new questions for 30 seconds.
 3. **Guarded sites** (`sites.ts`). Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID have their own gate for each site. A window on one site does not reach another.
 4. **Pacer** (`pacer.ts`). A random pause before each write, and a limit for each minute. Normal sites: 0.3 to 0.9 s and 30 a minute. Guarded sites: 1.5 to 4 s and 8 a minute.
+
+`new_tab` and `navigate` show a card when the address has a query, a hash, a user name, a password or a path over 200 characters, and the agent has read something from another site. Pages on this machine are free. An allow covers that host for the session for 10 minutes, and a deny quiets all hosts for 30 seconds. An open write window on tabs covers ordinary sites, never a guarded one.
 
 ## Spaces
 

@@ -205,7 +205,7 @@ export class Rig {
 
   async start(deps: Partial<ServerDeps> = {}): Promise<this> {
     const host = {
-      wc: () => this.page.wc,
+      wc: (id: string) => (this.tabs.some((tab) => tab.id === id) ? this.page.wc : undefined),
       readLog: (_id: string, ...read: [string, 'console' | 'network', boolean]) => this.logs.read(this.page.wc, ...read),
       profiles: () => this.spaces,
       tabs: (ids: Iterable<string>) => {
