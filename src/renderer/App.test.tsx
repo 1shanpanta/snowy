@@ -23,7 +23,10 @@ async function openApp(state: AppState) {
   vi.resetModules()
   const none = () => () => undefined
   Object.assign(window, {
-    snowy: { getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate, setSidebar, resumeAgents, focusPage },
+    snowy: {
+      getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage
+    },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
     }

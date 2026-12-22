@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { Bot, Check, Copy, Terminal } from 'lucide-react'
+import { Bot } from 'lucide-react'
 import { AGENT_KINDS, agentCommand, type AgentStep } from '../shared/agents'
+import CommandLine from './CommandLine'
+import InstallStep from './InstallStep'
 import './add-agent.css'
 
 /** The two commands that connect an agent. It is always on Home, so the way in is never hidden. */
@@ -18,16 +19,7 @@ export default function AddAgent({ hasAgents, kind, onKind }: { hasAgents: boole
           </button>
         ))}
       </div>
-      <div className="step">
-        <span className="n">1</span>
-        <div className="body">
-          <div className="dim">Put the snowy command in your terminal. Do this once.</div>
-          <button className="install" onClick={() => window.snowy.installCommand()}>
-            <Terminal size={14} />
-            Install the snowy command
-          </button>
-        </div>
-      </div>
+      <InstallStep />
       <Step n={2} step="connect" kind={kind} text="Run this in a terminal. A box appears here. Press Allow." />
       <Step n={3} step="mcp" kind={kind} text="Then run this, so the agent can use the tools." />
     </section>
@@ -35,24 +27,12 @@ export default function AddAgent({ hasAgents, kind, onKind }: { hasAgents: boole
 }
 
 function Step({ n, step, kind, text }: { n: number; step: AgentStep; kind: string; text: string }) {
-  const [copied, setCopied] = useState(false)
-  const command = agentCommand(kind, step) ?? ''
-  const copy = async () => {
-    if (!(await window.snowy.copyAgentCommand(kind, step))) return
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
   return (
     <div className="step">
       <span className="n">{n}</span>
       <div className="body">
         <div className="dim">{text}</div>
-        <div className="command">
-          <code>{command}</code>
-          <button className="icon" aria-label={`Copy command ${n}`} onClick={copy}>
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-          </button>
-        </div>
+        <CommandLine text={agentCommand(kind, step) ?? ''} label={`Copy command ${n}`} copy={() => window.snowy.copyAgentCommand(kind, step)} />
       </div>
     </div>
   )
