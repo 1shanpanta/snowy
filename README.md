@@ -91,13 +91,15 @@ Run `snowy tools` for the full list. To remove access, run `snowy revoke <client
 
 To start snowy without taking your focus, add `--background` to the launch arguments.
 
+If you close the window while an agent is in use, snowy hides and the agent keeps working. Open snowy again to show the window.
+
 ## Updates
 
 The installed app asks GitHub for the latest release every 6 hours. The request goes to `api.github.com` with the user agent `snowy` and carries no other data. When a newer version exists, an Update available button shows in the sidebar. It opens the release page, where you download the new dmg and drag it over the old app. snowy never installs an update by itself. Set `SNOWY_NO_UPDATE_CHECK=1` to turn the check off.
 
 ## Safety
 
-- An agent session sees only the tabs it opened, and the tabs you share with that agent. Right-click a tab to share it.
+- An agent session sees only the tabs it opened, and the tabs you share with that agent. Right-click a tab to share it. A shared tab runs at full speed while the agent can use it.
 - The first click or type needs a press and hold. It then lasts 10 minutes. Stop All Agents (Cmd+Shift+.) ends it at once.
 - Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID need their own approval. One approval covers that site for up to 10 minutes.
 - Clicks and typing get a random pause and a limit per minute for each site.

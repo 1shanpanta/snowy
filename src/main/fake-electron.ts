@@ -1,7 +1,8 @@
 /**
  * A fake Electron for tests that run the real main process. It copies what Electron 45 does: a
  * session emits session-created once, a destroyed page leaves `view.webContents` undefined,
- * `app.quit()` emits before-quit at once, and a window that closes emits closed.
+ * `app.quit()` emits before-quit at once and then closes the windows. A window emits close, which
+ * can be prevented, and then closed. It leaves full screen later, not at once.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { EventEmitter } from 'node:events'
@@ -22,6 +23,9 @@ export type FakeElectron = {
   openPaths: string[]
   clearStorage: () => Promise<void>
   quits: number
+  /** True once a quit was not prevented. */
+  quitting: boolean
+  appHides: number
 }
 
 /** Call before each start of the app. */
@@ -39,7 +43,9 @@ export function resetFake(fake: FakeElectron, dir: string): void {
     response: 1,
     openPaths: [],
     clearStorage: async () => undefined,
-    quits: 0
+    quits: 0,
+    quitting: false,
+    appHides: 0
   })
 }
 
@@ -68,6 +74,7 @@ export function fakeElectron(fake: FakeElectron) {
     sent: [string, unknown][] = []
     destroyed = false
     focused = 0
+    backgroundThrottling = true
     openHandler: any
     navigationHistory = {
       goBack: () => undefined,
@@ -107,6 +114,7 @@ export function fakeElectron(fake: FakeElectron) {
     visible = false
     constructor(readonly options: any) {
       this.page = new WebContents(sessionOf(options.webPreferences.partition))
+      this.page.backgroundThrottling = options.webPreferences.backgroundThrottling ?? true
       fake.views.push(this)
     }
     get webContents() {
@@ -120,6 +128,8 @@ export function fakeElectron(fake: FakeElectron) {
     webContents = new WebContents(sessionOf('default'))
     contentView = Object.assign(new EventEmitter(), { addChildView: () => undefined, removeChildView: () => undefined })
     destroyed = false
+    visible = false
+    fullScreen = false
     file = ''
     query: any
     constructor(readonly options: any) {
@@ -138,12 +148,29 @@ export function fakeElectron(fake: FakeElectron) {
     setAlwaysOnTop = () => undefined
     setVisibleOnAllWorkspaces = () => undefined
     isDestroyed = () => this.destroyed
-    isVisible = () => false
+    isVisible = () => this.visible
     isMinimized = () => false
-    show = () => undefined
-    showInactive = () => undefined
-    hide = () => undefined
-    close = () => this.destroy()
+    show = () => {
+      this.visible = true
+      this.emit('show')
+    }
+    showInactive = () => this.show()
+    hide = () => {
+      this.visible = false
+      this.emit('hide')
+    }
+    isFullScreen = () => this.fullScreen
+    setFullScreen = (on: boolean) =>
+      void setImmediate(() => {
+        this.fullScreen = on
+        this.emit(on ? 'enter-full-screen' : 'leave-full-screen')
+      })
+    close = () => {
+      if (this.destroyed) return
+      let prevented = false
+      this.emit('close', { preventDefault: () => (prevented = true) })
+      if (!prevented) this.destroy()
+    }
     destroy = () => {
       if (this.destroyed) return
       this.destroyed = true
@@ -160,9 +187,15 @@ export function fakeElectron(fake: FakeElectron) {
     requestSingleInstanceLock: () => true,
     whenReady: async () => undefined,
     dock: { setBadge: () => undefined, bounce: () => undefined },
+    hide: () => void fake.appHides++,
     quit: () => {
       // The cap ends a quit loop, which would freeze the test run.
-      if (++fake.quits < 100) app.emit('before-quit', { preventDefault: () => undefined })
+      if (fake.quitting || ++fake.quits >= 100) return
+      let prevented = false
+      app.emit('before-quit', { preventDefault: () => (prevented = true) })
+      if (prevented) return
+      fake.quitting = true
+      for (const window of fake.windows) window.close()
     }
   })
   fake.app = app
