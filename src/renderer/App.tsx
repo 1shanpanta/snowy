@@ -239,6 +239,7 @@ function Sidebar({ state }: { state: AppState }) {
 }
 
 function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
+  const [brokenIcon, setBrokenIcon] = useState<string | null>(null)
   const port = localPort(tab.url)
   const where = port === null ? null : localLabel(port, tab.source)
   return (
@@ -249,8 +250,8 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
     >
       {tab.sleeping ? (
         <Snowflake size={14} />
-      ) : tab.favicon ? (
-        <img src={tab.favicon} alt="" width={14} height={14} />
+      ) : tab.favicon && tab.favicon !== brokenIcon ? (
+        <img src={tab.favicon} alt="" width={14} height={14} onError={() => setBrokenIcon(tab.favicon)} />
       ) : (
         <Globe size={14} />
       )}

@@ -82,6 +82,18 @@ describe('the current space', () => {
   })
 })
 
+describe('tab icon', () => {
+  const icons = (root: FakeNode) => findAll(byClass(root, 'tab')[0]!, (n) => n.nodeName === 'IMG')
+
+  it('gives way to the globe when it does not load, until the tab has another one', async () => {
+    const page = await openApp(appState({ tabs: [tab({ favicon: 'http://localhost:3000/favicon.ico' })] }))
+    await page.act(() => propsOf(icons(page.container)[0]!).onError(event()))
+    expect(icons(page.container)).toHaveLength(0)
+    await page.act(() => publish(appState({ tabs: [tab({ favicon: 'https://example.com/icon.png' })] })))
+    expect(icons(page.container)).toHaveLength(1)
+  })
+})
+
 describe('toolbar buttons', () => {
   it('Point is off while the Devices panel covers the page', async () => {
     const page = await openApp(appState({ devices: true }))
