@@ -186,7 +186,12 @@ const connectShape = z.object({
   client: z.string(),
   profiles: z.array(z.string()).optional(),
   // A deep folder keeps its end, which holds the name the card shows.
-  from: z.object({ cwd: z.string().transform((cwd) => cwd.slice(-CWD_MAX)), parent: z.string().max(100) }).optional()
+  from: z
+    .object({
+      cwd: z.string().transform((cwd) => cwd.slice(-CWD_MAX)),
+      parent: z.string().transform((parent) => clip(parent, 100, '...'))
+    })
+    .optional()
 })
 const helloShape = z.object({ client: z.string(), key: z.string(), session: z.string().optional() })
 const revokeShape = z.object({ client: z.string() })
