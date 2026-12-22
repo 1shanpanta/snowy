@@ -69,10 +69,10 @@ export default function WriteCard({ data }: { data: Write }) {
           <dd>
             {data.device
               ? `See and control the screen for ${data.minutes} minutes`
-              : `Click, type and upload in its own tabs for ${data.minutes} minutes${data.guard ? `, on ${data.guard} only` : ''}`}
+              : `Click, type and upload in its own tabs for ${data.minutes} minutes, on ${data.guard ?? host ?? 'this page'} only`}
           </dd>
           <dt>On</dt>
-          <dd>{data.device ?? (data.sites.length ? siteList(data.sites) : 'its tabs')}</dd>
+          <dd>{data.device ?? host ?? 'this page'}</dd>
         </dl>
       )}
       <footer>
@@ -88,7 +88,7 @@ export default function WriteCard({ data }: { data: Write }) {
             ? `It can use every app on this device inside that time. Run snowy revoke ${data.client} to stop it.`
             : data.guard
               ? `${data.guard} can ban an account for automated actions. Reading needs no approval. Allow only what you need.`
-              : `It can open other sites inside that time. Run snowy revoke ${data.client} to stop it.`}
+              : `Other sites need their own approval. Run snowy revoke ${data.client} to stop it.`}
       </p>
     </main>
   )

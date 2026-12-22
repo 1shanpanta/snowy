@@ -43,3 +43,4 @@ A decision stays here until it changes. A change adds one line that says what ch
 | A recording is an MP4 with H.264, not a WebM. | Finder shows no preview of a WebM, and QuickTime cannot play it. |
 | `new_tab` and `navigate` ask before a link with data goes to a site the agent did not read it from. | A page can trick an agent into sending what it read elsewhere. |
 | Home shows a log of what each agent did. It replaces "No action log". The log stays in memory. | After a mistake the user needs to see what the agent did and whether they allowed it. |
+| A write approval covers the exact host of that page, not every ordinary site. | A tricked agent with a window for localhost could type into a webmail that it opened next. |

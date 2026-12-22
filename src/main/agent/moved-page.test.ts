@@ -43,6 +43,18 @@ describe('a page that changes while a call waits', () => {
     expect(rig.page.writes).toEqual([])
   })
 
+  it('gets no press when it moves while the pointer moves', async () => {
+    rig = await new Rig().start()
+    const live = await rig.agent()
+    const send = rig.page.debugger.sendCommand
+    rig.page.debugger.sendCommand = async (method, params) => {
+      if (params?.['type'] === 'mouseMoved') rig.page.url = 'https://b.test/'
+      return send(method, params)
+    }
+    expect(await click(live)).toMatchObject(changed)
+    expect(rig.page.writes).toEqual([])
+  })
+
   it('gets no input when the same site loads a new document', async () => {
     const { live, call, answer } = await atCard('click', {})
     await live.send('navigate', { tabId: 'tab', url: rig.page.url })
