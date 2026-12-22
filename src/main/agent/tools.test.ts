@@ -39,6 +39,19 @@ it('read_page gives the title and address of the page it read, not of the one th
   expect(await read).toMatchObject({ result: { title: 'Loaded', url: 'https://a.test/loaded' } })
 })
 
+it('tells the agent when navigate meets a certificate that is not trusted', async () => {
+  const live = await rig.agent()
+  const load = (code: string) => {
+    rig.page.loadURL = async () => {
+      rig.page.emit('did-stop-loading')
+      throw Object.assign(new Error(code), { code })
+    }
+    return live.send('navigate', { tabId: 'tab', url: 'https://app.test/' })
+  }
+  expect(await load('ERR_CERT_AUTHORITY_INVALID')).toMatchObject({ ok: false, error: expect.stringContaining('certificate is not trusted') })
+  expect(await load('ERR_ABORTED')).toMatchObject({ ok: true })
+})
+
 describe('mention', () => {
   it('puts a mention without a space in one that still exists', async () => {
     rig.spaces = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]

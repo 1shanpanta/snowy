@@ -146,8 +146,16 @@ function loadStopped(wc: WebContents, ms: number): Promise<void> {
 /** Loads a URL and waits for the load to stop, or 15 s. */
 export async function navigateAndWait(wc: WebContents, url: string): Promise<void> {
   const stopped = loadStopped(wc, 15_000)
-  wc.loadURL(url).catch(() => undefined)
+  let failure = ''
+  const loaded = wc.loadURL(url).catch((error: { code?: string }) => void (failure = error.code ?? ''))
   await stopped
+  // The load is told that it failed right after the page is told that it stopped.
+  await Promise.race([loaded, sleep(0)])
+  if (failure.startsWith('ERR_CERT')) {
+    throw new ToolError(
+      'The page did not load, because its certificate is not trusted. For a .test, .local or private network host, ask the user to open the page themselves in this space and allow it.'
+    )
+  }
 }
 
 async function settle(wc: WebContents): Promise<void> {

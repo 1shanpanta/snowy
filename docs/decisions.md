@@ -44,4 +44,5 @@ A decision stays here until it changes. A change adds one line that says what ch
 | `new_tab` and `navigate` ask before a link with data goes to a site the agent did not read it from. | A page can trick an agent into sending what it read elsewhere. |
 | Home shows a log of what each agent did. It replaces "No action log". The log stays in memory. | After a mistake the user needs to see what the agent did and whether they allowed it. |
 | A write approval covers the exact host of that page, not every ordinary site. | A tricked agent with a window for localhost could type into a webmail that it opened next. |
+| `https://localhost` opens with any certificate. A `.test`, `.local` or private network host asks the user once for each space, and a yes lasts until quit. | Local servers sign their own certificates, and a page that does not open is of no use. A saved list of hosts was not needed. |
 | An agent gets no page of a bank, payment, health, government or password manager site until the user approves that site. | Agent tabs use the user's cookies, so an agent could read the user's accounts without a question. |
