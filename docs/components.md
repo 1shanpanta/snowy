@@ -55,6 +55,7 @@
 | `palette.ts` | Command bar results and bangs. |
 | `image.ts` | Splits the image off a tool result. |
 | `url.ts` | Turns typed text into a URL or a search. |
+| `blocks.ts` | Finds the code blocks and tables in an agent's text, and builds their clipboard content. |
 
 ## Window UI (`src/renderer`)
 
@@ -63,6 +64,7 @@
 | `App.tsx` | Sidebar, spaces, tabs, toolbar. |
 | `Home.tsx` | Agents, questions, the Review queue and recipe progress. |
 | `ReviewQueue.tsx`, `RecipeRuns.tsx` | The two Home lists. |
+| `QuestionText.tsx` | The text of a question card, and its Copy buttons. |
 | `BookmarksPanel.tsx` | Bookmark folders, search, import, edit and delete. |
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |

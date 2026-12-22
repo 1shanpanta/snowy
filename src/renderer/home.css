@@ -73,6 +73,40 @@
 }
 
 .home .question .who { color: #c4e8ff; }
+.home .question p { white-space: pre-wrap; }
+
+/* A code block or a table scrolls on its own, so it never widens the card. */
+.home .question .block {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 6px 7px 6px 14px;
+  border: 1px solid rgb(173 213 255 / 21%);
+  border-radius: 11px;
+  background: rgb(4 17 36 / 62%);
+  box-shadow: inset 0 2px 4px rgb(3 11 26 / 16%), 0 1px 0 rgb(214 240 255 / 9%);
+}
+
+.home .question .scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  color-scheme: dark;
+  padding-block: 6px;
+  color: #e3f2ff;
+  font-size: 13px;
+  line-height: 1.5;
+  user-select: text;
+}
+
+.home .question .block .copy { flex: none; width: 32px; height: 32px; border-radius: 7px; background: rgb(165 212 255 / 12%); color: #c6e5ff; }
+.home .question .block .copy:hover { background: rgb(165 212 255 / 24%); color: white; }
+.home .question pre { margin: 0; font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
+.home .question table { border-collapse: collapse; }
+.home .question :is(th, td) { padding: 4px 18px 4px 0; text-align: left; white-space: nowrap; }
+.home .question th { color: #c4e8ff; font-weight: 600; }
+.home .question tbody tr { border-top: 1px solid rgb(173 213 255 / 16%); }
 .home .question input { min-width: 0; }
 
 .home .agent,

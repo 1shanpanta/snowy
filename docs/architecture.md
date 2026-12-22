@@ -159,6 +159,7 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 ## Agent input and output
 
 - **Inbox.** Cmd+Shift+S sends the active tab to an agent. Cmd+Shift+I starts inspect mode: the user picks an element and adds a note. The item goes to `agent/inbox.ts`, and the agent reads it with `inbox`. Inspect attaches the debugger, so it can clash with DevTools on the same tab.
+- **Questions.** `ask_user` puts a card on Home. `blocks.ts` splits its text into plain text, fenced code blocks and pipe tables, all shown as text. The card names a question and a block, and main builds the clipboard content. A table goes as tab-separated text and as HTML. The answer field is never copied.
 - **Sign-in.** `wait_for_signin` shows "waiting on you" on Home until the page leaves the login screen or the user presses Continue. snowy never reads a password.
 - **Secrets.** `request_secret` shows a masked card. snowy types the value into the field. The value never returns to the agent, and `read_page` and `find` hide it.
 - **Mentions.** `mention` puts a PR, task, report, repo or page on a board. Cmd+K, Open last, opens the newest. Pull requests also queue in the Review queue on Home. A mention is accepted only for a space in the agent's grant.
