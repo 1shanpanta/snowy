@@ -166,6 +166,12 @@ describe('RecipeRuns', () => {
     expect(changes).toBe(3)
   })
 
+  it('starts from 0 again after the last step', () => {
+    const runs = new RecipeRuns(() => undefined)
+    runs.record('a', recipe, 5)
+    expect(checkStep(recipe, runs.current('a', 'release'), 3)).toContain('Step 2 is a stop')
+  })
+
   it('forgets one agent only', () => {
     const runs = new RecipeRuns(() => undefined)
     runs.record('a', recipe, 1)
