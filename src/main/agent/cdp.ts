@@ -193,6 +193,8 @@ export async function clickRef(wc: WebContents, ref: number, who: string, confir
     await showPointer(wc, point, who)
     await confirm(send)
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    // Again, because the page can change while the pointer moves.
+    await confirm(send)
     emitAgentEvent(wc, { kind: 'click' })
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })

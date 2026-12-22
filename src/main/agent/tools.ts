@@ -30,7 +30,7 @@ import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { fillSecret, hideSecrets, isTextField } from './secret'
 import { looksLikeSignin, PASSWORD_FIELD_PROBE, waitForSignin, withoutQuery } from './signin'
-import { siteFacts } from './sites'
+import { siteFacts, type SiteFacts } from './sites'
 
 export type TabInfo = {
   id: string
@@ -67,9 +67,9 @@ export function webUrl(input: string): string {
 
 /**
  * Called before a click or type. It resolves when the user allows, and throws when not.
- * `guard` names a guarded site such as Instagram, where the approval covers that site only.
+ * The approval covers the site of `site` only.
  */
-export type RequireWrite = (describe: () => Promise<string>, guard: string | null) => Promise<void>
+export type RequireWrite = (describe: () => Promise<string>, site: SiteFacts) => Promise<void>
 
 /** The files the user attached to the calling agent. */
 export type Attached = { list(): Attachment[]; find(name: string): Attachment | undefined }
@@ -146,16 +146,10 @@ async function refusal<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** One line for the approval card, for example: Click "Learn more" on example.com */
-async function describeWrite(tool: ToolName, wc: WebContents, args: Record<string, unknown>): Promise<string> {
+async function describeWrite(tool: ToolName, wc: WebContents, args: Record<string, unknown>, host: string): Promise<string> {
   const name = (await readOutline(wc)).find((entry) => entry.ref === Number(args['ref']))?.name || 'an element'
-  let site = 'this page'
-  try {
-    site = new URL(wc.getURL()).hostname
-  } catch {
-    // keeps the generic wording
-  }
   const verb = tool === 'type' ? `Type "${clip(String(args['text']), 60, '...')}" in` : 'Click'
-  return `${verb} "${clip(name, 60, '...')}" on ${site}`
+  return `${verb} "${clip(name, 60, '...')}" on ${host || 'this page'}`
 }
 
 export async function callTool(
@@ -278,7 +272,7 @@ export async function callTool(
       const { id, wc } = tabArg()
       const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
-      await requireWrite(() => describeWrite(tool, wc, args), site.guard)
+      await requireWrite(() => describeWrite(tool, wc, args, site.host), site)
       stillAllowed(id)
       await pace(site.host, site.guard !== null)
       stillAllowed(id)
@@ -289,7 +283,7 @@ export async function callTool(
       const { id, wc } = tabArg()
       const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
-      await requireWrite(() => describeWrite(tool, wc, args), site.guard)
+      await requireWrite(() => describeWrite(tool, wc, args, site.host), site)
       stillAllowed(id)
       await pace(site.host, site.guard !== null)
       stillAllowed(id)
@@ -312,7 +306,7 @@ export async function callTool(
       const file = attached(String(args['name']))
       const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
-      await requireWrite(async () => `Upload "${clip(file.name, 60, '...')}" to ${site.host || 'this page'}`, site.guard)
+      await requireWrite(async () => `Upload "${clip(file.name, 60, '...')}" to ${site.host || 'this page'}`, site)
       stillAllowed(id)
       await pace(site.host, site.guard !== null)
       stillAllowed(id)
