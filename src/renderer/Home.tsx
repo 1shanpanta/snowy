@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { Check, Copy, Pause, Play, ShieldOff } from 'lucide-react'
+import { Pause, Play, ShieldOff } from 'lucide-react'
 import { AGENT_KINDS } from '../shared/agents'
 import type { AgentInfo, AppState, Profile, Question } from '../shared/types'
 import AddAgent from './AddAgent'
 import './home.css'
+import QuestionText, { CopyButton } from './QuestionText'
 import RecipeRuns from './RecipeRuns'
 import ReviewQueue from './ReviewQueue'
 
@@ -42,26 +43,17 @@ export default function Home({ state }: { state: AppState }) {
 
 function QuestionCard({ question }: { question: Question }) {
   const [text, setText] = useState('')
-  const [copied, setCopied] = useState(false)
   const send = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim()) window.snowy.answerQuestion(question.id, { kind: 'typed', text: text.trim() })
-  }
-  // Main copies the question's own text by id, so the answer the user is typing is never copied.
-  const copy = async () => {
-    if (!(await window.snowy.copyQuestion(question.id))) return
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
   }
   return (
     <div className="question">
       <div className="who">
         {question.client} asks
-        <button className="icon copy" aria-label="Copy question" onClick={copy}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-        </button>
+        <CopyButton id={question.id} label="Copy question" />
       </div>
-      <p>{question.text}</p>
+      <QuestionText question={question} />
       {question.options.length > 0 && (
         <div className="options">
           {question.options.map((option) => (
@@ -101,6 +93,7 @@ function AgentRow({ agent, names, spaces }: { agent: AgentInfo; names: Record<st
         <div className="name">{agent.client}</div>
         <div className="dim">
           {status} · {agent.profiles.map((id) => names[id] ?? id).join(', ')} · {agent.tabs} {agent.tabs === 1 ? 'tab' : 'tabs'}
+          {agent.sessions > 1 && ` · ${agent.sessions} sessions`}
           {agent.inbox > 0 && ` · ${agent.inbox} unread`}
         </div>
       </div>

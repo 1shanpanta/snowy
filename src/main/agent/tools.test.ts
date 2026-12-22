@@ -22,11 +22,21 @@ describe('close_tab', () => {
   })
 
   it('closes a tab the agent opened', async () => {
-    rig.tabs = [{ id: 'tab', profile: 'a', owner: 'bot' }]
     const live = await rig.agent()
-    expect(await live.send('close_tab', { tabId: 'tab' })).toMatchObject({ result: { closed: true } })
-    expect(rig.agents.sharedWith('tab')).toEqual([])
+    const opened = await live.send('new_tab', { profile: 'a', url: 'https://a.test/' })
+    const { tabId } = (opened as { result: { tabId: string } }).result
+    expect(await live.send('close_tab', { tabId })).toMatchObject({ result: { closed: true } })
+    expect(rig.agents.sharedWith(tabId)).toEqual([])
   })
+})
+
+it('read_page gives the title and address of the page it read, not of the one that was loading', async () => {
+  const live = await rig.agent()
+  rig.page.outlineDelay = 30
+  const read = live.send('read_page', { tabId: 'tab' })
+  await tick(10)
+  Object.assign(rig.page, { title: 'Loaded', url: 'https://a.test/loaded' })
+  expect(await read).toMatchObject({ result: { title: 'Loaded', url: 'https://a.test/loaded' } })
 })
 
 describe('mention', () => {

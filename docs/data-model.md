@@ -56,6 +56,7 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 | `files-roots.json` | Folders shown in the files panel. The default is Downloads. | default |
 | `bookmarks.json` | The imported bookmarks: `title`, `url` and `folder` (a list of names). Only http and https. At most 20000. | 0600 |
 | `tabs.json` | The user's tabs and the active tab. A bad file gives an empty restore. | 0600 |
+| `sidebar.json` | `false` when the user hid the sidebar. A missing or bad file shows it. | 0600 |
 | `recipes/<name>.json` | One recipe: `name`, `site`, and `steps` with `text` and `stop`. The user writes these. | default |
 | `agent.sock` | The agent socket. | 0600 |
 | `clients/<client>.key` | The key of one client. | 0600 |
@@ -76,7 +77,7 @@ For each client the server keeps:
 - the mentions, the last 50, and the recipe step it reported
 - a write window for each device it uses
 
-`AgentInfo` carries `inbox` (the unread count) and `waiting` (`'signin'` or `null`). `AppState` carries `inspect`, `toast`, `mentions`, `recipeRuns`, `devices` and `recording`.
+`AgentInfo` carries `inbox` (the unread count) and `waiting` (`'signin'` or `null`). `AppState` carries `inspect`, `toast`, `mentions`, `recipeRuns`, `devices`, `sidebar` and `recording`.
 
 ## Files written outside the app data folder
 

@@ -8,7 +8,7 @@ function headline(toast: Toast): string {
   return toast.by ? `${toast.by} downloaded` : 'Downloaded'
 }
 
-/** Sits over the sidebar, because page views cover the page area. It never takes focus. */
+/** Sits over the sidebar or the toolbar, because page views cover the page area. It never takes focus. */
 export default function DownloadToast({ toast }: { toast: Toast | null }) {
   if (!toast) return null
   return (

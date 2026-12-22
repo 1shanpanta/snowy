@@ -12,12 +12,14 @@
 | `src/main/palette.ts` | The Cmd+K window. |
 | `src/main/overlay.ts` | The agent pointer window. |
 | `persist.ts` | Saves and restores the user's tabs. Sets a damaged file aside. |
+| `per-frame.ts` | Limits the state messages to one for each frame. |
 | `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
-| `recorder.ts`, `recording-plan.ts`, `webm.ts` | Tab recording to WebM. |
+| `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
+| `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
 | `install-command.ts`, `command-menu.ts` | The `snowy` shim and its menu item. |
 | `devices/` | iOS and Android drivers, frame stream, the Devices panel service. |
 
@@ -35,7 +37,7 @@
 | `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
 | `grants.ts` | Grants with hashed keys. |
 | `stops.ts` | Reads what the user stopped before the last quit. |
-| `session.ts` | One connection: its profiles and its tab scope. |
+| `session.ts` | One connection: its profiles, the tabs of its session and the shared tabs. |
 | `pointer.ts` | Events for the pointer overlay. |
 | `inbox.ts`, `selector.ts` | What the user sent to an agent, and the CSS selector of a picked element. |
 | `signin.ts`, `waits.ts` | Login page detection and the "waiting on you" state. |
@@ -55,6 +57,7 @@
 | `palette.ts` | Command bar results and bangs. |
 | `image.ts` | Splits the image off a tool result. |
 | `url.ts` | Turns typed text into a URL or a search. |
+| `blocks.ts` | Finds the code blocks and tables in an agent's text, and builds their clipboard content. |
 
 ## Window UI (`src/renderer`)
 
@@ -63,6 +66,7 @@
 | `App.tsx` | Sidebar, spaces, tabs, toolbar. |
 | `Home.tsx` | Agents, questions, the Review queue and recipe progress. |
 | `ReviewQueue.tsx`, `RecipeRuns.tsx` | The two Home lists. |
+| `QuestionText.tsx` | The text of a question card, and its Copy buttons. |
 | `BookmarksPanel.tsx` | Bookmark folders, search, import, edit and delete. |
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
@@ -96,4 +100,5 @@
 | Cmd+Shift+S | Send tab to agent |
 | Cmd+Shift+I | Point at an element and send it |
 | Cmd+Option+R | Record tab, or stop |
+| Ctrl+Cmd+S | Hide or show the sidebar |
 | Cmd+Shift+. | Stop all agents |

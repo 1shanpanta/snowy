@@ -8,14 +8,22 @@ export const RECORD_BITRATE = 250_000
 /** The recording that runs now. `seconds` is the elapsed whole seconds, for the toolbar. */
 export type Recording = { tabId: string; seconds: number }
 
-/** What the hidden encoder page may call. It only receives frames and sends back the WebM bytes. */
+/** What a player needs to know of the H.264 stream. `avcC` is its decoder configuration record. */
+export type VideoFormat = { width: number; height: number; avcC: Uint8Array }
+
+/** One encoded frame. `atMs` counts from the start of the recording. `key` marks a frame a player can start at. */
+export type VideoSample = { data: Uint8Array; atMs: number; key: boolean }
+
+/** What the hidden encoder page may call. It only receives frames and sends back the H.264 stream. */
 export type RecorderApi = {
-  /** A frame as JPEG bytes. `width` and `height` are its size in pixels. */
-  onFrame(cb: (jpeg: Uint8Array<ArrayBuffer>, width: number, height: number) => void): void
+  /** A frame as JPEG bytes. `width` and `height` are its size in pixels, `atMs` the time it was taken. */
+  onFrame(cb: (jpeg: Uint8Array<ArrayBuffer>, width: number, height: number, atMs: number) => void): void
   onStop(cb: () => void): void
-  /** The next piece of the WebM file, in order. */
-  chunk(data: Uint8Array): void
-  /** All chunks are sent. */
+  /** Comes once, before the first sample. */
+  format(format: VideoFormat): void
+  /** The next encoded frame, in order. */
+  sample(sample: VideoSample): void
+  /** All samples are sent. */
   finished(): void
   /** The encoder cannot go on. */
   failed(message: string): void

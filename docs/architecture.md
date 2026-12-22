@@ -51,9 +51,15 @@ flowchart LR
 ## State flow
 
 1. Main holds the state in `TabStore` (`src/main/store.ts`). It has no Electron imports, so tests run it alone.
-2. Main sends `AppState` to the window on every change (`emit()` in `src/main/index.ts`).
+2. Main sends `AppState` to the window on a change (`emit()` in `src/main/index.ts`), at most once a frame (`per-frame.ts`).
 3. The window sends small events back through the preload API (`window.snowy`).
 4. Main checks the sender and the arguments of every event before it acts.
+
+A page view covers the window UI below it. When the user hides the sidebar, main moves the page views and the pointer overlay to the left edge. The toolbar then shows the notices, the count of open questions and the Resume button.
+
+## Sleeping tabs
+
+A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.
 
 ## Agent door
 
@@ -65,8 +71,9 @@ agent --(MCP stdio or shell)--> snowy command --(Unix socket)--> agent server in
 - Messages are one JSON object per line. A line over 1 MB is refused.
 - `snowy connect <client>` shows a card. After Allow, the client gets a 32-byte key. snowy stores only the SHA-256 hash. The key file is in `clients/<client>.key` with mode 0600. The grant lasts 12 hours. When the grant ends, its open connections close.
 - A stop, for one agent or for all, is saved. It holds after a restart until the user presses Resume.
-- A later connection sends `hello {client, key}`.
-- An agent sees only tabs it opened in its granted spaces, and tabs the user shared with it.
+- A later connection sends `hello {client, key, session}`. The session id is optional.
+- A session sees only tabs it opened in its granted spaces, and tabs the user shared with its client.
+- The tabs a session opened and its write windows are its own. The grant, stop, revoke, shared tabs, site limits and denial cooldown belong to the client. The sessions of a client show one write card at a time for the same thing.
 - The tools are in `src/shared/tools.ts`. Each call goes through `callTool` in `src/main/agent/tools.ts`.
 
 ### Pairing
@@ -85,7 +92,7 @@ sequenceDiagram
   App-->>CLI: 32 byte key (hash stored, 12 hours)
   CLI-->>CLI: write clients/claude-code.key
   Agent->>CLI: snowy mcp --client claude-code
-  CLI->>App: hello with client and key
+  CLI->>App: hello with client, key and session
   App-->>CLI: connected
 ```
 
@@ -93,9 +100,12 @@ sequenceDiagram
 
 - An agent tab opens in the background. It stays in the window, parked off screen, because Chromium drops mouse input for a hidden view.
 - snowy attaches the Chrome debugger only while one action runs. Then it detaches.
-- A parked tab that reports a width under 100 pixels gets a 1280x800 viewport for the action.
+- A view gets its size before it joins the window, so the page has it at load. An agent tab gets 1280x800. A tab of the user gets the page area.
+- A parked view keeps its size. The page takes the size of the page area when the user opens the tab.
 - The pointer overlay shows only when the user looks at an agent tab.
 - An agent tab starts muted. The user can unmute it.
+- A close hides the window while an agent is in use: connected, or a call in the last 10 minutes. snowy shows it again when it becomes the active app.
+- A shared tab of the user has no background throttling while an agent that has it can use it.
 - The `--background` flag starts the window with `showInactive()`. The window opens but does not become the front app. Use it for tests: `open -g -n -a Electron --args <repo> --background`.
 - Floating cards use `showInactive()` too. They never take focus.
 
@@ -146,7 +156,8 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 
 `src/main/files.ts` lists and searches folders. A path must stay inside a chosen root. It checks `..` and symlinks.
 
-- A row menu (`file-menu.ts`) gives Attach to agent, Open in Cursor, Open repo on GitHub, Review video and Compare with.
+- A row menu (`file-menu.ts`) gives Attach to agent, Add to Pull Request, Open in Cursor, Open repo on GitHub, Review video and Compare with.
+- Add to Pull Request (`pull-request.ts`) shows for a picture or a video. It is enabled while the active tab is a github.com pull request. It sets the file on the input of the new comment form over CDP, and GitHub uploads it. It never submits the comment.
 - Attach (`agent/attachments.ts`, `agent/attachment-files.ts`) shows a card. The agent then reads the file with `read_attachment` (UTF-8 text, 200 KB) or puts it in a file input with `upload_file`. Attachments stay in memory. They end on revoke, stop and the kill switch.
 - `upload_file` is a write tool. It goes through the write gate and checks the file again before it moves.
 - Drag-out (`file-drag.ts`) starts a native drag, so a page can take the file.
@@ -159,6 +170,7 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 ## Agent input and output
 
 - **Inbox.** Cmd+Shift+S sends the active tab to an agent. Cmd+Shift+I starts inspect mode: the user picks an element and adds a note. The item goes to `agent/inbox.ts`, and the agent reads it with `inbox`. Inspect attaches the debugger, so it can clash with DevTools on the same tab.
+- **Questions.** `ask_user` puts a card on Home. `blocks.ts` splits its text into plain text, fenced code blocks and pipe tables, all shown as text. The card names a question and a block, and main builds the clipboard content. A table goes as tab-separated text and as HTML. The answer field is never copied.
 - **Sign-in.** `wait_for_signin` shows "waiting on you" on Home until the page leaves the login screen or the user presses Continue. snowy never reads a password.
 - **Secrets.** `request_secret` shows a masked card. snowy types the value into the field. The value never returns to the agent, and `read_page` and `find` hide it.
 - **Mentions.** `mention` puts a PR, task, report, repo or page on a board. Cmd+K, Open last, opens the newest. Pull requests also queue in the Review queue on Home. A mention is accepted only for a space in the agent's grant.
@@ -172,7 +184,7 @@ When only that group shows a server from a git repo, snowy asks before it closes
 
 ## Recording
 
-Record Tab (Cmd+Option+R) saves the active tab to `Recordings` in the downloads root. Main takes a frame with `capturePage` 8 times a second. A hidden window encodes the frames to WebM with `MediaRecorder`. The limit is 120 seconds and 20 MB. `webm.ts` writes the duration, because `MediaRecorder` leaves it out. The app sets `disable-backgrounding-occluded-windows`, or a covered window gives no frames.
+Record Tab (Cmd+Option+R) saves the active tab to `Recordings` in the downloads root. Main takes a frame with `capturePage` 8 times a second. A hidden window encodes the frames to H.264 with `VideoEncoder`, and `mp4.ts` writes the MP4 file. `MediaRecorder` also writes MP4, but AVFoundation reads a wrong duration from it. The limit is 120 seconds and 20 MB. The app sets `disable-backgrounding-occluded-windows`, or a covered window gives no frames.
 
 ## Devices
 

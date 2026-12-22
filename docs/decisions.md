@@ -40,3 +40,4 @@ A decision stays here until it changes. A change adds one line that says what ch
 | No continuous integration in the repo. | Not needed. The checks in CONTRIBUTING.md run on the developer's machine. |
 | No release workflow. | There is no CI. `pnpm package` builds on the developer's machine. |
 | An approval on a guarded site covers that site for up to 10 minutes, not one write. | The documents said one approval for each write, but the app never did that. The app stays as it is. |
+| A recording is an MP4 with H.264, not a WebM. | Finder shows no preview of a WebM, and QuickTime cannot play it. |

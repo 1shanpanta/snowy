@@ -4,3 +4,6 @@
 .toast-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .toast .icon { flex: none; }
 .toast-show { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px; color: #0b1220; background: var(--ice); font-weight: 600; }
+/* With the sidebar hidden the toast is one line in the toolbar. */
+.no-sidebar .toast { top: 6px; bottom: auto; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 200px); flex-wrap: nowrap; padding-block: 4px; }
+.no-sidebar .toast-text { flex: 0 1 auto; flex-direction: row; gap: 6px; white-space: nowrap; }

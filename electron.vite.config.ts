@@ -23,6 +23,8 @@ export default defineConfig({
   renderer: {
     plugins: [react()],
     build: {
+      // electron-vite leaves this off. Every window and card parses this code when it opens.
+      minify: true,
       rollupOptions: {
         input: {
           index: 'src/renderer/index.html',

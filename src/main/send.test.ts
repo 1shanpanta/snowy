@@ -19,6 +19,7 @@ const agent = (client: string, profiles: string[], stopped = false): AgentInfo =
   client,
   profiles,
   connected: true,
+  sessions: 1,
   step: null,
   tabs: 0,
   lastAt: 0,

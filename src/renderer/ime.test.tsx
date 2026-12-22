@@ -12,7 +12,7 @@ const composing = (key: string, extra: object = {}) => event({ key, shiftKey: fa
 
 const state = {
   profiles: [{ id: 'personal', name: 'Personal' }], groups: [], tabs: [], activeTabId: null, closedCount: {},
-  agentsStopped: false, update: null, home: false, inspect: { phase: 'off' }, devices: false, agents: [], questions: [],
+  agentsStopped: false, update: null, home: false, inspect: { phase: 'off' }, devices: false, sidebar: true, agents: [], questions: [],
   toast: null, mentions: [], recipeRuns: [], recording: null
 } as unknown as AppState
 
