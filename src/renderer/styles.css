@@ -133,7 +133,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .inspect-target { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ice); font-weight: 600; }
 .inspect-note input { flex: 1; min-width: 0; height: 100%; padding: 0 12px 0 0; border: 0; background: none; }
 
-.toast-slot { position: fixed; left: 8px; width: 224px; bottom: 48px; pointer-events: none; }
+/* Above the download toast, which stays longer than a notice. */
+.toast-slot { position: fixed; z-index: 6; left: 8px; width: 224px; bottom: 48px; pointer-events: none; }
 .notice { padding: 8px 10px; border-radius: 8px; color: #0b1220; background: var(--ice); font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 
 /* Without the sidebar, only the toolbar is free of page views. It starts after the traffic lights. */
@@ -142,5 +143,5 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .no-sidebar .toolbar { padding-left: 80px; }
 .show-sidebar { position: relative; }
 .show-sidebar .badge { position: absolute; top: -4px; right: -6px; min-width: 15px; padding: 0 4px; font-size: 10px; }
-.no-sidebar .toast-slot { top: 2px; bottom: auto; left: 88px; right: 8px; width: auto; z-index: 6; display: flex; justify-content: center; }
+.no-sidebar .toast-slot { top: 2px; bottom: auto; left: 88px; right: 8px; width: auto; display: flex; justify-content: center; }
 .no-sidebar .notice { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-block: 4px; }
