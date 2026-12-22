@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Check, Copy, Pause, Play, ShieldOff } from 'lucide-react'
+import { AGENT_KINDS } from '../shared/agents'
 import type { AgentInfo, AppState, Profile, Question } from '../shared/types'
 import AddAgent from './AddAgent'
 import './home.css'
@@ -8,6 +9,8 @@ import ReviewQueue from './ReviewQueue'
 
 export default function Home({ state }: { state: AppState }) {
   const names = Object.fromEntries(state.profiles.map((profile) => [profile.id, profile.name]))
+  // Held here, because Add agent moves below the list when an agent connects and mounts again.
+  const [kind, setKind] = useState(AGENT_KINDS[0]?.id ?? '')
   return (
     <main className="home">
       <h1>Home</h1>
@@ -21,7 +24,7 @@ export default function Home({ state }: { state: AppState }) {
       )}
       <ReviewQueue mentions={state.mentions} names={names} />
       <RecipeRuns runs={state.recipeRuns} />
-      {state.agents.length === 0 && <AddAgent hasAgents={false} />}
+      {state.agents.length === 0 && <AddAgent hasAgents={false} kind={kind} onKind={setKind} />}
       <section>
         <h2>Agents</h2>
         {state.agents.length === 0 ? (
@@ -32,7 +35,7 @@ export default function Home({ state }: { state: AppState }) {
           ))
         )}
       </section>
-      {state.agents.length > 0 && <AddAgent hasAgents />}
+      {state.agents.length > 0 && <AddAgent hasAgents kind={kind} onKind={setKind} />}
     </main>
   )
 }

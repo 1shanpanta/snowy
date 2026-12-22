@@ -9,7 +9,7 @@ A decision stays here until it changes. A change adds one line that says what ch
 | Agents work in background tabs and never take focus. | This is the main goal of snowy. |
 | An agent sees only tabs it opened and tabs the user shared. | A leaked key must not expose the user's tabs. |
 | The first click or type needs a press and hold. It then lasts 10 minutes. | One approval for each task window is enough. An approval for each click is too slow. |
-| Guarded sites need their own approval for each write. | These sites ban accounts for automated actions. |
+| Guarded sites need their own approval. It covers that site for up to 10 minutes. | These sites ban accounts for automated actions. |
 | Clicks and typing get a random pause and a per-minute limit. | It lowers the ban risk and the damage of a loop. |
 | snowy sends the plain Electron user agent. | Google sign-in works with it. A fake Chrome agent is blocked. |
 | The app has one dark theme. | Less to build and test. |
@@ -38,3 +38,4 @@ A decision stays here until it changes. A change adds one line that says what ch
 | No scheduled agent runs. | Not wanted. |
 | No continuous integration in the repo. | Not needed. The checks in CONTRIBUTING.md run on the developer's machine. |
 | No release workflow. | There is no CI. `pnpm package` builds on the developer's machine. |
+| An approval on a guarded site covers that site for up to 10 minutes, not one write. | The documents said one approval for each write, but the app never did that. The app stays as it is. |

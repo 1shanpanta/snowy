@@ -9,6 +9,9 @@ describe('googleSearch', () => {
     expect(googleSearch('example.com')).toBe('example.com')
     expect(googleSearch('https://example.com/a b')).toBe('https://example.com/a b')
   })
+  it('searches Google for the words of a Perplexity search address', () => {
+    expect(googleSearch('https://www.perplexity.ai/search?q=snowy%20browser')).toBe('https://www.google.com/search?q=snowy%20browser')
+  })
 })
 
 describe('httpUrl', () => {
@@ -43,6 +46,27 @@ describe('toUrl', () => {
   it('returns null for empty input', () => {
     expect(toUrl('   ')).toBeNull()
   })
+  it.each(['example.com:8080', 'mymac.local:3000/app', 'dev.internal:8443'])('opens the host and port %s', (text) => {
+    expect(toUrl(text)).toBe(`https://${text}`)
+  })
+  it.each(['TypeError: x is not a function', 'site:github.com electron', 'note: buy milk'])('searches for "%s"', (text) => {
+    expect(toUrl(text)).toBe(`https://www.perplexity.ai/search?q=${encodeURIComponent(text)}`)
+  })
+  it.each(['javascript: alert(1)', 'data:text/html,<p>a b</p>', 'mailto:someone@example.com', 'tel:12345'])('blocks %s', (text) => {
+    expect(toUrl(text)).toBeNull()
+  })
+  it('opens a path as a file and does not send it to a search site', () => {
+    expect(toUrl('/tmp/My Report #2.pdf')).toBe('file:///tmp/My%20Report%20%232.pdf')
+  })
+  it.each(['127.0.0.1:3000', '192.168.1.20/admin', '[::1]:5173'])('uses http for the IP address %s', (text) => {
+    expect(toUrl(text)).toBe(`http://${text}`)
+  })
+  it('opens an international host name', () => {
+    expect(toUrl('münchen.de')).toBe('https://münchen.de')
+  })
+  it('searches for a dotted number that is not an address', () => {
+    expect(toUrl('1.2.3.4.5')).toBe('https://www.perplexity.ai/search?q=1.2.3.4.5')
+  })
 })
 
 describe('sameUrl', () => {
@@ -57,5 +81,8 @@ describe('sameUrl', () => {
   })
   it('keeps different paths apart', () => {
     expect(sameUrl('https://a.com/x', 'https://a.com/y')).toBe(false)
+  })
+  it('keeps a slash at the end of a query value', () => {
+    expect(sameUrl('https://x.com/open?path=docs/', 'https://x.com/open?path=docs')).toBe(false)
   })
 })

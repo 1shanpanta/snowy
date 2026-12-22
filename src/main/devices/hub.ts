@@ -1,9 +1,8 @@
+import { PLATFORM_NAME } from '../../shared/devices'
 import { androidDriver } from './android'
 import { run } from './exec'
 import { iosDriver } from './ios'
 import { DeviceError, type Device, type DeviceDriver } from './types'
-
-const PLATFORM_NAME = { ios: 'iOS', android: 'Android' } as const
 
 /** Every platform behind one list. A platform that cannot be read shows as a problem and does not hide the other. */
 export class DeviceHub {

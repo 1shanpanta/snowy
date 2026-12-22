@@ -60,7 +60,9 @@ const has = (text: string, needle: string) => text.toLowerCase().includes(needle
 /** The URL for a bang search, or null when the text is not a bang with a query. */
 export function expandBang(text: string): { name: string; url: string; query: string } | null {
   const match = /^!(\w+)\s+(.+)$/.exec(text.trim())
-  const bang = match?.[1] ? BANGS[match[1].toLowerCase()] : undefined
+  const word = match?.[1]?.toLowerCase()
+  // `!constructor` must not read a property that every object has.
+  const bang = word && Object.hasOwn(BANGS, word) ? BANGS[word] : undefined
   const query = match?.[2]?.trim()
   if (!bang || !query) return null
   return { name: bang.name, url: bang.url.replace('%s', encodeURIComponent(query)), query }

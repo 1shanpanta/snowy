@@ -28,10 +28,15 @@ export default function FilesPanel() {
   const toggle = async (path: string) => {
     const nowOpen = !open[path]
     setOpen({ ...open, [path]: nowOpen })
-    if (nowOpen && !children[path]) {
-      const entries = await window.snowy.filesList(path)
-      setChildren((current) => ({ ...current, [path]: entries }))
-    }
+    if (!nowOpen) return
+    // Read again on each open, with the folders still open inside it, because files change on disk.
+    const shown = [path, ...Object.keys(open).filter((other) => open[other] && other.startsWith(`${path}/`))]
+    await Promise.all(
+      shown.map(async (folder) => {
+        const entries = await window.snowy.filesList(folder)
+        setChildren((current) => ({ ...current, [folder]: entries }))
+      })
+    )
   }
 
   const search = async (text: string) => {
@@ -39,7 +44,8 @@ export default function FilesPanel() {
     const ticket = ++latest.current
     if (!text.trim()) return setHits(null)
     const lists = await Promise.all(roots.map((root) => window.snowy.filesSearch(root, text)))
-    if (ticket === latest.current) setHits(lists.flat())
+    // A root inside another root finds the same file twice.
+    if (ticket === latest.current) setHits([...new Map(lists.flat().map((hit) => [hit.path, hit])).values()])
   }
 
   return (
@@ -75,7 +81,7 @@ export default function FilesPanel() {
           hits.length === 0 ? (
             <p className="files-empty">No match</p>
           ) : (
-            hits.map((hit) => <Row key={hit.path} entry={hit} hint={folderOf(hit.path)} onMenu={menu} />)
+            <Branch entries={hits} depth={0} hinted loaded={children} open={open} toggle={toggle} onMenu={menu} />
           )
         ) : roots.length === 0 ? (
           <p className="files-empty">Add a folder to see its files.</p>
@@ -121,18 +127,21 @@ export default function FilesPanel() {
 type BranchProps = {
   entries: FileEntry[]
   depth: number
+  /** Search hits name their folder. */
+  hinted?: boolean
   loaded: Record<string, FileEntry[]>
   open: Record<string, boolean>
   toggle: (path: string) => Promise<void>
   onMenu: (path: string) => void
 }
 
-function Branch({ entries, depth, loaded, open, toggle, onMenu }: BranchProps) {
+function Branch({ entries, depth, hinted, loaded, open, toggle, onMenu }: BranchProps) {
   return entries.map((entry) => (
     <div key={entry.path}>
       <Row
         entry={entry}
         depth={depth}
+        hint={hinted ? folderOf(entry.path) : undefined}
         onFolder={() => void toggle(entry.path)}
         expanded={open[entry.path]}
         onMenu={onMenu}

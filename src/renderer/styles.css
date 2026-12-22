@@ -31,7 +31,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .question { margin-bottom: 10px; padding: 14px; border-radius: 10px; background: rgba(143, 194, 255, 0.1); border: 1px solid rgba(143, 194, 255, 0.28); }
 .question .who { display: flex; align-items: center; justify-content: space-between; color: var(--ice); font-weight: 600; margin-bottom: 4px; }
 .question .copy { width: 24px; height: 24px; }
-.question p { margin: 0 0 10px; font-size: 14px; line-height: 1.45; user-select: text; }
+.question p { margin: 0 0 10px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
 .options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .options button { padding: 6px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.1); }
 .options button:hover { background: var(--ice); color: #0b1220; }
@@ -129,6 +129,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .reopen:disabled { opacity: 0.4; cursor: default; }
 
 .reopen.on { color: #0b1220; background: var(--ice); font-weight: 600; }
+/* In a narrow window the address needs the room more than this label does. */
+@media (max-width: 960px) { .finder .label { display: none; } }
 .inspect-hint { display: flex; align-items: center; height: 30px; padding: 0 12px; color: var(--dim); }
 .inspect-note { display: flex; align-items: center; gap: 8px; height: 30px; padding-left: 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--ice); }
 .inspect-target { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ice); font-weight: 600; }
@@ -136,4 +138,4 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .sidebar { position: relative; }
 .toast-slot { position: absolute; left: 8px; right: 8px; bottom: 48px; pointer-events: none; }
-.toast { padding: 8px 10px; border-radius: 8px; color: #0b1220; background: var(--ice); font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.notice { padding: 8px 10px; border-radius: 8px; color: #0b1220; background: var(--ice); font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }

@@ -6,9 +6,12 @@ const MAX_TITLE = 200
 const MAX_URL = 4096
 const MAX_DEPTH = 12
 
+/** A title or folder name cut to size, never through the middle of an emoji. */
+const cut = (name: string) => name.slice(0, MAX_TITLE).replace(/[\uD800-\uDBFF]$/, '')
+
 /** A bookmark opens a page, so only http and https are kept. A javascript: bookmarklet is dropped. */
 function clean(title: unknown, url: unknown, folder: string[]): Bookmark | null {
-  if (typeof url !== 'string' || url.length > MAX_URL) return null
+  if (typeof url !== 'string') return null
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -16,7 +19,9 @@ function clean(title: unknown, url: unknown, folder: string[]): Bookmark | null 
     return null
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
-  const name = typeof title === 'string' ? title.trim().slice(0, MAX_TITLE) : ''
+  // The saved form is checked, because encoding can make it much longer than the text given.
+  if (parsed.href.length > MAX_URL) return null
+  const name = typeof title === 'string' ? cut(title.trim()) : ''
   return { title: name || parsed.hostname, url: parsed.href, folder: folder.slice(0, MAX_DEPTH) }
 }
 
@@ -45,7 +50,7 @@ export function parseChromiumBookmarks(text: string): Bookmark[] {
       const bookmark = clean(item.name, item.url, folder)
       if (bookmark) found.push(bookmark)
     } else if (Array.isArray(item.children) && folder.length < MAX_DEPTH) {
-      const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, MAX_TITLE) : 'Folder'
+      const name = typeof item.name === 'string' && item.name.trim() ? cut(item.name.trim()) : 'Folder'
       for (const child of item.children) walk(child, [...folder, name])
     }
   }
@@ -83,7 +88,7 @@ export function parseBookmarksHtml(text: string): Bookmark[] {
   const tags = /<h3\b[^>]*>([\s\S]*?)<\/h3>|<a\b([^>]*)>([\s\S]*?)<\/a>|<(\/?)dl\b[^>]*>/gi
   for (let match = tags.exec(text); match !== null && found.length < MAX_BOOKMARKS; match = tags.exec(text)) {
     if (match[1] !== undefined) {
-      pending = decode(match[1]).trim().slice(0, MAX_TITLE) || 'Folder'
+      pending = cut(decode(match[1]).trim()) || 'Folder'
     } else if (match[2] !== undefined) {
       const href = HREF.exec(match[2])
       const bookmark = clean(decode(match[3] ?? ''), href ? decode(href[1] ?? href[2] ?? '') : '', stack.filter((name): name is string => name !== null))
