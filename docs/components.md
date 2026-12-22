@@ -81,7 +81,7 @@
 - **Devices:** `device_list`, `device_screenshot`, `device_tap`, `device_swipe`, `device_type`, `device_key`.
 - **Other:** `action_status`.
 
-`click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools. All other tools only read.
+`click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools, and need an approval. `device_screenshot` needs the same device approval. Other tools show no approval card, but some change things: `new_tab`, `navigate` and `close_tab` change tabs, and `request_secret` types the value that the user enters.
 
 ## Keyboard
 
