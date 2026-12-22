@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +14,7 @@ const server = vi.hoisted(() => ({
   agents: [] as any[],
   mentions: [] as any[],
   questions: [] as any[],
+  activity: [] as any[],
   /** Tab id to the agents that may use it. */
   shared: new Map<string, string[]>(),
   deviceStops: 0,
@@ -46,6 +47,8 @@ vi.mock('./agent/server', () => ({
       questions: () => server.questions,
       mentions: () => server.mentions,
       recipeRuns: () => [],
+      activity: (count?: number) => server.activity.slice(0, count),
+      activityTotal: () => server.activity.length,
       sharedWith: (tabId: string) => server.shared.get(tabId) ?? [],
       activeClients: (tabId: string) => server.shared.get(tabId) ?? [],
       setPaused: () => undefined,
@@ -113,7 +116,7 @@ beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'snowy-main-')))
   resetFake(fake, dir)
   Object.assign(server, {
-    deps: null, agents: [], mentions: [], questions: [], shared: new Map(), deviceStops: 0, dropped: [], dropFails: false
+    deps: null, agents: [], mentions: [], questions: [], activity: [], shared: new Map(), deviceStops: 0, dropped: [], dropFails: false
   })
   put('spaces.json', [
     { id: 'personal', name: 'Personal' },
@@ -998,5 +1001,50 @@ describe('Cmd+Q', () => {
       .click()
     quit()
     expect(fake.quits).toBe(1)
+  })
+})
+
+describe('the activity log', () => {
+  const entry = { at: 1, client: 'bot', session: '', tool: 'click', args: {}, ms: 2 }
+  const foreign = (channel: string) => fake.ipc.get(channel)!({ sender: {} })
+
+  beforeEach(async () => {
+    await start()
+    server.activity = Array.from({ length: 60 }, () => entry)
+  })
+
+  it('gives the newest 50, to the window only', () => {
+    expect(ipc('activity')).toHaveLength(50)
+    expect(foreign('activity')).toEqual([])
+  })
+
+  it('writes everything to a file only the user can read', async () => {
+    fake.savePath = file('log.json')
+    ipc('activity-save')
+    await settle()
+    expect(fake.boxes.at(-1).defaultPath).toMatch(/snowy-activity-\d{4}-\d{2}-\d{2}\.json$/)
+    expect(JSON.parse(readFileSync(fake.savePath, 'utf8'))).toHaveLength(60)
+    expect(statSync(fake.savePath).mode & 0o777).toBe(0o600)
+  })
+
+  it('writes nothing when the save box is cancelled', async () => {
+    const before = readdirSync(dir)
+    ipc('activity-save')
+    await settle()
+    expect(fake.boxes).toHaveLength(1)
+    expect(readdirSync(dir)).toEqual(before)
+  })
+
+  it('opens no save box for another sender', async () => {
+    foreign('activity-save')
+    await settle()
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('says when the file cannot be written', async () => {
+    fake.savePath = file('no-such-folder/log.json')
+    ipc('activity-save')
+    await settle()
+    expect(notices().at(-1)?.[1]).toContain('Could not save the activity')
   })
 })
