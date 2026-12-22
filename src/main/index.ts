@@ -631,6 +631,7 @@ async function closeGroup(id: string): Promise<void> {
     destroyView(tabId)
     lastActive.delete(tabId)
     replaced.delete(tabId)
+    asleep.delete(tabId)
   }
   if (wasActive && gone.includes(wasActive)) refresh()
   else emit()
