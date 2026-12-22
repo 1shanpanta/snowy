@@ -55,6 +55,8 @@ flowchart LR
 3. The window sends small events back through the preload API (`window.snowy`).
 4. Main checks the sender and the arguments of every event before it acts.
 
+A page view covers the window UI below it. When the user hides the sidebar, main moves the page views and the pointer overlay to the left edge. The toolbar then shows the notices, the count of open questions and the Resume button.
+
 ## Agent door
 
 ```

@@ -171,6 +171,64 @@ describe('Home and Devices', () => {
   })
 })
 
+describe('hidden sidebar', () => {
+  const menuItem = () => fake.appMenu.find((menu) => menu.label === 'View').submenu[0]
+
+  async function shownTab(): Promise<any> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A)
+  }
+
+  it('gives the page the whole width, from the menu item too, until it shows again', async () => {
+    const view = await shownTab()
+    expect(view.bounds).toEqual({ x: 240, y: 48, width: 1040, height: 752 })
+    expect(menuItem().label).toBe('Hide Sidebar')
+    menuItem().click()
+    expect(view.bounds).toEqual({ x: 0, y: 48, width: 1280, height: 752 })
+    expect(state().sidebar).toBe(false)
+    expect(menuItem().label).toBe('Show Sidebar')
+    ipc('sidebar', true)
+    expect(view.bounds.x).toBe(240)
+  })
+
+  it('places the pointer overlay over the wider page of an agent tab', async () => {
+    await start()
+    const id = host().newTab('personal', B, 'bot')!
+    ipc('activate', id)
+    ipc('sidebar', false)
+    expect(fake.windows[1].bounds).toEqual({ x: 0, y: 48, width: 1280, height: 752 })
+  })
+
+  it('stays hidden after a restart, and a damaged file shows it', async () => {
+    await shownTab()
+    ipc('sidebar', false)
+    await start()
+    expect(state().sidebar).toBe(false)
+    put('sidebar.json', '{"cut')
+    await start()
+    expect(state().sidebar).toBe(true)
+  })
+
+  it('takes only a boolean, and only from the window', async () => {
+    await shownTab()
+    ipc('sidebar', 'no')
+    fake.ipc.get('sidebar')!({ sender: {} }, false)
+    expect(state().sidebar).toBe(true)
+  })
+
+  it('gives the page the keyboard, but not while Home covers it', async () => {
+    const page = (await shownTab()).webContents
+    const before = page.focused
+    ipc('focus-page')
+    expect(page.focused).toBe(before + 1)
+    ipc('home', true)
+    ipc('focus-page')
+    expect(page.focused).toBe(before + 1)
+  })
+})
+
 describe('a page that calls window.close()', () => {
   it('closes its tab, and the sleep timer goes on', async () => {
     putTabs(saved('a', A), saved('b', B))
