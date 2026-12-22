@@ -19,7 +19,7 @@
 Claude Code, Codex, Gemini CLI and opencode can open tabs, read pages, click and type in snowy.
 They work in background tabs, so your window stays where it is.
 
-> Status: early. It runs. `pnpm package` builds an unsigned arm64 app. There is no release yet.
+> Status: early. Download the signed app for Apple silicon from [the latest release](https://github.com/1shanpanta/snowy/releases/latest).
 
 ```mermaid
 flowchart LR

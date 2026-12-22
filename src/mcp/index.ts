@@ -7,7 +7,7 @@ import { TOOLS, toolDef, type ToolName } from '../shared/tools'
 /** Serves the snowy tools over stdio MCP. Each call is forwarded to the app over the private socket. */
 export async function runMcp(clientName: string): Promise<void> {
   const snowy = new SnowyClient(clientName)
-  const server = new McpServer({ name: 'snowy', version: '0.1.1' })
+  const server = new McpServer({ name: 'snowy', version: '0.1.2' })
 
   for (const name of Object.keys(TOOLS) as ToolName[]) {
     const def = toolDef(name)
