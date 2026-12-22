@@ -180,7 +180,7 @@ export class Peer {
   }
 }
 
-export type FakeTab = { id: string; profile: string; owner: string | null }
+export type FakeTab = { id: string; profile: string; owner: string | null; url?: string }
 
 export class Rig {
   page = new FakePage()
@@ -188,6 +188,7 @@ export class Rig {
   tabs: FakeTab[] = [{ id: 'tab', profile: 'a', owner: null }]
   grants = new GrantStore()
   agents!: AgentServer
+  private opened = 0
   dir = mkdtempSync('/tmp/snowy-test-')
   path = join(this.dir, 'agent.sock')
 
@@ -199,7 +200,12 @@ export class Rig {
         const wanted = new Set(ids)
         return this.tabs
           .filter((tab) => wanted.has(tab.id))
-          .map((tab) => ({ ...tab, title: tab.id, url: this.page.url, sleeping: false }))
+          .map((tab) => ({ ...tab, title: tab.id, url: tab.url ?? this.page.url, sleeping: false }))
+      },
+      newTab: (profile: string, url: string, owner: string) => {
+        const id = `tab-${++this.opened}`
+        this.tabs.push({ id, profile, owner, url })
+        return id
       },
       // The same rule as the real host in src/main/index.ts.
       closeTab: (id: string) => {
@@ -236,9 +242,9 @@ export class Rig {
     return (granted.result as { key: string }).key
   }
 
-  async hello(client: string, key: string): Promise<Peer> {
+  async hello(client: string, key: string, session?: string): Promise<Peer> {
     const live = await Peer.open(this.path)
-    const response = await live.send('hello', { client, key })
+    const response = await live.send('hello', { client, key, session })
     if (!response.ok) throw new Error(response.error)
     return live
   }

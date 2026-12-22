@@ -77,6 +77,8 @@ class Peer {
 let dir: string
 let stop: () => void
 let agent: Peer
+/** Another connection of the same client, in the session named. */
+let joinSession: (session: string) => Promise<Peer>
 
 beforeEach(async () => {
   touched = []
@@ -107,7 +109,13 @@ beforeEach(async () => {
   const granted = await asker.send('connect', { client: 'claude-code', from: { cwd: '/x', parent: 'test' } })
   asker.close()
   agent = await Peer.open(path)
-  await agent.send('hello', { client: 'claude-code', key: (granted as { result: { key: string } }).result.key })
+  const { key } = (granted as { result: { key: string } }).result
+  await agent.send('hello', { client: 'claude-code', key })
+  joinSession = async (session) => {
+    const peer = await Peer.open(path)
+    await peer.send('hello', { client: 'claude-code', key, session })
+    return peer
+  }
 })
 
 afterEach(() => {
@@ -143,6 +151,14 @@ describe('device tools', () => {
     await agent.send('device_tap', { deviceId: 'ios:a', x: 1, y: 1 })
     await agent.send('device_tap', { deviceId: 'ios:b', x: 1, y: 1 })
     expect(asked.map((request) => request.device)).toEqual(['hot-a', 'hot-b'])
+  })
+
+  it('asks again in another session of the client', async () => {
+    const other = await joinSession('two')
+    await agent.send('device_tap', { deviceId: 'ios:a', x: 1, y: 1 })
+    await other.send('device_tap', { deviceId: 'ios:a', x: 1, y: 1 })
+    other.close()
+    expect(asked).toHaveLength(2)
   })
 
   it('refuses and touches nothing when the user denies', async () => {

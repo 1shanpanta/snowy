@@ -35,7 +35,7 @@
 | `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
 | `grants.ts` | Grants with hashed keys. |
 | `stops.ts` | Reads what the user stopped before the last quit. |
-| `session.ts` | One connection: its profiles and its tab scope. |
+| `session.ts` | One connection: its profiles, the tabs of its session and the shared tabs. |
 | `pointer.ts` | Events for the pointer overlay. |
 | `inbox.ts`, `selector.ts` | What the user sent to an agent, and the CSS selector of a picked element. |
 | `signin.ts`, `waits.ts` | Login page detection and the "waiting on you" state. |
