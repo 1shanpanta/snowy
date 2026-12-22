@@ -420,6 +420,17 @@ it('ends the glow of an action that ended while the user was on Home', async () 
   expect(overlay.webContents.sent.at(-1)).toEqual(['agent-event', { kind: 'busy', on: false }])
 })
 
+it('drops the repo label when a tab moves to another port and the lookup fails', async () => {
+  putTabs(saved('a', 'http://localhost:3000/'))
+  await start()
+  ipc('activate', 'a')
+  await settle()
+  expect(state().tabs[0]?.source).toEqual({ repo: 'shop', branch: 'main' })
+  viewOn('http://localhost:3000/').webContents.emit('did-navigate', {}, 'http://localhost:5000/')
+  await settle()
+  expect(state().tabs[0]?.source).toBeNull()
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()

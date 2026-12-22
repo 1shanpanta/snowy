@@ -376,7 +376,9 @@ function ensureView(id: string): WebContentsView | undefined {
     // The title of the new history entry, so a page with no title does not keep the one before it.
     const history = wc.navigationHistory
     const title = history.getEntryAtIndex(history.getActiveIndex())?.title ?? ''
-    if (!store.update(id, { url, title })) return
+    // A repo label belongs to one port, so a move to another port drops it.
+    const moved = localPort(store.get(id)?.url ?? '') !== localPort(url)
+    if (!store.update(id, moved ? { url, title, source: null } : { url, title })) return
     refreshSource(id)
     emit()
   })
@@ -950,7 +952,7 @@ function wireIpc(): void {
     // cancelled load changes nothing. A page with nothing keeps what the user asked for.
     if (wc && before && !loaded.has(wc)) {
       replaced.set(id, replaced.get(id) ?? before)
-      store.update(id, { url })
+      store.update(id, localPort(before) === localPort(url) ? { url } : { url, source: null })
     }
     void wc?.loadURL(url).catch(() => undefined)
     showActive()
