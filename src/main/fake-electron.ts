@@ -69,7 +69,12 @@ export function fakeElectron(fake: FakeElectron) {
     destroyed = false
     focused = 0
     openHandler: any
-    navigationHistory = { goBack: () => undefined, goForward: () => undefined }
+    navigationHistory = {
+      goBack: () => undefined,
+      goForward: () => undefined,
+      getActiveIndex: () => 0,
+      getEntryAtIndex: () => ({ title: '' })
+    }
     debugger = Object.assign(new EventEmitter(), {
       attach: () => undefined,
       detach: () => undefined,

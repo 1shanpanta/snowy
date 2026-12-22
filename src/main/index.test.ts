@@ -308,6 +308,13 @@ describe('the address of a tab', () => {
     expect(state().tabs[0]?.url).toBe(B)
   })
 
+  it('does not keep the title of the page before', async () => {
+    const page = await shownPage()
+    page.emit('page-title-updated', {}, 'First page')
+    page.emit('did-navigate', {}, B)
+    expect(state().tabs[0]?.title).toBe('')
+  })
+
   it('is what the user asked for when the first load fails', async () => {
     await start()
     ipc('open', A, 'personal', 'personal-main', false)

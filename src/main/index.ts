@@ -366,7 +366,10 @@ function ensureView(id: string): WebContentsView | undefined {
   wc.on('did-navigate', (_e, url) => {
     loaded.add(wc)
     replaced.delete(id)
-    if (!store.update(id, { url })) return
+    // The title of the new history entry, so a page with no title does not keep the one before it.
+    const history = wc.navigationHistory
+    const title = history.getEntryAtIndex(history.getActiveIndex())?.title ?? ''
+    if (!store.update(id, { url, title })) return
     refreshSource(id)
     emit()
   })
