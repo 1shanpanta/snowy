@@ -186,8 +186,8 @@ export async function callTool(
       if (now !== seen) throw new ToolError('The page changed. Call read_page again.')
     }
   }
-  const stateOf =(wc: WebContents) => pageState(wc, (outline) => hideSecrets(wc, outline))
-  const attached =(name: string): Attachment => {
+  const stateOf = (wc: WebContents) => pageState(wc, (outline) => hideSecrets(wc, outline))
+  const attached = (name: string): Attachment => {
     const file = attachments.find(name)
     if (!file) throw new ToolError('No attached file has that name. Call attached_files.')
     return file
@@ -316,7 +316,7 @@ export async function callTool(
       const { id, wc } = tabArg()
       const ref = Number(args['ref'])
       const confirm = await confirmFor(id, wc)
-      const field =(await readOutline(wc)).find((entry) => entry.ref === ref)
+      const field = (await readOutline(wc)).find((entry) => entry.ref === ref)
       if (!field || !isTextField(field.role)) {
         throw new ToolError('That ref is not a text field. Call read_page for the refs.')
       }

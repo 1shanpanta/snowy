@@ -130,7 +130,7 @@ function replyLine(response: WireResponse): string {
   return JSON.stringify({ id: response.id, ok: false, error: 'The reply is too big to send.' })
 }
 
-const requestShape =z.object({ id: z.number().int(), tool: z.string(), args: z.unknown().optional() })
+const requestShape = z.object({ id: z.number().int(), tool: z.string(), args: z.unknown().optional() })
 const connectShape = z.object({
   client: z.string(),
   profiles: z.array(z.string()).optional(),
