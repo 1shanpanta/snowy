@@ -42,7 +42,7 @@ describe('toUrl', () => {
   it.each(['example.com:8080', 'mymac.local:3000/app', 'dev.internal:8443'])('opens the host and port %s', (text) => {
     expect(toUrl(text)).toBe(`https://${text}`)
   })
-  it.each(['TypeError: x is not a function', 'site:github.com electron', 'note: buy milk'])('searches for "%s"', (text) => {
+  it.each(['3.14', 'TypeError: x is not a function', 'site:github.com electron', 'note: buy milk'])('searches for "%s"', (text) => {
     expect(toUrl(text)).toBe(`https://www.perplexity.ai/search?q=${encodeURIComponent(text)}`)
   })
   it.each([

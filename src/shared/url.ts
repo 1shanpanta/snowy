@@ -14,7 +14,8 @@ export function toUrl(input: string): string | null {
   // A file tab shows its plain path, so a path is a file and never goes to a search site.
   if (/^\/(?!\/)/.test(text)) return new URL(`file://${text.replace(/[%?#]/g, encodeURIComponent)}`).href
   // Before the scheme check, because `host:port` also looks like a scheme.
-  const host = /\s/.test(text) ? undefined : HOSTLIKE.exec(text)?.[1]
+  // A decimal number also parses as a short IPv4 address, so it is left out here.
+  const host = /\s/.test(text) || /^\d+\.\d+$/.test(text) ? undefined : HOSTLIKE.exec(text)?.[1]
   if (host) {
     const plain = host.toLowerCase() === 'localhost' || IP_ADDRESS.test(host)
     const address = `${plain ? 'http' : 'https'}://${text}`
