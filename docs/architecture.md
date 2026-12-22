@@ -63,7 +63,8 @@ agent --(MCP stdio or shell)--> snowy command --(Unix socket)--> agent server in
 
 - The socket is `agent.sock` in the app data folder. The mode is 0600 and the folder is 0700.
 - Messages are one JSON object per line. A line over 1 MB is refused.
-- `snowy connect <client>` shows a card. After Allow, the client gets a 32-byte key. snowy stores only the SHA-256 hash. The key file is in `clients/<client>.key` with mode 0600. The grant lasts 12 hours.
+- `snowy connect <client>` shows a card. After Allow, the client gets a 32-byte key. snowy stores only the SHA-256 hash. The key file is in `clients/<client>.key` with mode 0600. The grant lasts 12 hours. When the grant ends, its open connections close.
+- A stop, for one agent or for all, is saved. It holds after a restart until the user presses Resume.
 - A later connection sends `hello {client, key}`.
 - An agent sees only tabs it opened in its granted spaces, and tabs the user shared with it.
 - The tools are in `src/shared/tools.ts`. Each call goes through `callTool` in `src/main/agent/tools.ts`.
