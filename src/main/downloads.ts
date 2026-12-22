@@ -35,8 +35,11 @@ export class Downloads {
   private seq = 0
   /** Paths picked but not yet on disk, in lower case: the macOS file system does not tell case apart. */
   private reserved = new Set<string>()
-  /** How many saves the user asked for from the menu, per address, that have not started to download. */
-  private media = new Map<string, number>()
+  /**
+   * Addresses the user saved from each page's menu that have not started to download. A save can fail
+   * with no event, so it is tied to its page and never claims another page's download.
+   */
+  private media = new WeakMap<WebContents, string[]>()
   private timer: NodeJS.Timeout | undefined
 
   constructor(private deps: DownloadDeps) {}
@@ -49,7 +52,7 @@ export class Downloads {
     }
     wc.on('context-menu', (_e, params) => {
       const items = mediaMenuTemplate(params.mediaType, params.srcURL, (url) => {
-        this.media.set(url, (this.media.get(url) ?? 0) + 1)
+        this.media.set(wc, [...(this.media.get(wc) ?? []), url])
         wc.downloadURL(url)
       })
       if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: this.deps.window() })
@@ -80,10 +83,10 @@ export class Downloads {
 
   private begin(item: DownloadItem, source: WebContents): void {
     const url = item.getURLChain()[0] ?? item.getURL()
-    const saves = this.media.get(url) ?? 0
-    const isMedia = saves > 0
-    if (saves > 1) this.media.set(url, saves - 1)
-    else this.media.delete(url)
+    const asked = this.media.get(source)
+    const at = asked?.indexOf(url) ?? -1
+    const isMedia = at >= 0
+    if (isMedia) asked?.splice(at, 1)
     const owner = isMedia ? null : this.deps.ownerOf(source)
     const dir = downloadFolder(this.deps.downloadsDir(), owner)
     let path: string
