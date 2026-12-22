@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type Rectangle, type Size, type WebContents } from 'electron'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
@@ -51,6 +51,8 @@ import { CLOSED_LIMIT, TabStore } from './store'
 
 const SIDEBAR_W = 240
 const TOOLBAR_H = 48
+/** The size of an agent's tab until the user opens it. */
+const AGENT_VIEWPORT = { width: 1280, height: 800 }
 const SLEEP_AFTER_MS = 10 * 60_000
 const BACKGROUND_START = process.argv.includes('--background')
 
@@ -294,19 +296,26 @@ function sendInspected(note: string): void {
 /** True while Home or Devices covers the page area. */
 const covered = (): boolean => homeOpen || devicesOpen
 
+function pageArea(): Rectangle {
+  const { width, height } = win.getContentBounds()
+  return { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
+}
+
+/** Left of the window, out of sight. */
+const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: TOOLBAR_H, width, height })
+
 /**
  * The active tab fills the page area, unless Home is open. An agent tab stays visible but sits
  * left of the window, because Chromium drops mouse input for a hidden view. Other tabs are hidden.
+ * A parked view keeps its size: Chromium gives its page no new size until it is on screen again.
  */
 function layout(): void {
-  const { width, height } = win.getContentBounds()
-  const shown = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
-  const parked = { ...shown, x: -shown.width - 200 }
+  const shown = pageArea()
   for (const [id, view] of views) {
     const front = id === store.activeId && !covered()
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
-    view.setBounds(front ? shown : parked)
+    view.setBounds(front ? shown : parked(view.getBounds()))
   }
   placeOverlay()
 }
@@ -428,6 +437,8 @@ function ensureView(id: string): WebContentsView | undefined {
     win.contentView.removeChildView(view)
     closeTab(id)
   })
+  // Before the view is added: later, a view that is hidden or parked gives its page no size.
+  view.setBounds(parked(tab.owner === null ? pageArea() : AGENT_VIEWPORT))
   win.contentView.addChildView(view)
   views.set(id, view)
   store.update(id, { sleeping: false })

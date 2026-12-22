@@ -98,8 +98,7 @@ export class FakePage extends EventEmitter {
       }
       if (method === 'Runtime.evaluate') {
         const editable = [...this.fields.values()].filter((f) => f.isContentEditable).map((f) => f.text)
-        const wantsText = String(params?.['expression']).includes('innerText')
-        return { result: { value: wantsText ? ['Page text', ...editable].join('\n') : 1280 } }
+        return { result: { value: ['Page text', ...editable].join('\n') } }
       }
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: String(this.loaderId) } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }

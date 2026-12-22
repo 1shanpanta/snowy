@@ -14,7 +14,6 @@ type Send = (method: string, params?: object) => Promise<any> // eslint-disable-
  */
 export type Confirm = (send: Send) => Promise<void>
 
-const AGENT_VIEWPORT = { width: 1280, height: 800 }
 const TEXT_MAX = 20_000
 const chains = new Map<number, Promise<unknown>>()
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -30,17 +29,6 @@ export function withCdp<T>(wc: WebContents, fn: (send: Send) => Promise<T>): Pro
     emitAgentEvent(wc, { kind: 'busy', on: true })
     try {
       const send: Send = (method, params) => debuggerApi.sendCommand(method, params)
-      // A parked agent tab can report a zero-size viewport, where no click can hit anything.
-      // The override ends with this session when the debugger detaches.
-      const size = await send('Runtime.evaluate', { expression: 'innerWidth', returnByValue: true })
-      if (Number(size.result?.value) < 100) {
-        await send('Emulation.setDeviceMetricsOverride', {
-          width: AGENT_VIEWPORT.width,
-          height: AGENT_VIEWPORT.height,
-          deviceScaleFactor: 1,
-          mobile: false
-        })
-      }
       return await fn(send)
     } finally {
       if (debuggerApi.isAttached()) debuggerApi.detach()
