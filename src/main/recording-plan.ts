@@ -37,10 +37,10 @@ export function hostLabel(url: string): string {
   }
 }
 
-/** `<host>-YYYYMMDD-HHMMSS.webm`, in local time. */
+/** `<host>-YYYYMMDD-HHMMSS.mp4`, in local time. */
 export function recordingName(host: string, at: Date): string {
   const two = (n: number) => String(n).padStart(2, '0')
   const day = `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}`
   const time = `${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`
-  return `${host}-${day}-${time}.webm`
+  return `${host}-${day}-${time}.mp4`
 }

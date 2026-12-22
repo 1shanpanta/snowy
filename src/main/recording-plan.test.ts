@@ -70,6 +70,6 @@ describe('hostLabel', () => {
 
 describe('recordingName', () => {
   it('uses the host and the local date and time', () => {
-    expect(recordingName('example.com', new Date(2026, 11, 21, 9, 5, 7))).toBe('example.com-20261221-090507.webm')
+    expect(recordingName('example.com', new Date(2026, 11, 21, 9, 5, 7))).toBe('example.com-20261221-090507.mp4')
   })
 })

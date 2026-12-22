@@ -42,7 +42,7 @@ flowchart LR
 | **Send to agent** | Cmd+Shift+S sends a tab. Cmd+Shift+I picks an element and adds a note. |
 | **Sign-in and secrets** | An agent waits while you sign in. It asks for an API key in a masked card, and never sees the value. |
 | **Downloads** | A toast for each download. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
-| **Recording** | Cmd+Option+R records the active tab to a small WebM file. |
+| **Recording** | Cmd+Option+R records the active tab to a small MP4 file. |
 | **Devices** | Show iOS simulators and Android emulators in the window. An agent can use one after you open it. |
 | **Recipes** | Save the steps of a console task. The agent reports each step and stops before a risky one. |
 | **Agent door** | A `snowy` command and a stdio MCP server, both on one private socket. |
