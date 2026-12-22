@@ -52,6 +52,7 @@ import { CLOSED_LIMIT, TabStore } from './store'
 const SIDEBAR_W = 240
 const TOOLBAR_H = 48
 const SLEEP_AFTER_MS = 10 * 60_000
+const WORKING_MS = 5 * 60_000
 const BACKGROUND_START = process.argv.includes('--background')
 
 // macOS stops painting a window that other windows fully cover, and then no page can be captured.
@@ -993,11 +994,53 @@ function wireIpc(): void {
   }
 }
 
+/** An agent thinks or runs other tools between two calls, so a recent call counts as work. */
+function workingAgents(): string[] {
+  const agents = agentsStopped ? [] : (agentServer?.agents() ?? [])
+  return agents.filter((a) => !a.stopped && (a.step || Date.now() - a.lastAt < WORKING_MS)).map((a) => a.client)
+}
+
+let askingToQuit = false
+
+/** Cmd+Q. Only the menu asks, so a logout or a kill signal never waits for an answer. */
+async function quitFromMenu(): Promise<void> {
+  if (askingToQuit) return
+  const names = workingAgents()
+  if (names.length === 0) return app.quit()
+  askingToQuit = true
+  if (win.isMinimized()) win.restore()
+  // Not the sync call, which would stop the agents while the question is open.
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: `${names.length === 1 ? names[0] : `${names.length} agents`} may still be working. Quit anyway?`,
+    detail: 'Quitting closes the tabs that agents opened and stops their work in snowy.',
+    buttons: ['Keep Working', 'Quit'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  askingToQuit = false
+  if (response === 1) app.quit()
+}
+
 function buildMenu(): void {
   menuRecording = recorder.state() !== null
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: 'appMenu' },
+      {
+        label: app.name,
+        // The entries of Electron's appMenu role, with a Quit that asks first.
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          { role: 'services' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { label: `Quit ${app.name}`, accelerator: 'Cmd+Q', click: () => void quitFromMenu() }
+        ]
+      },
       {
         label: 'File',
         submenu: [

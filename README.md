@@ -103,6 +103,7 @@ The installed app asks GitHub for the latest release every 6 hours. The request 
 - The first click or type needs a press and hold. It then lasts 10 minutes. Stop All Agents (Cmd+Shift+.) ends it at once.
 - Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID need their own approval. One approval covers that site for up to 10 minutes.
 - Clicks and typing get a random pause and a limit per minute for each site.
+- Cmd+Q asks first when an agent used snowy in the last 5 minutes.
 - snowy sends the plain Electron user agent. It does not pretend to be Chrome.
 
 ## Docs

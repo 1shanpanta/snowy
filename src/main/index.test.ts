@@ -709,3 +709,63 @@ describe('web page permissions', () => {
     expect(fake.boxes).toEqual([])
   })
 })
+
+describe('Cmd+Q', () => {
+  const quit = () =>
+    fake.appMenu
+      .find((menu) => menu.label === 'snowy')
+      .submenu.find((item: any) => item.accelerator === 'Cmd+Q')
+      .click()
+  const agent = (over: object = {}) => ({ client: 'bot', profiles: [], step: null, lastAt: Date.now(), stopped: false, ...over })
+  const MINUTES = 60_000
+
+  it.each([
+    ['that ran a call a moment ago', () => agent()],
+    ['with a call that runs for long', () => agent({ step: 'click', lastAt: Date.now() - 9 * MINUTES })]
+  ])('asks about an agent %s, and quits only on Quit', async (_name, working) => {
+    await start()
+    server.agents = [working()]
+    fake.response = 0
+    quit()
+    await settle()
+    expect(fake.boxes[0]).toMatchObject({ message: 'bot may still be working. Quit anyway?', defaultId: 0, cancelId: 0 })
+    expect(fake.quits).toBe(0)
+    fake.response = 1
+    quit()
+    await settle()
+    expect(fake.quits).toBe(1)
+  })
+
+  it('counts more than one agent, and asks once at a time', async () => {
+    await start()
+    server.agents = [agent(), agent({ client: 'codex' })]
+    fake.response = 0
+    quit()
+    quit()
+    await settle()
+    expect(fake.boxes.map((box) => box.message)).toEqual(['2 agents may still be working. Quit anyway?'])
+  })
+
+  it.each([
+    ['no agent', () => []],
+    ['an agent that has been quiet for 5 minutes', () => [agent({ lastAt: Date.now() - 5 * MINUTES })]],
+    ['a stopped agent', () => [agent({ stopped: true })]]
+  ])('quits at once with %s', async (_name, agents) => {
+    await start()
+    server.agents = agents()
+    quit()
+    expect(fake.boxes).toEqual([])
+    expect(fake.quits).toBe(1)
+  })
+
+  it('quits at once when all agents are stopped', async () => {
+    await start()
+    server.agents = [agent()]
+    fake.appMenu
+      .find((menu) => menu.label === 'Agents')
+      .submenu.find((item: any) => item.label === 'Stop All Agents')
+      .click()
+    quit()
+    expect(fake.quits).toBe(1)
+  })
+})
