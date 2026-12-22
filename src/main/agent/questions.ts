@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { clip } from '../../shared/clip'
 import type { Question, Reply } from '../../shared/types'
-import { ToolError } from './tools'
+import { ToolError } from './tool-error'
 
 export const QUESTION_TIMEOUT_MS = 30 * 60_000
 const OPEN_PER_CLIENT = 3

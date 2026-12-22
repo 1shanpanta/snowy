@@ -1,5 +1,5 @@
 import type { WebContents } from 'electron'
-import { callOn, withCdp, type Confirm } from './cdp'
+import { callOn, elementOf, withCdp, type Confirm } from './cdp'
 import type { OutlineEntry } from './outline'
 
 const TEXT_ROLES = new Set(['textbox', 'searchbox', 'spinbutton'])
@@ -41,9 +41,9 @@ export async function fillSecret(wc: WebContents, ref: number, value: string, co
   return withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
-    const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
+    const objectId = await elementOf(send, ref)
     await confirm(send)
-    if ((await callOn(send, object.objectId, FOCUS_AND_MASK)) !== true) return false
+    if ((await callOn(send, objectId, FOCUS_AND_MASK)) !== true) return false
     await send('Input.insertText', { text: value })
     return true
   })

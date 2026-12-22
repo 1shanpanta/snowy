@@ -39,6 +39,11 @@ export class FakeField extends FakeInput {
   focus() {
     if (!this.disabled) this.page.focused = this
   }
+  /** Every point of the page holds the cover, or this field when there is none. */
+  getRootNode() {
+    return { elementFromPoint: () => this.page.cover ?? this }
+  }
+  scrollIntoView() {}
   /** The page scripts ask about focus only. */
   matches(selector: string) {
     return selector === ':focus' && this.page.focused === this
@@ -58,6 +63,8 @@ export class FakePage extends EventEmitter {
   title = 'Test page'
   fields = new Map<number, FakeField>()
   focused: FakeField | null = null
+  /** What lies on top of every field. */
+  cover: object | null = null
   /** Every call that changes the page, with the address it landed on. */
   writes: { method: string; url: string }[] = []
   calls: { method: string; params: Record<string, unknown> | undefined }[] = []
@@ -121,7 +128,8 @@ export class FakePage extends EventEmitter {
         const field = this.fields.get(Number(params?.['objectId']))!
         const selection = { selectAllChildren: () => (field.selected = true) }
         const fn = new Function('getSelection', `return (${String(params?.['functionDeclaration'])})`)
-        return { result: { value: fn(() => selection).call(field) as unknown } }
+        const args = ((params?.['arguments'] ?? []) as { value: unknown }[]).map((arg) => arg.value)
+        return { result: { value: fn(() => selection).call(field, ...args) as unknown } }
       }
       if (method === 'Input.insertText') this.focused?.insert(String(params?.['text']))
       if (method === 'Accessibility.getFullAXTree') {
@@ -223,6 +231,8 @@ export class Rig {
     this.agents = await startAgentServer(
       {
         host,
+        // So the refs of the first page are its node ids.
+        firstRef: 0,
         grants: this.grants,
         saveGrants: () => undefined,
         stops: { paused: false, clients: [] },

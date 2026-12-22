@@ -2,6 +2,7 @@ import {
   app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session, shell, WebContentsView,
   type NavigationEntry, type Rectangle, type Size, type WebContents
 } from 'electron'
+import { randomInt } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
@@ -1536,6 +1537,7 @@ async function startAgent(): Promise<void> {
   agentServer = await startAgentServer(
     {
       host,
+      firstRef: randomInt(1_000_000),
       grants,
       saveGrants,
       stops,

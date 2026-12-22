@@ -57,7 +57,7 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (command === 'tools') {
-    for (const [name, def] of Object.entries(TOOLS)) console.log(`${name.padEnd(17)}${def.description}`)
+    for (const [name, def] of Object.entries(TOOLS)) console.log(`${name.padEnd(18)}${def.description}`)
     return 0
   }
 

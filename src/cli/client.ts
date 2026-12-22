@@ -33,7 +33,8 @@ class Socket {
   private pending = new Map<number, (response: WireResponse) => void>()
   private nextId = 1
   onClose: () => void = () => undefined
-  private failure = 'Connection to snowy closed'
+  /** What a call that has no reply gets when the connection closes. */
+  failure = 'Connection to snowy closed'
 
   constructor(private conn: net.Socket) {
     const feed = lineSplitter((line) => {
@@ -101,6 +102,7 @@ export class SnowyClient {
       socket.close()
       throw new Error(hello.error)
     }
+    socket.failure = 'Connection to snowy closed. Call action_status before you repeat an action.'
     socket.onClose = () => {
       this.opening = null
     }

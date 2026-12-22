@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screenshotPage, typeRef } from './cdp'
+import { clickRef, screenshotPage, typeRef } from './cdp'
 import { FakePage } from './test-kit'
 
 const type = (page: FakePage, ref: number, text: string) => typeRef(page.wc, ref, text, false, 'bot', async () => undefined)
@@ -21,6 +21,27 @@ describe('typeRef', () => {
     Object.assign(field, { isContentEditable: true, select: undefined, text: 'old text' })
     expect(await type(page, 9, 'new text')).toBe(true)
     expect(field.text).toBe('new text')
+  })
+})
+
+describe('clickRef', () => {
+  const click = (page: FakePage) => clickRef(page.wc, 7, 'bot', async () => undefined)
+
+  it('presses nothing when something covers the element, and names the cover', async () => {
+    const page = new FakePage()
+    page.cover = { localName: 'div', innerText: 'Accept all cookies', getAttribute: () => null }
+    await expect(click(page)).rejects.toThrow('div "Accept all cookies"')
+    expect(page.writes).toEqual([])
+  })
+
+  it.each([
+    ['an icon inside it', (page: FakePage) => ({ parentNode: page.fields.get(7) })],
+    ['its label', (page: FakePage) => ({ parentNode: { control: page.fields.get(7) } })]
+  ])('presses when the point holds %s', async (_what, hit) => {
+    const page = new FakePage()
+    page.cover = hit(page)
+    await click(page)
+    expect(page.writes).toHaveLength(1)
   })
 })
 
