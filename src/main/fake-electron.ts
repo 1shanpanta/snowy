@@ -1,7 +1,8 @@
 /**
  * A fake Electron for tests that run the real main process. It copies what Electron 45 does: a
  * session emits session-created once, a destroyed page leaves `view.webContents` undefined,
- * `app.quit()` emits before-quit at once, and a window that closes emits closed.
+ * `app.quit()` emits before-quit at once and then closes the windows. A window emits close, which
+ * can be prevented, and then closed. It leaves full screen later, not at once.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { EventEmitter } from 'node:events'
@@ -24,6 +25,9 @@ export type FakeElectron = {
   copied: unknown[]
   clearStorage: () => Promise<void>
   quits: number
+  /** True once a quit was not prevented. */
+  quitting: boolean
+  appHides: number
 }
 
 /** Call before each start of the app. */
@@ -42,7 +46,9 @@ export function resetFake(fake: FakeElectron, dir: string): void {
     openPaths: [],
     copied: [],
     clearStorage: async () => undefined,
-    quits: 0
+    quits: 0,
+    quitting: false,
+    appHides: 0
   })
 }
 
@@ -71,13 +77,18 @@ export function fakeElectron(fake: FakeElectron) {
     sent: [string, unknown][] = []
     destroyed = false
     focused = 0
+    backgroundThrottling = true
     openHandler: any
     navigationHistory = {
       goBack: () => undefined,
       goForward: () => undefined,
-      getActiveIndex: () => 0,
-      getEntryAtIndex: () => ({ title: '' })
+      length: () => this.loaded.length,
+      getActiveIndex: () => this.loaded.length - 1,
+      getAllEntries: () => this.loaded.map((url) => ({ url, title: '' })),
+      getEntryAtIndex: () => ({ title: '' }),
+      restore: async ({ entries }: { entries: { url: string }[] }) => void (this.loaded = entries.map((entry) => entry.url))
     }
+    reloads = 0
     debugger = Object.assign(new EventEmitter(), {
       attach: () => undefined,
       detach: () => undefined,
@@ -96,7 +107,7 @@ export function fakeElectron(fake: FakeElectron) {
     setAudioMuted = () => undefined
     setWindowOpenHandler = (fn: any) => void (this.openHandler = fn)
     focus = () => void this.focused++
-    reload = () => undefined
+    reload = () => void this.reloads++
     capturePage = async () => ({ isEmpty: () => true })
     send = (channel: string, value: unknown) => void this.sent.push([channel, value])
     close = () => {
@@ -108,21 +119,34 @@ export function fakeElectron(fake: FakeElectron) {
   class WebContentsView {
     private page: WebContents
     visible = false
+    bounds = { x: 0, y: 0, width: 0, height: 0 }
+    /** The size the view had when it joined the window. */
+    attached: { width: number; height: number } | null = null
     constructor(readonly options: any) {
       this.page = new WebContents(sessionOf(options.webPreferences.partition))
+      this.page.backgroundThrottling = options.webPreferences.backgroundThrottling ?? true
       fake.views.push(this)
     }
     get webContents() {
       return this.page.destroyed ? undefined : this.page
     }
     setVisible = (visible: boolean) => void (this.visible = visible)
-    setBounds = () => undefined
+    setBounds = (bounds: WebContentsView['bounds']) => void (this.bounds = bounds)
+    getBounds = () => this.bounds
   }
 
   class BrowserWindow extends EventEmitter {
     webContents = new WebContents(sessionOf('default'))
-    contentView = Object.assign(new EventEmitter(), { addChildView: () => undefined, removeChildView: () => undefined })
+    contentView = Object.assign(new EventEmitter(), {
+      addChildView: (view: WebContentsView) => {
+        const { width, height } = view.bounds
+        view.attached = { width, height }
+      },
+      removeChildView: () => undefined
+    })
     destroyed = false
+    visible = false
+    fullScreen = false
     file = ''
     query: any
     constructor(readonly options: any) {
@@ -136,17 +160,35 @@ export function fakeElectron(fake: FakeElectron) {
     loadURL = async (url: string) => void (this.file = url)
     getContentBounds = () => ({ x: 0, y: 0, width: 1280, height: 800 })
     getBounds = () => this.getContentBounds()
-    setBounds = () => undefined
+    bounds: any
+    setBounds = (bounds: any) => void (this.bounds = bounds)
     setIgnoreMouseEvents = () => undefined
     setAlwaysOnTop = () => undefined
     setVisibleOnAllWorkspaces = () => undefined
     isDestroyed = () => this.destroyed
-    isVisible = () => false
+    isVisible = () => this.visible
     isMinimized = () => false
-    show = () => undefined
-    showInactive = () => undefined
-    hide = () => undefined
-    close = () => this.destroy()
+    show = () => {
+      this.visible = true
+      this.emit('show')
+    }
+    showInactive = () => this.show()
+    hide = () => {
+      this.visible = false
+      this.emit('hide')
+    }
+    isFullScreen = () => this.fullScreen
+    setFullScreen = (on: boolean) =>
+      void setImmediate(() => {
+        this.fullScreen = on
+        this.emit(on ? 'enter-full-screen' : 'leave-full-screen')
+      })
+    close = () => {
+      if (this.destroyed) return
+      let prevented = false
+      this.emit('close', { preventDefault: () => (prevented = true) })
+      if (!prevented) this.destroy()
+    }
     destroy = () => {
       if (this.destroyed) return
       this.destroyed = true
@@ -155,6 +197,7 @@ export function fakeElectron(fake: FakeElectron) {
   }
 
   const app: any = Object.assign(new EventEmitter(), {
+    name: 'snowy',
     commandLine: { appendSwitch: () => undefined },
     getPath: (name: string) => (name === 'userData' ? fake.dir : `${fake.dir}/${name}`),
     getAppPath: () => fake.dir,
@@ -163,9 +206,15 @@ export function fakeElectron(fake: FakeElectron) {
     requestSingleInstanceLock: () => true,
     whenReady: async () => undefined,
     dock: { setBadge: () => undefined, bounce: () => undefined },
+    hide: () => void fake.appHides++,
     quit: () => {
       // The cap ends a quit loop, which would freeze the test run.
-      if (++fake.quits < 100) app.emit('before-quit', { preventDefault: () => undefined })
+      if (fake.quitting || ++fake.quits >= 100) return
+      let prevented = false
+      app.emit('before-quit', { preventDefault: () => (prevented = true) })
+      if (prevented) return
+      fake.quitting = true
+      for (const window of fake.windows) window.close()
     }
   })
   fake.app = app

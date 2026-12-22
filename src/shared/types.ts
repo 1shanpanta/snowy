@@ -51,6 +51,8 @@ export type AgentInfo = {
   client: string
   profiles: string[]
   connected: boolean
+  /** Session ids that are connected now. */
+  sessions: number
   step: string | null
   tabs: number
   lastAt: number
@@ -88,6 +90,8 @@ export type AppState = TabState & {
   inspect: InspectState
   /** The Devices panel is open. It fills the page area, like Home. */
   devices: boolean
+  /** False when the user hid the sidebar. The page area then takes the whole window width. */
+  sidebar: boolean
   agents: AgentInfo[]
   questions: Question[]
   toast: DownloadToast | null
@@ -98,6 +102,9 @@ export type AppState = TabState & {
   /** The tab recording that runs now, or null. */
   recording: Recording | null
 }
+
+/** `path` means installed, but the terminal does not look in that folder until the user runs `line`. */
+export type CommandState = { kind: 'missing' } | { kind: 'ready' } | { kind: 'path'; line: string } | { kind: 'failed'; message: string }
 
 export type SnowyApi = {
   getState(): Promise<AppState>
@@ -115,6 +122,9 @@ export type SnowyApi = {
   resumeAgents(): void
   setHome(open: boolean): void
   setDevices(open: boolean): void
+  setSidebar(shown: boolean): void
+  /** Gives the keyboard to the page of the tab in front. */
+  focusPage(): void
   answerQuestion(id: string, reply: Reply): void
   /**
    * Puts the text of an open question on the clipboard, or one code block or table of it, named by its
@@ -123,8 +133,12 @@ export type SnowyApi = {
   copyQuestion(id: string, block?: number): Promise<boolean>
   /** Opens the page of the newer release in the default browser. */
   openUpdate(): void
-  /** Installs the snowy command in ~/.local/bin. The same as File, Install snowy Command. */
-  installCommand(): void
+  /** Whether the user's terminal finds the snowy command of this app. */
+  commandState(): Promise<CommandState>
+  /** Installs the snowy command in ~/.local/bin and tells how it went. */
+  installCommand(): Promise<CommandState>
+  /** Copies the command of the `path` state. */
+  copyPathCommand(): Promise<boolean>
   /** Copies the connect or MCP command of an agent kind. False when the kind or step is unknown. */
   copyAgentCommand(kind: string, step: 'connect' | 'mcp'): Promise<boolean>
   /** Opens a mention and its links as tabs in its space, and shows the first. */

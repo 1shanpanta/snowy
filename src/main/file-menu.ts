@@ -7,6 +7,7 @@ import { MAX_ATTACHMENTS, type AttachResult } from './agent/attachments'
 import { isInside } from './files'
 import { githubRepoUrl, openInCursor } from './folder-actions'
 import { plain } from './plain'
+import { addToPullRequest, isCommentMedia, isPullRequestUrl } from './pull-request'
 import { resolveVideo, viewerPage, viewerUrl } from './video'
 
 /** What the right-click menus of the files panel need from the app. */
@@ -22,6 +23,9 @@ export type FileMenuDeps = {
   confirm(data: PromptData): Promise<boolean>
   /** Opens a page as a tab in the active space. */
   openUrl(url: string): void
+  /** The page of the active tab, when it is on screen. */
+  page(): WebContents | undefined
+  notify(text: string): void
 }
 
 type Item = MenuItemConstructorOptions
@@ -57,6 +61,19 @@ export function wireFileMenu(deps: FileMenuDeps): void {
         }
       })
     }
+  }
+
+  /** For a picture or a video. It works only while a pull request is on screen. */
+  function pullRequestItems(path: string): Item[] {
+    if (!isCommentMedia(path)) return []
+    const wc = deps.page()
+    return [
+      {
+        label: 'Add to Pull Request',
+        enabled: wc !== undefined && isPullRequestUrl(wc.getURL()),
+        click: () => void (wc && addToPullRequest(wc, path, deps.notify))
+      }
+    ]
   }
 
   async function folderItems(path: string): Promise<Item[]> {
@@ -106,6 +123,6 @@ export function wireFileMenu(deps: FileMenuDeps): void {
 
   async function fileItems(path: string, first: unknown): Promise<Item[]> {
     const video = await videoItems(path, first)
-    return [await attachItem(path), ...(video.length ? [{ type: 'separator' as const }, ...video] : [])]
+    return [await attachItem(path), ...pullRequestItems(path), ...(video.length ? [{ type: 'separator' as const }, ...video] : [])]
   }
 }

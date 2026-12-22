@@ -13,10 +13,11 @@ vi.mock('electron', async () => {
     gone = false
     crashed = false
     webContents = Object.assign(new Emitter(), {
-      // A live encoder page answers a stop with its last chunk.
+      // A live encoder page answers a stop with its last sample.
       send: (channel: string) => {
         if (channel !== 'recorder:stop' || this.crashed) return
-        fake.ipc.emit('recorder:chunk', { sender: this.webContents }, new Uint8Array([1, 2, 3]))
+        fake.ipc.emit('recorder:format', { sender: this.webContents }, { width: 2, height: 2, avcC: new Uint8Array([1]) })
+        fake.ipc.emit('recorder:sample', { sender: this.webContents }, { data: new Uint8Array([1, 2, 3]), atMs: 0, key: true })
         fake.ipc.emit('recorder:finished', { sender: this.webContents })
       }
     })
@@ -113,7 +114,7 @@ it('ends the recording with a failure when the encoder page dies', async () => {
   void recorder.start(wc as never, 't1')
   await wait(50)
   const encoder = fake.encoders[0]!
-  fake.ipc.emit('recorder:chunk', { sender: encoder.webContents }, new Uint8Array([1]))
+  fake.ipc.emit('recorder:sample', { sender: encoder.webContents }, { data: new Uint8Array([1]), atMs: 0, key: true })
   encoder.crashed = true
   encoder.webContents.emit('render-process-gone')
   await wait(50)

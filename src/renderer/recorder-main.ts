@@ -1,49 +1,73 @@
-import { fitInside, RECORD_BITRATE } from '../shared/recording'
+import { fitInside, RECORD_BITRATE, RECORD_FPS } from '../shared/recording'
+
+// H.264 High profile at level 5.1, which holds a frame of any page shape.
+const CODEC = 'avc1.640033'
+// A key frame every 5 seconds, so a player can seek.
+const KEY_EVERY = RECORD_FPS * 5
 
 const api = window.snowyRecorder
 const canvas = document.createElement('canvas')
 const context = canvas.getContext('2d')
-let recorder: MediaRecorder | null = null
-let track: CanvasCaptureMediaStreamTrack | null = null
-// Frames and chunks go through one chain each, so they keep their order.
+let encoder: VideoEncoder | null = null
+let frames = 0
+// Frames go through one chain, so they keep their order.
 let drawing: Promise<void> = Promise.resolve()
-let sending: Promise<void> = Promise.resolve()
 
 /** The first frame sets the video size. A later frame of another shape is centered inside it. */
-function begin(width: number, height: number): void {
+function begin(width: number, height: number): VideoEncoder {
   canvas.width = width
   canvas.height = height
-  // A frame is added only when requestFrame runs, so the video follows the capture pace.
-  const stream = canvas.captureStream(0)
-  track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
-  recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8', videoBitsPerSecond: RECORD_BITRATE })
-  recorder.ondataavailable = ({ data }) => {
-    sending = sending.then(async () => api.chunk(new Uint8Array(await data.arrayBuffer())))
-  }
-  recorder.onstop = () => {
-    void sending.then(() => api.finished())
-  }
-  recorder.start(1000)
+  const video = new VideoEncoder({
+    output: (chunk, metadata) => {
+      const description = metadata?.decoderConfig?.description
+      if (description) {
+        const avcC = ArrayBuffer.isView(description) ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength) : new Uint8Array(description)
+        api.format({ width, height, avcC })
+      }
+      const data = new Uint8Array(chunk.byteLength)
+      chunk.copyTo(data)
+      api.sample({ data, atMs: chunk.timestamp / 1000, key: chunk.type === 'key' })
+    },
+    error: (error) => api.failed(error.message)
+  })
+  video.configure({
+    codec: CODEC,
+    width,
+    height,
+    bitrate: RECORD_BITRATE,
+    framerate: RECORD_FPS,
+    // No frame reordering, so the frames come out in the order they show.
+    latencyMode: 'realtime',
+    // Length-prefixed frames and a separate `avcC`, the form an MP4 holds.
+    avc: { format: 'avc' }
+  })
+  return video
 }
 
-async function draw(jpeg: Uint8Array<ArrayBuffer>, width: number, height: number): Promise<void> {
+async function draw(jpeg: Uint8Array<ArrayBuffer>, width: number, height: number, atMs: number): Promise<void> {
   if (!context) throw new Error('canvas has no 2d context')
-  if (!recorder) begin(width, height)
+  encoder ??= begin(width, height)
   const bitmap = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }))
   const box = fitInside(bitmap, canvas)
   context.fillStyle = '#000'
   context.fillRect(0, 0, canvas.width, canvas.height)
   context.drawImage(bitmap, box.x, box.y, box.width, box.height)
   bitmap.close()
-  track?.requestFrame()
+  const frame = new VideoFrame(canvas, { timestamp: atMs * 1000 })
+  encoder.encode(frame, { keyFrame: frames++ % KEY_EVERY === 0 })
+  frame.close()
 }
 
 const fail = (error: unknown) => api.failed(error instanceof Error ? error.message : String(error))
 
-api.onFrame((jpeg, width, height) => {
-  drawing = drawing.then(() => draw(jpeg, width, height)).catch(fail)
+api.onFrame((jpeg, width, height, atMs) => {
+  drawing = drawing.then(() => draw(jpeg, width, height, atMs)).catch(fail)
 })
 
 api.onStop(() => {
-  void drawing.then(() => (recorder && recorder.state !== 'inactive' ? recorder.stop() : api.finished()))
+  // The flush ends after the last sample is out.
+  void drawing
+    .then(() => encoder?.flush())
+    .then(() => api.finished())
+    .catch(fail)
 })

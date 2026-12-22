@@ -14,7 +14,7 @@
 .home::before {
   content: '';
   position: fixed;
-  inset: 48px 0 0 240px;
+  inset: 48px 0 0 var(--sidebar);
   z-index: -1;
   pointer-events: none;
   opacity: 0.075;

@@ -112,6 +112,15 @@ export function writeFileAtomic(path: string, text: string): void {
   renameSync(temp, path)
 }
 
+/** Only a saved `false` hides the sidebar, so a missing or damaged file shows it. */
+export function readSidebar(file: string): boolean {
+  try {
+    return readFileSync(file, 'utf8') !== 'false'
+  } catch {
+    return true
+  }
+}
+
 /** A page that changes its title all the time never gives a quiet period, so a write waits this long at most. */
 const MAX_WAIT_MS = 10_000
 

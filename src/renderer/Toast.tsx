@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 const SHOW_MS = 2600
 
-/** A short confirmation from main. The page area covers the window, so it shows in the sidebar. */
+/** A short confirmation from main. The page area covers the window, so it shows in the sidebar or the toolbar. */
 export default function Toast() {
   const [text, setText] = useState('')
   useEffect(() => {

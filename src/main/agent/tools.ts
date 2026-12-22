@@ -204,7 +204,7 @@ export async function callTool(
     case 'list_profiles':
       return host.profiles().filter((profile) => session.profiles.has(profile.id))
     case 'list_tabs':
-      return host.tabs(session.scope)
+      return host.tabs(session.tabs)
     case 'new_tab': {
       const profile = String(args['profile'])
       if (!session.profiles.has(profile)) {
@@ -219,11 +219,12 @@ export async function callTool(
     }
     case 'close_tab': {
       const { id } = tabArg()
-      // The scope also holds tabs the user shared. An agent closes only what it opened.
-      if (host.tabs([id])[0]?.owner !== session.client || !host.closeTab(id)) {
+      // Not by the tab's owner, which names the client and so matches every session of it.
+      if (!session.scope.has(id) || !host.closeTab(id)) {
         return { closed: false, reason: 'This agent did not open that tab, so it stays open and shared.' }
       }
       session.scope.delete(id)
+      session.shared.delete(id)
       return { closed: true }
     }
     case 'navigate': {
@@ -233,15 +234,19 @@ export async function callTool(
     }
     case 'read_page': {
       const { wc } = tabArg()
-      return { url: wc.getURL(), title: wc.getTitle(), outline: hideSecrets(wc, await readOutline(wc)) }
+      // The read waits for a page that loads, so the address and title are taken after it.
+      const outline = hideSecrets(wc, await readOutline(wc))
+      return { url: wc.getURL(), title: wc.getTitle(), outline }
     }
     case 'get_page_text': {
       const { wc } = tabArg()
-      return { url: wc.getURL(), text: await pageText(wc) }
+      const text = await pageText(wc)
+      return { url: wc.getURL(), text }
     }
     case 'screenshot': {
       const { wc } = tabArg()
-      return { url: wc.getURL(), title: wc.getTitle(), ...(await screenshotPage(wc)) }
+      const shot = await screenshotPage(wc)
+      return { url: wc.getURL(), title: wc.getTitle(), ...shot }
     }
     case 'find': {
       const { wc } = tabArg()

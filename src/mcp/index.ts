@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { SnowyClient } from '../cli/client'
@@ -5,8 +6,8 @@ import { splitImage } from '../shared/image'
 import { TOOLS, toolDef, type ToolName } from '../shared/tools'
 
 /** Serves the snowy tools over stdio MCP. Each call is forwarded to the app over the private socket. */
-export async function runMcp(clientName: string): Promise<void> {
-  const snowy = new SnowyClient(clientName)
+export async function runMcp(clientName: string, session: string = randomUUID()): Promise<void> {
+  const snowy = new SnowyClient(clientName, session)
   const server = new McpServer({ name: 'snowy', version: '0.1.2' })
 
   for (const name of Object.keys(TOOLS) as ToolName[]) {
