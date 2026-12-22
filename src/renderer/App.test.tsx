@@ -58,6 +58,15 @@ describe('address bar', () => {
     expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/next')
   })
 
+  it('shows the address of the next page after Point at Element took the field away', async () => {
+    const page = await openApp(appState({}))
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('mybank.example')))
+    await page.act(() => publish(appState({ inspect: { phase: 'picking' } })))
+    await page.act(() => publish(appState({})))
+    await page.act(() => publish(appState({ tabs: [tab({ url: 'https://example.com/next' })] })))
+    expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/next')
+  })
+
   it('Enter on the shown address of a local file loads that file again', async () => {
     const url = 'file:///tmp/notes/plan%20%231.html'
     const page = await openApp(appState({ tabs: [tab({ url })] }))
@@ -65,6 +74,16 @@ describe('address bar', () => {
     await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
     expect(navigate).toHaveBeenCalledWith('t1', url)
   })
+})
+
+it('keeps a half-typed answer while the user looks at a tab', async () => {
+  const home = appState({ home: true, questions: [{ id: 'q1', client: 'bot', text: 'Which?', options: [], askedAt: 0 }] })
+  const page = await openApp(home)
+  const field = () => findAll(byClass(page.container, 'question')[0]!, (n) => n.nodeName === 'INPUT')[0]!
+  await page.act(() => propsOf(field()).onChange(event({ target: { value: 'the first' } })))
+  await page.act(() => publish({ ...home, home: false }))
+  await page.act(() => publish(home))
+  expect(propsOf(field()).value).toBe('the first')
 })
 
 describe('the current space', () => {

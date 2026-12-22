@@ -10,7 +10,10 @@ import QuestionText from './QuestionText'
 import RecipeRuns from './RecipeRuns'
 import ReviewQueue from './ReviewQueue'
 
-export default function Home({ state }: { state: AppState }) {
+/** The answers the user started to type, by question id. */
+export type Drafts = Record<string, string>
+
+export default function Home({ state, drafts, onDrafts }: { state: AppState; drafts: Drafts; onDrafts: (drafts: Drafts) => void }) {
   const names = Object.fromEntries(state.profiles.map((profile) => [profile.id, profile.name]))
   // Held here, because Add agent moves below the list when an agent connects and mounts again.
   const [kind, setKind] = useState(AGENT_KINDS[0]?.id ?? '')
@@ -21,7 +24,12 @@ export default function Home({ state }: { state: AppState }) {
         <section>
           <h2>Needs you</h2>
           {state.questions.map((question) => (
-            <QuestionCard key={question.id} question={question} />
+            <QuestionCard
+              key={question.id}
+              question={question}
+              text={drafts[question.id] ?? ''}
+              onText={(text) => onDrafts({ ...drafts, [question.id]: text })}
+            />
           ))}
         </section>
       )}
@@ -44,8 +52,7 @@ export default function Home({ state }: { state: AppState }) {
   )
 }
 
-function QuestionCard({ question }: { question: Question }) {
-  const [text, setText] = useState('')
+function QuestionCard({ question, text, onText }: { question: Question; text: string; onText: (text: string) => void }) {
   const send = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim()) window.snowy.answerQuestion(question.id, { kind: 'typed', text: text.trim() })
@@ -67,7 +74,7 @@ function QuestionCard({ question }: { question: Question }) {
         </div>
       )}
       <form onSubmit={send}>
-        <input value={text} placeholder="Or type an answer" onChange={(e) => setText(e.target.value)} />
+        <input value={text} placeholder="Or type an answer" onChange={(e) => onText(e.target.value)} />
         <button type="submit" disabled={!text.trim()}>
           Send
         </button>
