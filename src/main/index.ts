@@ -68,6 +68,17 @@ const BACKGROUND_START = process.argv.includes('--background')
 // This keeps a covered window painting, so a recording goes on while the user works in another app.
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 
+const isStr = (value: unknown): value is string => typeof value === 'string'
+
+/** The value in a saved JSON file, or null when the file is missing or damaged. */
+function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
 const spacesFile = () => join(app.getPath('userData'), 'spaces.json')
 
 /** Saved files that could not be used. Each was set aside, and the user is told once the window is up. */
@@ -99,12 +110,8 @@ function loadSpaces(): Profile[] {
 const retiredFile = () => join(app.getPath('userData'), 'retired-spaces.json')
 
 function loadRetired(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(retiredFile(), 'utf8'))
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
-  } catch {
-    return []
-  }
+  const saved = readJson(retiredFile())
+  return Array.isArray(saved) ? saved.filter(isStr) : []
 }
 
 const initialSpaces = loadSpaces()
@@ -267,9 +274,11 @@ function notify(text: string): void {
   if (!win.isDestroyed()) win.webContents.send('notice', text)
 }
 
+const activeTab = () => (store.activeId ? store.get(store.activeId) : undefined)
+
 /** Sends the active tab: its address, title and the text the user selected. */
 async function sendActiveTab(): Promise<void> {
-  const tab = store.activeId ? store.get(store.activeId) : undefined
+  const tab = activeTab()
   if (!tab || covered()) return notify('Open a tab to send')
   if (!agentServer || agentsStopped) return notify('Agents are stopped')
   const wc = views.get(tab.id)?.webContents
@@ -289,8 +298,8 @@ async function sendActiveTab(): Promise<void> {
 /** Turns inspect mode on for the active tab, or off. Nobody to send to means nothing to pick for. */
 async function toggleInspect(): Promise<void> {
   if (inspector.state().phase !== 'off') return inspector.end()
-  const tab = store.activeId ? store.get(store.activeId) : undefined
-  const wc = tab && !covered() ? views.get(tab.id)?.webContents : undefined
+  const tab = activeTab()
+  const wc = frontPage()
   if (!tab || !wc) return notify('Open a tab to point at')
   if (!agentServer || agentsStopped) return notify('Agents are stopped')
   if (eligibleAgents(agentServer.agents(), tab.profileId).length === 0) return notify('No agent has access to this space')
@@ -318,6 +327,10 @@ function sendInspected(note: string): void {
 /** True while Home or Devices covers the page area. */
 const covered = (): boolean => homeOpen || devicesOpen
 
+/** The page the user looks at. */
+const frontPage = (): WebContents | undefined =>
+  covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
+
 function pageArea(): Rectangle {
   const { width, height } = win.getContentBounds()
   const left = sidebarWidth()
@@ -344,9 +357,9 @@ function layout(): void {
 }
 
 const watchedAgentTab = (): WebContentsView | undefined => {
-  const active = store.activeId ? store.get(store.activeId) : undefined
   // A hidden or minimized window has no viewer, so an agent click does not wait for the pointer glide.
   if (win.isDestroyed() || !win.isVisible()) return undefined
+  const active = activeTab()
   return !covered() && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
@@ -371,9 +384,9 @@ function placeOverlay(): void {
   if (!overlay) return
   const wc = watchedAgentTab()?.webContents
   if (!wc || win.isMinimized()) return overlay.place(null)
-  const c = win.getContentBounds()
-  const left = sidebarWidth()
-  overlay.place({ x: c.x + left, y: c.y + TOOLBAR_H, width: c.width - left, height: c.height - TOOLBAR_H })
+  const { x, y } = win.getContentBounds()
+  const area = pageArea()
+  overlay.place({ ...area, x: x + area.x, y: y + area.y })
   overlay.send({ kind: 'busy', on: busyPages.has(wc.id) })
 }
 
@@ -532,6 +545,14 @@ function destroyView(id: string): void {
   view.webContents.close()
 }
 
+/** Drops the page of a tab that is gone, and all that main keeps for it. */
+function forgetTab(id: string): void {
+  destroyView(id)
+  lastActive.delete(id)
+  replaced.delete(id)
+  asleep.delete(id)
+}
+
 function showActive(): void {
   homeOpen = false
   devicesOpen = false
@@ -564,10 +585,7 @@ function openTab(url: string, profileId: string, groupId: string, reuse: boolean
 function closeTab(id: string, keep = true): void {
   const wasActive = id === store.activeId
   if (!store.close(id, keep)) return
-  destroyView(id)
-  lastActive.delete(id)
-  replaced.delete(id)
-  asleep.delete(id)
+  forgetTab(id)
   if (wasActive) refresh()
   else emit()
 }
@@ -631,12 +649,7 @@ async function closeGroup(id: string): Promise<void> {
   const wasActive = store.activeId
   const gone = store.closeGroup(id)
   if (!gone) return
-  for (const tabId of gone) {
-    destroyView(tabId)
-    lastActive.delete(tabId)
-    replaced.delete(tabId)
-    asleep.delete(tabId)
-  }
+  gone.forEach(forgetTab)
   if (wasActive && gone.includes(wasActive)) refresh()
   else emit()
   if (stop) await Promise.all(servers.filter((server) => unused.has(server.port)).map(stopAndReport))
@@ -646,11 +659,13 @@ function reopen(profileId: string, count: number): void {
   if (store.reopen(profileId, count).length) showActive()
 }
 
-function newTab(): void {
+/** Opens a tab next to the active one, in its space and group. */
+function openUrlTab(url: string, reuse = true): void {
   const profileId = store.activeProfileId()
-  const active = store.activeId ? store.get(store.activeId) : undefined
-  openTab(NEW_TAB_URL, profileId, active?.groupId ?? `${profileId}-main`, false)
+  openTab(url, profileId, activeTab()?.groupId ?? `${profileId}-main`, reuse)
 }
+
+const newTab = () => openUrlTab(NEW_TAB_URL, false)
 
 function sleepIdleTabs(): void {
   let changed = false
@@ -673,9 +688,12 @@ function sleepIdleTabs(): void {
   if (changed) emit()
 }
 
+/** The agents that no stop holds back. */
+const ableAgents = () => (agentsStopped ? [] : (agentServer?.agents() ?? []).filter((agent) => !agent.stopped))
+
 /** A tab of the user runs at full speed while an agent that has it can use it. */
 function syncThrottling(): void {
-  const able = new Set(agentsStopped ? [] : agentServer?.agents().filter((a) => !a.stopped).map((a) => a.client))
+  const able = new Set(ableAgents().map((a) => a.client))
   for (const [id, view] of views) {
     const wc = view.webContents
     // A view has no page while snowy quits.
@@ -685,32 +703,27 @@ function syncThrottling(): void {
   }
 }
 
-const isStr = (value: unknown): value is string => typeof value === 'string'
 const fromChrome = (e: { sender: WebContents }) => e.sender === win.webContents
+
+/** Listens to the window UI only. An event from any other page is dropped. */
+function onChrome(channel: string, run: (...args: unknown[]) => void): void {
+  ipcMain.on(channel, (e, ...args) => {
+    if (fromChrome(e)) run(...args)
+  })
+}
 
 const rootsFile = () => join(app.getPath('userData'), 'files-roots.json')
 let fileRoots: string[] = []
 
 /** The folders the Files panel may show. A folder is stored as its real path, so a symlink cannot escape it. */
 async function loadRoots(): Promise<void> {
-  let saved: unknown = null
-  try {
-    saved = JSON.parse(readFileSync(rootsFile(), 'utf8'))
-  } catch {
-    // first run: start with Downloads
-  }
+  const saved = readJson(rootsFile())
   const wanted = Array.isArray(saved) ? saved.filter(isStr) : [downloadsDir()]
   // A folder on a disk that is not mounted keeps its saved path, so it is still there next time.
   fileRoots = await Promise.all(wanted.map((path) => realpath(path).catch(() => path)))
 }
 
 const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
-
-function openUrlTab(url: string): void {
-  const profileId = store.activeProfileId()
-  const active = store.activeId ? store.get(store.activeId) : undefined
-  openTab(url, profileId, active?.groupId ?? `${profileId}-main`, true)
-}
 
 /** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front. */
 function openMention(mention: Mention): void {
@@ -758,9 +771,7 @@ function runPaletteAction(action: PaletteAction): void {
   }
   if (action.type === 'open') {
     const url = toUrl(action.input)
-    const profileId = store.activeProfileId()
-    const group = store.activeId ? store.get(store.activeId)?.groupId : undefined
-    if (url) openTab(url, profileId, group ?? `${profileId}-main`, true)
+    if (url) openUrlTab(url)
     return
   }
   if (action.name === 'new-tab') newTab()
@@ -829,17 +840,29 @@ function wireFilesIpc(): void {
   ipcMain.handle('files:search', async (e, root, query) =>
     fromChrome(e) && isStr(root) && isStr(query) && fileRoots.includes(root) ? searchFiles(root, query) : []
   )
-  ipcMain.on('files:open', async (e, path) => {
-    if (!fromChrome(e) || !isStr(path) || !(await isInside(fileRoots, path))) return
+  onChrome('files:open', async (path) => {
+    if (!isStr(path) || !(await isInside(fileRoots, path))) return
     if (opensInTab(path)) return openFileTab(path)
     // A tab stays blank for a zip or a document. Finder shows the file and runs nothing.
     shell.showItemInFolder(path)
     notify(`${basename(path)} cannot open in a tab. Shown in Finder`)
   })
   // Showing a file in Finder changes nothing, so any existing absolute path is fine, including a typed file: tab.
-  ipcMain.on('files:reveal', (e, path) => {
-    if (fromChrome(e) && isStr(path) && isAbsolute(path) && existsSync(path)) shell.showItemInFolder(path)
+  onChrome('files:reveal', (path) => {
+    if (isStr(path) && isAbsolute(path) && existsSync(path)) shell.showItemInFolder(path)
   })
+}
+
+async function confirmDelete(message: string, detail: string): Promise<boolean> {
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message,
+    detail: `${detail} This cannot be undone.`,
+    buttons: ['Cancel', 'Delete'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  return response === 1
 }
 
 /** Deleting a space removes its tabs and wipes its logins and cookies, so it asks first. */
@@ -847,22 +870,11 @@ async function deleteSpace(id: string): Promise<void> {
   const space = store.snapshot().profiles.find((p) => p.id === id)
   if (!space || store.snapshot().profiles.length < 2) return
   const tabs = store.snapshot().tabs.filter((tab) => tab.profileId === id).length
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'warning',
-    message: `Delete the space "${space.name}"?`,
-    detail: `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins and cookies are removed. This cannot be undone.`,
-    buttons: ['Cancel', 'Delete'],
-    defaultId: 0,
-    cancelId: 0
-  })
-  if (response !== 1) return
+  const detail = `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins and cookies are removed.`
+  if (!(await confirmDelete(`Delete the space "${space.name}"?`, detail))) return
   const ids = store.removeProfile(id)
   if (!ids) return
-  for (const tabId of ids) {
-    destroyView(tabId)
-    lastActive.delete(tabId)
-    asleep.delete(tabId)
-  }
+  ids.forEach(forgetTab)
   // Saved before the wipe, so a quit during it cannot bring the space back.
   saveSpaces()
   refresh()
@@ -904,24 +916,18 @@ function setBookmarks(next: Bookmark[]): boolean {
 async function removeBookmarkFolder(folder: string[]): Promise<void> {
   const count = bookmarks.filter((bookmark) => inFolder(bookmark, folder)).length
   if (count === 0) return
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'warning',
-    message: `Delete the folder "${folder.at(-1)}"?`,
-    detail: `Its ${count} bookmark${count === 1 ? ' is' : 's are'} removed from snowy. This cannot be undone.`,
-    buttons: ['Cancel', 'Delete'],
-    defaultId: 0,
-    cancelId: 0
-  })
-  if (response === 1) setBookmarks(bookmarks.filter((bookmark) => !inFolder(bookmark, folder)))
+  const detail = `Its ${count} bookmark${count === 1 ? ' is' : 's are'} removed from snowy.`
+  if (!(await confirmDelete(`Delete the folder "${folder.at(-1)}"?`, detail))) return
+  setBookmarks(bookmarks.filter((bookmark) => !inFolder(bookmark, folder)))
 }
 
 function wireBookmarksIpc(): void {
   ipcMain.handle('bookmarks:list', (e) => (fromChrome(e) ? bookmarks : []))
-  ipcMain.on('bookmarks:remove', (e, key) => {
-    if (fromChrome(e) && isStr(key)) setBookmarks(removeBookmark(bookmarks, key))
+  onChrome('bookmarks:remove', (key) => {
+    if (isStr(key)) setBookmarks(removeBookmark(bookmarks, key))
   })
-  ipcMain.on('bookmarks:remove-folder', (e, folder) => {
-    if (fromChrome(e) && Array.isArray(folder) && folder.every(isStr)) void removeBookmarkFolder(folder)
+  onChrome('bookmarks:remove-folder', (folder) => {
+    if (Array.isArray(folder) && folder.every(isStr)) void removeBookmarkFolder(folder)
   })
   ipcMain.handle('bookmarks:edit', (e, key, title, url) => {
     if (!fromChrome(e) || !isStr(key) || !isStr(title) || !isStr(url)) return false
@@ -930,8 +936,7 @@ function wireBookmarksIpc(): void {
     notify(result.error)
     return false
   })
-  ipcMain.on('bookmarks:import-menu', (e) => {
-    if (!fromChrome(e)) return
+  onChrome('bookmarks:import-menu', () => {
     const sources = findBookmarkSources(app.getPath('appData'))
     const items: Electron.MenuItemConstructorOptions[] = sources.length
       ? sources.map((source) => ({ label: source.label, click: () => importBookmarks(source.path, source.label) }))
@@ -955,47 +960,45 @@ function wireBookmarksIpc(): void {
 }
 
 function wireSpacesIpc(): void {
-  ipcMain.on('space-add', (e, name) => {
-    if (!fromChrome(e) || !isStr(name)) return
-    const space = store.addProfile(name)
+  onChrome('space-add', (name) => {
+    const space = isStr(name) && store.addProfile(name)
     if (!space) return
     saveSpaces()
     openTab(NEW_TAB_URL, space.id, `${space.id}-main`, false)
   })
-  ipcMain.on('space-rename', (e, id, name) => {
-    if (!fromChrome(e) || !isStr(id) || !isStr(name) || !store.renameProfile(id, name)) return
+  onChrome('space-rename', (id, name) => {
+    if (!isStr(id) || !isStr(name) || !store.renameProfile(id, name)) return
     saveSpaces()
     emit()
   })
-  ipcMain.on('space-delete', (e, id) => {
-    if (fromChrome(e) && isStr(id)) void deleteSpace(id)
+  onChrome('space-delete', (id) => {
+    if (isStr(id)) void deleteSpace(id)
   })
-  ipcMain.on('space-menu', (e, id) => {
-    if (!fromChrome(e) || !isStr(id)) return
+  onChrome('space-menu', (id) => {
+    if (!isStr(id)) return
     const enabled = store.snapshot().profiles.length > 1
     Menu.buildFromTemplate([{ label: 'Delete space...', enabled, click: () => void deleteSpace(id) }]).popup({ window: win })
   })
-  ipcMain.on('group-menu', (e, id) => {
-    if (!fromChrome(e) || !isStr(id)) return
+  onChrome('group-menu', (id) => {
+    if (!isStr(id)) return
     Menu.buildFromTemplate([{ label: 'Close Group', click: () => void closeGroup(id) }]).popup({ window: win })
   })
 }
 
 /** Right-click on a tab: share it with an agent that has access to its profile, or take it back. */
 function wireTabMenu(): void {
-  ipcMain.on('tab-menu', (e, id) => {
-    const tab = fromChrome(e) && isStr(id) ? store.get(id) : undefined
+  onChrome('tab-menu', (id) => {
+    const tab = isStr(id) ? store.get(id) : undefined
     if (!tab || !agentServer) return
     const server = agentServer
     const shared = new Set(server.sharedWith(tab.id))
     const items: Electron.MenuItemConstructorOptions[] = server
       .agents()
       .filter((agent) => agent.profiles.includes(tab.profileId) && !agent.stopped)
-      .map((agent) =>
-        shared.has(agent.client)
-          ? { label: `Stop sharing with ${agent.client}`, click: () => server.setShared(agent.client, tab.id, false) }
-          : { label: `Share with ${agent.client}`, click: () => server.setShared(agent.client, tab.id, true) }
-      )
+      .map(({ client }) => {
+        const on = shared.has(client)
+        return { label: `${on ? 'Stop sharing' : 'Share'} with ${client}`, click: () => server.setShared(client, tab.id, !on) }
+      })
     if (items.length === 0) items.push({ label: 'No agent has access to this profile', enabled: false })
     Menu.buildFromTemplate(items).popup({ window: win })
   })
@@ -1013,44 +1016,38 @@ function wireIpc(): void {
     attach: (client, file) => agentServer?.attach(client, file) ?? { ok: false, error: 'snowy is not ready.' },
     confirm: (data) => askUser(data, new AbortController().signal),
     openUrl: openUrlTab,
-    page: () => (covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents),
+    page: frontPage,
     notify
   })
   wireTabMenu()
   wireSpacesIpc()
   wireBookmarksIpc()
   wirePaletteIpc()
-  ipcMain.handle('state', (e) => (e.sender === win.webContents ? appState() : null))
-  ipcMain.on('recording:toggle', (e) => {
-    if (fromChrome(e)) toggleRecording()
+  ipcMain.handle('state', (e) => (fromChrome(e) ? appState() : null))
+  onChrome('recording:toggle', toggleRecording)
+  onChrome('toast:dismiss', (id) => {
+    if (typeof id === 'number') downloads.dismiss(id)
   })
-  ipcMain.on('toast:dismiss', (e, id) => {
-    if (fromChrome(e) && typeof id === 'number') downloads.dismiss(id)
-  })
-  ipcMain.on('sidebar', (e, shown) => {
-    if (fromChrome(e) && typeof shown === 'boolean') setSidebar(shown)
+  onChrome('sidebar', (shown) => {
+    if (typeof shown === 'boolean') setSidebar(shown)
   })
   // Hiding the sidebar takes its focused field away, so the keyboard goes to the page.
-  ipcMain.on('focus-page', (e) => {
-    if (fromChrome(e) && !covered() && store.activeId) views.get(store.activeId)?.webContents.focus()
-  })
-  ipcMain.on('resume-agents', (e) => {
-    if (fromChrome(e)) setAgentsStopped(false)
-  })
-  ipcMain.on('home', (e, open) => {
-    if (!fromChrome(e) || typeof open !== 'boolean') return
+  onChrome('focus-page', () => frontPage()?.focus())
+  onChrome('resume-agents', () => setAgentsStopped(false))
+  onChrome('home', (open) => {
+    if (typeof open !== 'boolean') return
     homeOpen = open
     if (open) devicesOpen = false
     refresh()
   })
-  ipcMain.on('devices-open', (e, open) => {
-    if (!fromChrome(e) || typeof open !== 'boolean') return
+  onChrome('devices-open', (open) => {
+    if (typeof open !== 'boolean') return
     devicesOpen = open
     if (open) homeOpen = false
     refresh()
   })
-  ipcMain.on('answer-question', (e, id, reply) => {
-    if (!fromChrome(e) || !isStr(id) || typeof reply !== 'object' || reply === null) return
+  onChrome('answer-question', (id, reply) => {
+    if (!isStr(id) || typeof reply !== 'object' || reply === null) return
     const { kind, text } = reply as { kind?: unknown; text?: unknown }
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
@@ -1075,8 +1072,8 @@ function wireIpc(): void {
     clipboard.writeText(command)
     return true
   })
-  ipcMain.on('update-open', (e) => {
-    if (fromChrome(e) && update) void shell.openExternal(update.url)
+  onChrome('update-open', () => {
+    if (update) void shell.openExternal(update.url)
   })
   ipcMain.handle('command-state', (e) => (fromChrome(e) ? commandState() : null))
   ipcMain.handle('command-install', (e) => (fromChrome(e) ? installCommand() : null))
@@ -1085,54 +1082,52 @@ function wireIpc(): void {
     clipboard.writeText(userPathCommand())
     return true
   })
-  ipcMain.on('inspect-toggle', (e) => {
-    if (fromChrome(e)) void toggleInspect()
+  onChrome('inspect-toggle', toggleInspect)
+  onChrome('inspect-send', (note) => {
+    if (isStr(note)) sendInspected(note)
   })
-  ipcMain.on('inspect-send', (e, note) => {
-    if (fromChrome(e) && isStr(note)) sendInspected(note)
-  })
-  ipcMain.on('mention-open', (e, id) => {
-    const mention = fromChrome(e) && isStr(id) ? openableMentions().find((m) => m.id === id) : undefined
+  onChrome('mention-open', (id) => {
+    const mention = openableMentions().find((m) => m.id === id)
     if (mention) openMention(mention)
   })
-  ipcMain.on('agent-stop', (e, client, stop) => {
-    if (fromChrome(e) && isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
+  onChrome('agent-stop', (client, stop) => {
+    if (isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
   })
-  ipcMain.on('agent-continue', (e, client) => {
-    if (fromChrome(e) && isStr(client)) agentServer?.releaseWait(client)
+  onChrome('agent-continue', (client) => {
+    if (isStr(client)) agentServer?.releaseWait(client)
   })
-  ipcMain.on('agent-revoke', (e, client) => {
-    if (!fromChrome(e) || !isStr(client) || !CLIENT_NAME.test(client)) return
+  onChrome('agent-revoke', (client) => {
+    if (!isStr(client) || !CLIENT_NAME.test(client)) return
     agentServer?.revokeClient(client)
     rmSync(clientKeyPath(client), { force: true })
   })
-  ipcMain.on('agent-add-space', (e, client, profileId) => {
-    if (fromChrome(e) && isStr(client) && isStr(profileId)) agentServer?.addProfile(client, profileId)
+  onChrome('agent-add-space', (client, profileId) => {
+    if (isStr(client) && isStr(profileId)) agentServer?.addProfile(client, profileId)
   })
-  ipcMain.on('open', (e, input, profileId, groupId, reuse) => {
-    if (!fromChrome(e) || !isStr(input) || !isStr(profileId) || !isStr(groupId)) return
+  onChrome('open', (input, profileId, groupId, reuse) => {
+    if (!isStr(input) || !isStr(profileId) || !isStr(groupId)) return
     const url = toUrl(input)
     if (url) openTab(url, profileId, groupId, reuse === true)
   })
-  ipcMain.on('activate', (e, id) => {
-    if (fromChrome(e) && isStr(id) && store.activate(id)) showActive()
+  onChrome('activate', (id) => {
+    if (isStr(id) && store.activate(id)) showActive()
   })
-  ipcMain.on('tab-mute', (e, id, muted) => {
-    if (!fromChrome(e) || !isStr(id) || typeof muted !== 'boolean') return
+  onChrome('tab-mute', (id, muted) => {
+    if (!isStr(id) || typeof muted !== 'boolean') return
     const wc = views.get(id)?.webContents
     if (!wc || !store.update(id, { muted })) return
     wc.setAudioMuted(muted)
     emit()
   })
-  ipcMain.on('close', (e, id) => {
-    if (fromChrome(e) && isStr(id)) closeTab(id)
+  onChrome('close', (id) => {
+    if (isStr(id)) closeTab(id)
   })
-  ipcMain.on('reopen', (e, profileId, count) => {
-    if (!fromChrome(e) || !isStr(profileId) || typeof count !== 'number') return
+  onChrome('reopen', (profileId, count) => {
+    if (!isStr(profileId) || typeof count !== 'number') return
     reopen(profileId, Math.min(Math.max(1, Math.floor(count)), CLOSED_LIMIT))
   })
-  ipcMain.on('navigate', (e, id, input) => {
-    if (!fromChrome(e) || !isStr(id) || !isStr(input)) return
+  onChrome('navigate', (id, input) => {
+    if (!isStr(id) || !isStr(input)) return
     const url = toUrl(input)
     // Activating comes first, so an address typed over Home or Devices opens on screen.
     if (!url || !store.activate(id)) return
@@ -1147,22 +1142,15 @@ function wireIpc(): void {
     void wc?.loadURL(url).catch(() => undefined)
     showActive()
   })
-  for (const action of ['back', 'forward', 'reload'] as const) {
-    ipcMain.on(action, (e, id) => {
-      const wc = fromChrome(e) && isStr(id) ? views.get(id)?.webContents : undefined
-      if (!wc) return
-      if (action === 'reload') wc.reload()
-      else if (action === 'back') wc.navigationHistory.goBack()
-      else wc.navigationHistory.goForward()
-    })
-  }
+  const page = (id: unknown) => (isStr(id) ? views.get(id)?.webContents : undefined)
+  onChrome('back', (id) => page(id)?.navigationHistory.goBack())
+  onChrome('forward', (id) => page(id)?.navigationHistory.goForward())
+  onChrome('reload', (id) => page(id)?.reload())
 }
 
 /** An agent thinks or runs other tools between two calls, so a recent call counts as work. */
-function workingAgents(): string[] {
-  const agents = agentsStopped ? [] : (agentServer?.agents() ?? [])
-  return agents.filter((a) => !a.stopped && (a.step || Date.now() - a.lastAt < WORKING_MS)).map((a) => a.client)
-}
+const workingAgents = (): string[] =>
+  ableAgents().filter((a) => a.step || Date.now() - a.lastAt < WORKING_MS).map((a) => a.client)
 
 let askingToQuit = false
 
@@ -1320,11 +1308,7 @@ function startUpdateChecks(): void {
 }
 
 /** A shell agent has no connection between calls, so a recent call counts too. */
-function agentInUse(): boolean {
-  if (agentsStopped) return false
-  const agents = agentServer?.agents() ?? []
-  return agents.some((a) => !a.stopped && (a.connected || Date.now() - a.lastAt < SLEEP_AFTER_MS))
-}
+const agentInUse = (): boolean => ableAgents().some((a) => a.connected || Date.now() - a.lastAt < SLEEP_AFTER_MS)
 
 let leavingFullScreen = false
 
@@ -1421,12 +1405,8 @@ function createWindow(): void {
 const grantsFile = () => join(app.getPath('userData'), 'grants.json')
 
 function loadGrants(): Grant[] {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(grantsFile(), 'utf8'))
-    return Array.isArray(parsed) ? (parsed as Grant[]) : []
-  } catch {
-    return []
-  }
+  const saved = readJson(grantsFile())
+  return Array.isArray(saved) ? (saved as Grant[]) : []
 }
 
 const host: Host = {
@@ -1574,4 +1554,3 @@ app.on('before-quit', (event) => {
   agentServer?.stop()
 })
 app.on('before-quit', () => devices.stop())
-app.on('window-all-closed', () => app.quit())
