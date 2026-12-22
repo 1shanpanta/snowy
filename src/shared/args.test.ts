@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { parseToolArgs } from './args'
 
 describe('parseToolArgs', () => {
+  it('does not read an empty number as 0', () => {
+    expect(parseToolArgs('device_tap', ['deviceId=ios:1', 'x=', 'y=5'])['x']).toBe('')
+  })
   it('keeps text as text', () => {
     expect(parseToolArgs('navigate', ['tabId=abc', 'url=https://a.com'])).toEqual({ tabId: 'abc', url: 'https://a.com' })
   })

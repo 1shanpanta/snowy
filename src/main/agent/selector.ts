@@ -1,3 +1,5 @@
+import { clip } from '../../shared/clip'
+
 /** A node of the CDP DOM tree, as DOM.getDocument returns it. `attributes` is a flat list of name, value pairs. */
 export type DomNode = {
   nodeType: number
@@ -20,7 +22,12 @@ const attr = (node: DomNode, name: string): string | undefined => {
   return undefined
 }
 
-const quote = (value: string) => `"${value.replace(/["\\]/g, '\\$&')}"`
+/** A control character cannot stand in a CSS string, so it is written as its hex code. */
+const quote = (value: string) =>
+  `"${value.replace(/["\\]/g, '\\$&').replace(/\p{Cc}/gu, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`
+
+/** A tag such as `o:p` needs its colon escaped, or CSS reads it as a pseudo-class. */
+const cssTag = (name: string) => name.replace(/[^\w-]/g, '\\$&')
 
 /** The selector part of one anchor attribute, or null when its value is not worth keeping. */
 function anchorPart(name: string, value: string): string | null {
@@ -42,7 +49,7 @@ export function targetLabel(tag: string, ax: AxName | undefined, maxName = 60): 
   if (!role || PLAIN_ROLES.has(role)) return `<${tag}>`
   const name = typeof ax?.name?.value === 'string' ? ax.name.value.replace(/\s+/g, ' ').trim() : ''
   if (!name) return role
-  return `${role} "${name.length > maxName ? `${name.slice(0, maxName)}...` : name}"`
+  return `${role} "${clip(name, maxName, '...')}"`
 }
 
 /**
@@ -82,7 +89,7 @@ export function locate(root: DomNode, backendNodeId: number): Located | null {
     }
     const tag = node.localName ?? ''
     const same = (parents.get(node)?.children ?? []).filter((n) => n.nodeType === ELEMENT && n.localName === tag)
-    segments.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(node) + 1})` : tag)
+    segments.unshift(same.length > 1 ? `${cssTag(tag)}:nth-of-type(${same.indexOf(node) + 1})` : cssTag(tag))
   }
   return { selector: segments.join(' > '), tag: target.localName }
 }

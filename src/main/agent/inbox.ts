@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip'
 import type { AgentInfo } from '../../shared/types'
 
 /** What the user sent to an agent: the active tab, or one element on a page. Never a picture. */
@@ -21,7 +22,7 @@ export type InboxItem = {
 export const INBOX_LIMIT = 20
 const LIMITS = { url: 2000, title: 200, selection: 4000, selector: 1000, target: 200, note: 500 }
 
-const oneLine = (text: string, max: number) => text.replace(/\p{Cc}/gu, ' ').trim().slice(0, max)
+const oneLine = (text: string, max: number) => clip(text.replace(/\p{Cc}/gu, ' ').trim(), max)
 const size = (value: number) => Math.max(0, Math.min(10_000, Math.round(value)))
 
 /** Cuts every field to its limit, so one item cannot flood an agent's context. */
@@ -32,10 +33,10 @@ export function cleanItem(item: Omit<InboxItem, 'sentAt'>, now: number): InboxIt
     title: oneLine(item.title, LIMITS.title),
     sentAt: now
   }
-  const selection = item.selection?.trim().slice(0, LIMITS.selection)
+  const selection = item.selection && clip(item.selection.trim(), LIMITS.selection)
   if (selection) clean.selection = selection
-  const selector = item.selector && oneLine(item.selector, LIMITS.selector)
-  if (selector) clean.selector = selector
+  // A cut selector points at another element or at nothing, so a long one is left out.
+  if (item.selector && item.selector.length <= LIMITS.selector) clean.selector = item.selector
   const target = item.target && oneLine(item.target, LIMITS.target)
   if (target) clean.target = target
   const note = item.note && oneLine(item.note, LIMITS.note)

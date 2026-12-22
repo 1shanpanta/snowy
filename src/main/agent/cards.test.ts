@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
-import { Rig, tick } from './test-kit'
+import { Peer, Rig, tick } from './test-kit'
 
 let rig: Rig
 afterEach(() => rig.stop())
@@ -20,6 +20,17 @@ it.each([
   live.close()
   await tick(200)
   expect(cards).toBe(0)
+})
+
+it('pairs from a folder path longer than 300 characters and shows its end', async () => {
+  let cwd = ''
+  rig = await new Rig().start({ confirmConnect: async (_client, _names, _hours, from) => !!(cwd = from.cwd) })
+  const asker = await Peer.open(rig.path)
+  const folder = `/Users/me/${'deep-folder/'.repeat(30)}project`
+  const answer = await asker.send('connect', { client: 'bot', from: { cwd: folder, parent: 'zsh' } })
+  asker.close()
+  expect(answer).toMatchObject({ ok: true })
+  expect(cwd).toBe(folder.slice(-300))
 })
 
 it('asks again for a live connection when the connection that asked first closes', async () => {

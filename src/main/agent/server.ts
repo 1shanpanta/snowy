@@ -6,7 +6,8 @@ import { z } from 'zod'
 import { isTool, TOOLS, type WireRequest, type WireResponse } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
-import { lineSplitter, MAX_LINE } from '../../shared/socket'
+import { clip } from '../../shared/clip'
+import { CWD_MAX, lineSplitter, MAX_LINE } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
 import { type Attachment, type AttachResult, AttachmentStore } from './attachments'
 import { Unanswered, WRITE_WINDOW_MS, WriteGate } from './gate'
@@ -50,7 +51,7 @@ function stepText(tool: string, args: Record<string, unknown>): string {
       return tool
     }
   }
-  return tool === 'find' ? `find "${String(args['query']).slice(0, 30)}"` : tool
+  return tool === 'find' ? `find "${clip(String(args['query']), 30)}"` : tool
 }
 
 export type ServerDeps = {
@@ -133,7 +134,8 @@ const requestShape =z.object({ id: z.number().int(), tool: z.string(), args: z.u
 const connectShape = z.object({
   client: z.string(),
   profiles: z.array(z.string()).optional(),
-  from: z.object({ cwd: z.string().max(300), parent: z.string().max(100) }).optional()
+  // A deep folder keeps its end, which holds the name the card shows.
+  from: z.object({ cwd: z.string().transform((cwd) => cwd.slice(-CWD_MAX)), parent: z.string().max(100) }).optional()
 })
 const helloShape = z.object({ client: z.string(), key: z.string() })
 const revokeShape = z.object({ client: z.string() })

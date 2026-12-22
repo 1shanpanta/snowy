@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
 export const MAX_LINE = 1_000_000
+/** How much of the folder `snowy connect` runs in goes on the card. */
+export const CWD_MAX = 300
 
 export function socketPath(): string {
   return process.env['SNOWY_SOCKET'] ?? join(homedir(), 'Library', 'Application Support', 'snowy', 'agent.sock')

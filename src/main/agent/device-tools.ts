@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip'
 import type { DeviceInfo } from '../../shared/devices'
 import type { ToolName } from '../../shared/tools'
 import type { AgentShot } from '../devices/shot'
@@ -24,7 +25,6 @@ export type DeviceHooks = {
 export type DeviceToolName = Extract<ToolName, `device_${string}`>
 
 const DEFAULT_SWIPE_MS = 300
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
 
 /** The device tools. They throw DeviceError, which the caller turns into a message for the agent. */
 export async function callDeviceTool(
@@ -63,7 +63,7 @@ export async function callDeviceTool(
       await device.swipe(at('x1'), at('y1'), at('x2'), at('y2'), args['ms'] === undefined ? DEFAULT_SWIPE_MS : at('ms'))
       return { device: device.name, swiped: true }
     case 'device_type':
-      await act(`Type "${clip(String(args['text']), 60)}" on ${device.name}`)
+      await act(`Type "${clip(String(args['text']), 60, '...')}" on ${device.name}`)
       await device.typeText(String(args['text']))
       return { device: device.name, typed: true }
     case 'device_key':

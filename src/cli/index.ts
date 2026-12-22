@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { parseToolArgs } from '../shared/args'
 import { splitImage } from '../shared/image'
-import { clientKeyPath } from '../shared/socket'
+import { clientKeyPath, CWD_MAX } from '../shared/socket'
 import { isTool, TOOLS } from '../shared/tools'
 import { runMcp } from '../mcp'
 import { requestOnce, SnowyClient } from './client'
@@ -62,7 +62,7 @@ async function main(argv: string[]): Promise<number> {
     console.log('Waiting for the user to answer the box in snowy...')
     const response = await requestOnce('connect', {
       client: name,
-      from: { cwd: process.cwd(), parent: parentName() },
+      from: { cwd: process.cwd().slice(-CWD_MAX), parent: parentName() },
       ...(profiles ? { profiles: profiles.split(',') } : {})
     })
     if (!response.ok) {

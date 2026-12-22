@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { clip } from '../../shared/clip'
 import { MENTION_LABEL_MAX, type Mention, type MentionKind, type MentionLink } from '../../shared/mentions'
 import { httpUrl } from '../../shared/url'
 
@@ -16,7 +17,7 @@ export type MentionInput = {
 export type MentionDraft = Omit<Mention, 'id' | 'client' | 'at'>
 
 /** One line of plain text: control characters become spaces, so a label cannot break the layout. */
-const oneLine = (text: string) => text.replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, MENTION_LABEL_MAX)
+const oneLine = (text: string) => clip(text.replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim(), MENTION_LABEL_MAX)
 
 /**
  * Checks what an agent mentioned. Every URL must be http or https, and the space must be in the

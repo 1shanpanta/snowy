@@ -66,6 +66,18 @@ describe('locate', () => {
     expect(locate(root, a.backendNodeId)?.selector).toBe('[data-testid="say \\"hi\\""]')
   })
 
+  it('escapes a colon in a tag name, as in the <o:p> of pasted Word text', () => {
+    const a = el('o:p')
+    const root = doc(el('html', [], [a]))
+    expect(locate(root, a.backendNodeId)?.selector).toBe('html > o\\:p')
+  })
+
+  it('writes a newline in a test id as its hex code', () => {
+    const a = el('div', ['data-testid', 'a\nb'])
+    const root = doc(el('html', [], [a]))
+    expect(locate(root, a.backendNodeId)?.selector).toBe('[data-testid="a\\a b"]')
+  })
+
   it('returns null for a node that is not in the tree', () => {
     const root = doc(el('html', [], [el('body')]))
     expect(locate(root, 999_999)).toBeNull()

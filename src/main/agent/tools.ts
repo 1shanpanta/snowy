@@ -1,4 +1,5 @@
 import type { WebContents } from 'electron'
+import { clip } from '../../shared/clip'
 import type { ToolName } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
@@ -139,8 +140,6 @@ async function refusal<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
-
 /** One line for the approval card, for example: Click "Learn more" on example.com */
 async function describeWrite(tool: ToolName, wc: WebContents, args: Record<string, unknown>): Promise<string> {
   const name = (await readOutline(wc)).find((entry) => entry.ref === Number(args['ref']))?.name || 'an element'
@@ -150,8 +149,8 @@ async function describeWrite(tool: ToolName, wc: WebContents, args: Record<strin
   } catch {
     // keeps the generic wording
   }
-  const verb = tool === 'type' ? `Type "${clip(String(args['text']), 60)}" in` : 'Click'
-  return `${verb} "${clip(name, 60)}" on ${site}`
+  const verb = tool === 'type' ? `Type "${clip(String(args['text']), 60, '...')}" in` : 'Click'
+  return `${verb} "${clip(name, 60, '...')}" on ${site}`
 }
 
 export async function callTool(
@@ -286,7 +285,7 @@ export async function callTool(
       const file = attached(String(args['name']))
       const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
-      await requireWrite(async () => `Upload "${clip(file.name, 60)}" to ${site.host || 'this page'}`, site.guard)
+      await requireWrite(async () => `Upload "${clip(file.name, 60, '...')}" to ${site.host || 'this page'}`, site.guard)
       stillAllowed(id)
       await pace(site.host, site.guard !== null)
       stillAllowed(id)

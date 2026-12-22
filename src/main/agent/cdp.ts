@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import type { WebContents } from 'electron'
+import { clip } from '../../shared/clip'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
 import { siteFacts } from './sites'
@@ -14,6 +15,7 @@ type Send = (method: string, params?: object) => Promise<any> // eslint-disable-
 export type Confirm = (send: Send) => Promise<void>
 
 const AGENT_VIEWPORT = { width: 1280, height: 800 }
+const TEXT_MAX = 20_000
 const chains = new Map<number, Promise<unknown>>()
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -69,10 +71,11 @@ export async function readOutline(wc: WebContents): Promise<OutlineEntry[]> {
 export async function pageText(wc: WebContents): Promise<string> {
   return withCdp(wc, async (send) => {
     const out = await send('Runtime.evaluate', {
-      expression: '(document.body ? document.body.innerText : "").slice(0, 20000)',
+      // One unit more than the limit, so the cut here can see a split emoji.
+      expression: `(document.body ? document.body.innerText : "").slice(0, ${TEXT_MAX + 1})`,
       returnByValue: true
     })
-    return String(out.result?.value ?? '')
+    return clip(String(out.result?.value ?? ''), TEXT_MAX)
   })
 }
 
