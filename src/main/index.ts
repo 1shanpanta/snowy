@@ -1482,7 +1482,13 @@ async function confirmConnect(
 function confirmWrite(request: WriteRequest, gone: AbortSignal): Promise<boolean> {
   app.dock?.bounce('critical')
   return askUser(
-    { kind: 'write', ...request, what: plain(request.what), sites: request.sites.map(plain) },
+    {
+      kind: 'write',
+      ...request,
+      what: plain(request.what),
+      sites: request.sites.map(plain),
+      from: request.from?.map(plain) ?? null
+    },
     gone
   )
 }
