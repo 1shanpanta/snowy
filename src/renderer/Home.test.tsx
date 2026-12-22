@@ -11,6 +11,7 @@ const state = (agents: AgentInfo[]) =>
 
 describe('Home', () => {
   it('keeps the agent kind the user picked when that agent connects', async () => {
+    Object.assign(window, { snowy: { commandState: async () => ({ kind: 'ready' }) } })
     const page = await mount(<Home state={state([])} />)
     await page.act(() => propsOf(byText(page.container, 'button', 'Codex')).onClick(event()))
     const commands = () => findAll(page.container, (n) => n.nodeName === 'CODE').map((n) => n.textContent)

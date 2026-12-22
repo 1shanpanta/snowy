@@ -25,13 +25,22 @@ export function isOnPath(dir: string, pathValue: string | undefined): boolean {
   return (pathValue ?? '').split(':').some((entry) => entry !== '' && resolve(entry) === want)
 }
 
-/** The line a user adds to a shell start file to put `dir` on the PATH. */
-export function pathAdvice(shell: string | undefined, dir: string, home: string): { file: string; line: string } {
+/** One command that puts `dir` on the PATH of every new terminal. */
+export function pathCommand(shell: string | undefined, dir: string, home: string): string {
   const shown = dir.startsWith(`${home}/`) ? `$HOME${dir.slice(home.length)}` : dir
   const name = basename(shell ?? '')
-  if (name === 'fish') return { file: '~/.config/fish/config.fish', line: `fish_add_path ${shown}` }
+  if (name === 'fish') return `fish_add_path ${shown}`
   const file = name === 'bash' ? '~/.bash_profile' : '~/.zshrc'
-  return { file, line: `export PATH="${shown}:$PATH"` }
+  return `echo 'export PATH="${shown}:$PATH"' >> ${file}`
+}
+
+/** True when the shim in `dir` starts this copy of the app. A shim of an app that moved is not current. */
+export function isCurrentShim(dir: string, electronPath: string, cliPath: string): boolean {
+  try {
+    return readFileSync(join(dir, 'snowy'), 'utf8') === shimText(electronPath, cliPath)
+  } catch {
+    return false
+  }
 }
 
 export interface InstallResult {

@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { installShim, isOnPath, isOurShim, loginShellPath, pathAdvice, shimText } from './install-command'
+import { installShim, isCurrentShim, isOnPath, isOurShim, loginShellPath, pathCommand, shimText } from './install-command'
 
 let dir: string
 beforeEach(() => {
@@ -47,18 +47,25 @@ describe('isOnPath', () => {
   })
 })
 
-describe('pathAdvice', () => {
-  it('gives an export line for zsh and a fish line for fish', () => {
-    expect(pathAdvice('/bin/zsh', '/Users/u/.local/bin', '/Users/u')).toEqual({
-      file: '~/.zshrc',
-      line: 'export PATH="$HOME/.local/bin:$PATH"'
-    })
-    expect(pathAdvice('/opt/homebrew/bin/fish', '/Users/u/.local/bin', '/Users/u').line).toBe(
-      'fish_add_path $HOME/.local/bin'
-    )
+describe('pathCommand', () => {
+  it('puts the folder on the PATH of the next zsh', () => {
+    const env = { HOME: dir, PATH: '/usr/bin:/bin' }
+    execFileSync('/bin/zsh', ['-c', pathCommand('/bin/zsh', join(dir, 'bin'), dir)], { env })
+    const path = execFileSync('/bin/zsh', ['-ic', 'printenv PATH'], { env, encoding: 'utf8' })
+    expect(isOnPath(join(dir, 'bin'), path.trim())).toBe(true)
   })
-  it('uses the bash start file for bash', () => {
-    expect(pathAdvice('/bin/bash', '/Users/u/.local/bin', '/Users/u').file).toBe('~/.bash_profile')
+  it('uses the fish command for fish and the bash start file for bash', () => {
+    expect(pathCommand('/opt/homebrew/bin/fish', '/Users/u/.local/bin', '/Users/u')).toBe('fish_add_path $HOME/.local/bin')
+    expect(pathCommand('/bin/bash', '/Users/u/.local/bin', '/Users/u')).toMatch(/>> ~\/\.bash_profile$/)
+  })
+})
+
+describe('isCurrentShim', () => {
+  it('is true only for a shim of this copy of the app', () => {
+    expect(isCurrentShim(dir, '/e', '/c')).toBe(false)
+    installShim(dir, '/e', '/c')
+    expect(isCurrentShim(dir, '/e', '/c')).toBe(true)
+    expect(isCurrentShim(dir, '/moved', '/c')).toBe(false)
   })
 })
 
