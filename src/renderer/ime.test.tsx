@@ -13,7 +13,7 @@ const composing = (key: string, extra: object = {}) => event({ key, shiftKey: fa
 const state = {
   profiles: [{ id: 'personal', name: 'Personal' }], groups: [], tabs: [], activeTabId: null, closedCount: {},
   agentsStopped: false, update: null, home: false, inspect: { phase: 'off' }, devices: false, sidebar: true, agents: [], questions: [],
-  toast: null, mentions: [], recipeRuns: [], recording: null
+  toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null
 } as unknown as AppState
 
 const bookmark: Bookmark = { title: 'Docs', url: 'https://example.com/', folder: [] }

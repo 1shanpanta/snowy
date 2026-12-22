@@ -53,6 +53,7 @@
 .home .agent,
 .home .recipe,
 .home .review,
+.home .activity ul,
 .home .add-agent {
   border: 1px solid rgb(190 222 255 / 18%);
   border-top-color: rgb(229 246 255 / 40%);
@@ -110,7 +111,8 @@
 .home .question input { min-width: 0; }
 
 .home .agent,
-.home .recipe {
+.home .recipe,
+.home .activity ul {
   margin-bottom: 8px;
   padding: 12px 16px;
 }
@@ -162,3 +164,10 @@
 
 .home .agent.is-working .dot,
 .home .agent.is-waiting .dot { animation: none; }
+
+.home .activity .bar { display: flex; gap: 6px; margin-bottom: 8px; }
+.home .activity .bar button { height: 28px; padding: 0 10px; border-radius: 8px; background: rgb(255 255 255 / 9%); }
+.home .activity .bar button:hover { background: rgb(255 255 255 / 16%); }
+.home .activity ul { list-style: none; }
+.home .activity li { overflow-wrap: anywhere; user-select: text; }
+.home .activity li + li { margin-top: 8px; }

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Pause, Play, ShieldOff } from 'lucide-react'
 import { AGENT_KINDS } from '../shared/agents'
 import type { AgentInfo, AppState, Profile, Question } from '../shared/types'
+import Activity from './Activity'
 import AddAgent from './AddAgent'
 import './home.css'
 import QuestionText, { CopyButton } from './QuestionText'
@@ -36,6 +37,7 @@ export default function Home({ state }: { state: AppState }) {
           ))
         )}
       </section>
+      <Activity total={state.activity} />
       {state.agents.length > 0 && <AddAgent hasAgents kind={kind} onKind={setKind} />}
     </main>
   )

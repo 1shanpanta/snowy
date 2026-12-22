@@ -177,6 +177,7 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 - **Sign-in.** `wait_for_signin` shows "waiting on you" on Home until the page leaves the login screen or the user presses Continue. snowy never reads a password.
 - **Secrets.** `request_secret` shows a masked card. snowy types the value into the field. The value never returns to the agent, and `read_page` and `find` hide it.
 - **Mentions.** `mention` puts a PR, task, report, repo or page on a board. Cmd+K, Open last, opens the newest. Pull requests also queue in the Review queue on Home. A mention is accepted only for a space in the agent's grant.
+- **Activity.** `agent/action-log.ts` keeps one entry for each tool call, at most 1000, in memory only. Only the arguments on its allowlist are kept as they are, and a URL loses its query. Home shows the newest 50 and saves all of them as JSON.
 - **Recipes.** A recipe is a file in `recipes/` in the app data folder. `recipe_step` shows progress on Home. A step with `stop` needs `ask_user` first, and the server refuses to jump past it.
 
 ## Local servers
