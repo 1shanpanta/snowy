@@ -10,6 +10,7 @@ describe('formatBytes', () => {
   it('moves to the next unit at 1024 and drops a trailing .0', () => {
     expect(formatBytes(1024)).toBe('1 KB')
     expect(formatBytes(1536)).toBe('1.5 KB')
+    expect(formatBytes(1024 ** 2 - 1)).toBe('1 MB')
   })
 
   it('rounds to a whole number from 10 up', () => {
