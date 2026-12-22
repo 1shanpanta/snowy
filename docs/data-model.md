@@ -48,7 +48,8 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 
 | File | Content | Mode |
 | --- | --- | --- |
-| `spaces.json` | List of `{id, name}`. A bad file gives one space named Personal. | 0600 |
+| `spaces.json` | List of `{id, name}`. After a bad file, the spaces come from the saved tabs. | 0600 |
+| `retired-spaces.json` | The ids of deleted spaces. No new space gets one of them. | 0600 |
 | `grants.json` | For each client: name, SHA-256 hash of its key, spaces, expiry time. | 0600 |
 | `files-roots.json` | Folders shown in the files panel. The default is Downloads. | default |
 | `bookmarks.json` | The imported bookmarks: `title`, `url` and `folder` (a list of names). Only http and https. At most 20000. | 0600 |
@@ -57,6 +58,8 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 | `agent.sock` | The agent socket. | 0600 |
 | `clients/<client>.key` | The key of one client. | 0600 |
 | `Partitions/<space id>` | Cookies and storage of one space. | Electron |
+
+When `spaces.json`, `tabs.json` or `bookmarks.json` cannot be read, snowy renames it to `<name>.bad` and shows a notice.
 
 ## Agent state in memory
 
