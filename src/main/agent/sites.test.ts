@@ -18,7 +18,49 @@ describe('siteFacts', () => {
   })
 
   it('returns no host for text that is not a URL', () => {
-    expect(siteFacts('not a url')).toEqual({ host: '', guard: null })
+    expect(siteFacts('not a url')).toEqual({ host: '', guard: null, sensitive: null })
+  })
+})
+
+describe('a sensitive site', () => {
+  it.each([
+    ['https://chase.com/', 'chase.com', 'bank or payment'],
+    ['https://Secure.CHASE.com./login', 'chase.com', 'bank or payment'],
+    ['blob:https://www.paypal.com/1f2e', 'paypal.com', 'bank or payment'],
+    ['https://my.bank/', 'my.bank', 'bank or payment'],
+    ['https://netbanking.hdfc.example/', 'netbanking.hdfc.example', 'bank or payment'],
+    ['https://login.nhs.uk/', 'login.nhs.uk', 'health'],
+    ['https://mychart.clinic.org/', 'mychart.clinic.org', 'health'],
+    ['https://ucmychart.example/', 'ucmychart.example', 'health'],
+    ['https://vault.bitwarden.com/', 'bitwarden.com', 'password manager'],
+    ['https://passwords.google.com/', 'passwords.google.com', 'password manager'],
+    ['https://www.irs.gov/', 'www.irs.gov', 'government'],
+    ['https://www.army.mil/', 'www.army.mil', 'government'],
+    ['https://www.gov.au/', 'www.gov.au', 'government'],
+    ['https://impots.gouv.fr/', 'impots.gouv.fr', 'government'],
+    ['https://www.sat.gob.mx/', 'www.sat.gob.mx', 'government'],
+    ['https://www.canada.gc.ca/', 'www.canada.gc.ca', 'government'],
+    ['https://e-tax.nta.go.jp/', 'e-tax.nta.go.jp', 'government'],
+    ['https://service.gov.uk/', 'service.gov.uk', 'government']
+  ])('%s is %s, %s', (url, site, kind) => {
+    expect(siteFacts(url).sensitive).toEqual({ site, kind })
+  })
+
+  it.each([
+    'https://chase.com.evil.example/',
+    'https://notchase.com/',
+    'https://databank.example/',
+    'https://fairbanks.example/',
+    'https://gov.example.com/',
+    'https://go.dev/',
+    'https://www.google.com/',
+    'https://nvd.nist.gov/',
+    'https://pubmed.ncbi.nlm.nih.gov/',
+    'https://www.gov.uk/guidance',
+    'http://localhost:3000/banking',
+    'not a url'
+  ])('%s is not', (url) => {
+    expect(siteFacts(url).sensitive).toBeNull()
   })
 })
 

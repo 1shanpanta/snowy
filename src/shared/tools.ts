@@ -21,7 +21,7 @@ export const TOOLS = {
     input: {}
   },
   new_tab: {
-    description: 'Open a tab in the background in the named profile. It never takes focus. A link with data can ask the user first, so do not retry after a denial.',
+    description: 'Open a tab in the background in the named profile. It never takes focus. A link with data, or a bank, health, government or password manager site, can ask the user first, so do not retry after a denial.',
     input: {
       profile: z.string().min(1).describe('Profile ID from list_profiles'),
       url: z.string().min(1).describe('http or https URL')
@@ -32,7 +32,7 @@ export const TOOLS = {
     input: { tabId }
   },
   navigate: {
-    description: 'Load a URL in a tab and wait for the page to settle. A link with data can ask the user first, so do not retry after a denial.',
+    description: 'Load a URL in a tab and wait for the page to settle. A link with data, or a bank, health, government or password manager site, can ask the user first, so do not retry after a denial.',
     input: { tabId, url: z.string().min(1).describe('http or https URL') }
   },
   read_page: {

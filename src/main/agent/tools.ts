@@ -55,7 +55,7 @@ export type Host = {
   /** The tab's page, waking it if it sleeps. */
   wc(id: string): WebContents | undefined
   /** What this client may see of the tab's logs. It never wakes a sleeping tab. */
-  readLog(id: string, client: string, kind: LogKind, errorsOnly: boolean): LogResult
+  readLog(id: string, client: string, kind: LogKind, errorsOnly: boolean, cleared: (url: string) => boolean): LogResult
   /** The newest finished download of this agent's tabs, and how many are still running. */
   lastDownload(client: string): { path: string | null; pending: number }
   /** The simulators and emulators the user opened in the Devices panel. */
@@ -82,6 +82,8 @@ export type Hooks = {
   requireWrite: RequireWrite
   /** Called before an address loads. It resolves at once when nothing needs the user, and throws on a no. */
   requireOpen: (url: string) => Promise<void>
+  /** False for an address of a sensitive site that the user did not approve. */
+  cleared: (url: string) => boolean
   attachments: Attached
   /** Called before any use of a device, a read too. The approval covers that device only. */
   requireDevice: RequireDevice
@@ -167,7 +169,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, requireOpen, requireDevice, pace, askUser, beginWait, gone, askSecret, takeInbox, mention, recipes, attachments }: Hooks
+  { requireWrite, requireOpen, cleared, requireDevice, pace, askUser, beginWait, gone, askSecret, takeInbox, mention, recipes, attachments }: Hooks
 ): Promise<unknown> {
   const allowedTab = (): string => {
     const id = String(args['tabId'])
@@ -300,7 +302,7 @@ export async function callTool(
     case 'console_log':
     case 'network_log': {
       const kind = tool === 'console_log' ? 'console' : 'network'
-      return host.readLog(allowedTab(), session.client, kind, args['errorsOnly'] === true)
+      return host.readLog(allowedTab(), session.client, kind, args['errorsOnly'] === true, cleared)
     }
     case 'click': {
       const { id, wc } = tabArg()

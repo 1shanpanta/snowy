@@ -23,7 +23,7 @@ describe('the logs of a page', () => {
     logs.watch(page.wc, () => ['bot'])
   })
 
-  const read = (kind: LogKind = 'console', errorsOnly = false) => logs.read(page.wc, 'bot', kind, errorsOnly)
+  const read = (kind: LogKind = 'console', errorsOnly = false) => logs.read(page.wc, 'bot', kind, errorsOnly, () => true)
   const texts = (errorsOnly = false) => read('console', errorsOnly).entries.map((entry) => 'text' in entry && entry.text)
 
   it('gives the last 50, oldest first, and counts the older ones', () => {
@@ -120,7 +120,7 @@ describe('the logs of a page', () => {
     // Both pages reach the one listener of their session.
     page.completed!({ webContentsId: 2, method: 'GET', resourceType: 'xhr', url: 'https://two.test/', statusCode: 200 })
     expect(read('network').entries).toEqual([request('https://one.test/')])
-    expect(logs.read(other.wc, 'bot', 'network', false).entries).toEqual([request('https://two.test/')])
+    expect(logs.read(other.wc, 'bot', 'network', false, () => true).entries).toEqual([request('https://two.test/')])
   })
 
   it('gives no room to what nobody could see', () => {
@@ -134,8 +134,8 @@ describe('the logs of a page', () => {
       say(watched, `m${i}`)
       load(watched, `https://a.test/${i}`)
     }
-    expect(logs.read(watched.wc, 'bot', 'console', false).entries).toEqual([{ level: 'info', text: 'mine' }])
-    expect(logs.read(watched.wc, 'bot', 'network', false).entries).toEqual([request('https://a.test/mine')])
+    expect(logs.read(watched.wc, 'bot', 'console', false, () => true).entries).toEqual([{ level: 'info', text: 'mine' }])
+    expect(logs.read(watched.wc, 'bot', 'network', false, () => true).entries).toEqual([request('https://a.test/mine')])
   })
 
   it('ignores a request of no page or of a page that is not watched', () => {
