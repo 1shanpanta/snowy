@@ -8,13 +8,6 @@ describe('AgentSession', () => {
     expect(session.allows('tab-a')).toBe(true)
     expect(session.allows('tab-b')).toBe(false)
   })
-  it('gains a profile while connected, without touching the set it was made from', () => {
-    const granted = new Set(['work'])
-    const session = new AgentSession('s1', 'claude', granted)
-    session.addProfile('play')
-    expect([...session.profiles]).toEqual(['work', 'play'])
-    expect([...granted]).toEqual(['work'])
-  })
 })
 
 describe('ResultLog', () => {

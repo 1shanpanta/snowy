@@ -18,7 +18,7 @@ describe('typeRef', () => {
   it('replaces the text of a contenteditable box', async () => {
     const page = new FakePage()
     const field = page.add(9)
-    Object.assign(field, { isContentEditable: true, localName: 'div', select: undefined, text: 'old text' })
+    Object.assign(field, { isContentEditable: true, select: undefined, text: 'old text' })
     expect(await type(page, 9, 'new text')).toBe(true)
     expect(field.text).toBe('new text')
   })

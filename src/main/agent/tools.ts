@@ -30,7 +30,7 @@ import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { fillSecret, hideSecrets, isTextField } from './secret'
 import { looksLikeSignin, PASSWORD_FIELD_PROBE, waitForSignin, withoutQuery } from './signin'
-import { siteFacts } from './sites'
+import { siteFacts, type SiteFacts } from './sites'
 
 export type TabInfo = {
   id: string
@@ -84,7 +84,7 @@ export type Hooks = {
   pace: (site: string, guarded: boolean) => Promise<void>
   askUser: (question: string, options: string[]) => Promise<Reply>
   /** Shows the agent as waiting on the user until `end` runs. `released` fires when the user presses Continue. */
-  beginWait: (kind: 'signin') => { released: AbortSignal; end: () => void }
+  beginWait: () => { released: AbortSignal; end: () => void }
   /** Fires when the agent's connection closes. */
   gone: AbortSignal
   /** Asks the user to type a secret. Resolves with the value, or null when the user cancels. */
@@ -193,6 +193,20 @@ export async function callTool(
       if (now !== seen) throw new ToolError('The page changed. Call read_page again.')
     }
   }
+  /** The approval, then the pause, before a write. The access is checked again after each wait. */
+  const approveWrite = async (
+    tabId: string,
+    wc: WebContents,
+    describe: (site: SiteFacts) => Promise<string>
+  ): Promise<Confirm> => {
+    const confirm = await confirmFor(tabId, wc)
+    const site = siteFacts(wc.getURL())
+    await requireWrite(() => describe(site), site.guard)
+    stillAllowed(tabId)
+    await pace(site.host, site.guard !== null)
+    stillAllowed(tabId)
+    return confirm
+  }
   const stateOf = (wc: WebContents) => pageState(wc, (outline) => hideSecrets(wc, outline))
   const attached = (name: string): Attachment => {
     const file = attachments.find(name)
@@ -266,23 +280,13 @@ export async function callTool(
     }
     case 'click': {
       const { id, wc } = tabArg()
-      const confirm = await confirmFor(id, wc)
-      const site = siteFacts(wc.getURL())
-      await requireWrite(() => describeWrite(tool, wc, args), site.guard)
-      stillAllowed(id)
-      await pace(site.host, site.guard !== null)
-      stillAllowed(id)
+      const confirm = await approveWrite(id, wc, () => describeWrite(tool, wc, args))
       await clickRef(wc, Number(args['ref']), session.client, confirm)
       return stateOf(wc)
     }
     case 'type': {
       const { id, wc } = tabArg()
-      const confirm = await confirmFor(id, wc)
-      const site = siteFacts(wc.getURL())
-      await requireWrite(() => describeWrite(tool, wc, args), site.guard)
-      stillAllowed(id)
-      await pace(site.host, site.guard !== null)
-      stillAllowed(id)
+      const confirm = await approveWrite(id, wc, () => describeWrite(tool, wc, args))
       const submit = args['submit'] === true
       if (!(await typeRef(wc, Number(args['ref']), String(args['text']), submit, session.client, confirm))) {
         throw new ToolError('That element takes no focus, so nothing was typed. Call read_page for the refs.')
@@ -300,12 +304,11 @@ export async function callTool(
     case 'upload_file': {
       const { id, wc } = tabArg()
       const file = attached(String(args['name']))
-      const confirm = await confirmFor(id, wc)
-      const site = siteFacts(wc.getURL())
-      await requireWrite(async () => `Upload "${clip(file.name, 60, '...')}" to ${site.host || 'this page'}`, site.guard)
-      stillAllowed(id)
-      await pace(site.host, site.guard !== null)
-      stillAllowed(id)
+      const confirm = await approveWrite(
+        id,
+        wc,
+        async ({ host }) => `Upload "${clip(file.name, 60, '...')}" to ${host || 'this page'}`
+      )
       // The user may have taken a while to answer, so the file is checked again right before it moves.
       await refusal(() => verifyAttached(file))
       const outcome = await uploadFile(wc, Number(args['ref']), file.path, session.client, confirm)
@@ -351,7 +354,7 @@ export async function callTool(
     }
     case 'wait_for_signin': {
       const { wc } = tabArg()
-      const wait = beginWait('signin')
+      const wait = beginWait()
       try {
         const outcome = await waitForSignin({
           isWall: () => wallOnPage(wc),
@@ -395,9 +398,7 @@ export async function callTool(
       const instruction = stop ? { instruction: 'Stop. Ask the user with ask_user before you do this step.' } : {}
       return { step, total, text, stop, nextStop, ...instruction }
     }
-    case 'action_status': {
-      const found = results.get(String(args['actionId']))
-      return found
-    }
+    case 'action_status':
+      return results.get(String(args['actionId']))
   }
 }

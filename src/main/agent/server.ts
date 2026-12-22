@@ -310,7 +310,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
 
   /** Puts what a client holds now inside the spaces of its grant: its live connections and its tabs. */
   function narrow(client: string, profiles: string[]): void {
-    for (const link of open.values()) if (link.current?.client === client) link.current.setProfiles(profiles)
+    for (const link of open.values()) if (link.current?.client === client) link.current.profiles = new Set(profiles)
     const state = clients.get(client)
     if (!state) return
     for (const set of tabSets(state)) {
@@ -460,7 +460,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
             stillGranted()
           },
           askUser,
-          beginWait: (kind) => waits.begin(current.client, kind),
+          beginWait: () => waits.begin(current.client),
           gone,
           askSecret,
           takeInbox: () => inbox.take(current.client),
@@ -558,7 +558,9 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           if (!deps.host.profiles().some((known) => known.id === profile)) return false
           if (!deps.grants.addProfile(client, profile)) return false
           deps.saveGrants()
-          for (const session of open.values()) if (session.current?.client === client) session.current.addProfile(profile)
+          for (const { current } of open.values()) {
+            if (current?.client === client) current.profiles = new Set([...current.profiles, profile])
+          }
           deps.onChange()
           return true
         },
@@ -596,14 +598,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         },
         releaseWait: (client) => waits.release(client),
         send(client, profileId, item) {
-          const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
+          const grant = deps.grants.live(client)
           if (!grant || !grant.profiles.includes(profileId) || stopped.has(client) || paused) return false
           inbox.push(client, item)
           deps.onChange()
           return true
         },
         setShared(client, tabId, shared) {
-          const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
+          const grant = deps.grants.live(client)
           const tab = deps.host.tabs([tabId])[0]
           if (!grant || !tab || !grant.profiles.includes(tab.profile)) return false
           const state = stateFor(client)
@@ -616,8 +618,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         activeClients: (tabId) =>
           paused ? [] : holders(tabId).filter((client) => !stopped.has(client) && deps.grants.live(client)),
         attach(client, file) {
-          const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
-          if (!grant || paused || stopped.has(client)) return { ok: false, error: `${client} cannot receive files now.` }
+          if (!deps.grants.live(client) || paused || stopped.has(client)) return { ok: false, error: `${client} cannot receive files now.` }
           return attachments.add(client, file)
         },
         attached: (client) => attachments.list(client),

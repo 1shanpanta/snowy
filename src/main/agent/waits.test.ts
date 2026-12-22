@@ -6,7 +6,7 @@ describe('WaitBoard', () => {
     let changes = 0
     const board = new WaitBoard(() => changes++)
     expect(board.kindOf('claude')).toBeNull()
-    const wait = board.begin('claude', 'signin')
+    const wait = board.begin('claude')
     expect(board.kindOf('claude')).toBe('signin')
     expect(board.kindOf('codex')).toBeNull()
     wait.end()
@@ -16,8 +16,8 @@ describe('WaitBoard', () => {
 
   it('stays waiting until the last of two waits ends', () => {
     const board = new WaitBoard(() => undefined)
-    const first = board.begin('claude', 'signin')
-    const second = board.begin('claude', 'signin')
+    const first = board.begin('claude')
+    const second = board.begin('claude')
     first.end()
     expect(board.kindOf('claude')).toBe('signin')
     second.end()
@@ -26,9 +26,9 @@ describe('WaitBoard', () => {
 
   it('releases every wait of one client and no other', () => {
     const board = new WaitBoard(() => undefined)
-    const a = board.begin('claude', 'signin')
-    const b = board.begin('claude', 'signin')
-    const other = board.begin('codex', 'signin')
+    const a = board.begin('claude')
+    const b = board.begin('claude')
+    const other = board.begin('codex')
     expect(board.release('claude')).toBe(true)
     expect(a.released.aborted && b.released.aborted).toBe(true)
     expect(other.released.aborted).toBe(false)
@@ -41,7 +41,7 @@ describe('WaitBoard', () => {
   it('ignores a second end', () => {
     let changes = 0
     const board = new WaitBoard(() => changes++)
-    const wait = board.begin('claude', 'signin')
+    const wait = board.begin('claude')
     wait.end()
     wait.end()
     expect(changes).toBe(2)

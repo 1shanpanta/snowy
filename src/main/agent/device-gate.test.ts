@@ -1,15 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import net from 'node:net'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DeviceInfo } from '../../shared/devices'
-import { lineSplitter } from '../../shared/socket'
-import type { WireResponse } from '../../shared/tools'
 import { DeviceError, type Device } from '../devices/types'
 import type { DeviceAccess } from './device-tools'
-import { GrantStore } from './grants'
-import { startAgentServer, type WriteRequest } from './server'
-import type { Host } from './tools'
+import type { WriteRequest } from './server'
+import { Rig, type Peer } from './test-kit'
 
 const info = (id: string, name: string): DeviceInfo => ({ id, platform: 'ios', name, state: 'booted' })
 
@@ -39,43 +33,7 @@ const devices: DeviceAccess = {
   screenshot: async () => ({ image: 'AAAA', width: 100, height: 200, deviceWidth: 1000, deviceHeight: 2000 })
 }
 
-const host = { profiles: () => [{ id: 'a', name: 'A' }], tabs: () => [], devices } as unknown as Host
-
-class Peer {
-  private pending = new Map<number, (r: WireResponse) => void>()
-  private nextId = 1
-
-  private constructor(private conn: net.Socket) {
-    conn.on(
-      'data',
-      lineSplitter((line) => {
-        const response = JSON.parse(line) as WireResponse
-        this.pending.get(response.id)?.(response)
-      })
-    )
-  }
-
-  static open(path: string): Promise<Peer> {
-    return new Promise((resolve) => {
-      const conn = net.connect(path, () => resolve(new Peer(conn)))
-    })
-  }
-
-  send(tool: string, args: unknown): Promise<WireResponse> {
-    const id = this.nextId++
-    return new Promise((resolve) => {
-      this.pending.set(id, resolve)
-      this.conn.write(JSON.stringify({ id, tool, args }) + '\n')
-    })
-  }
-
-  close(): void {
-    this.conn.destroy()
-  }
-}
-
-let dir: string
-let stop: () => void
+let rig: Rig
 let agent: Peer
 /** Another connection of the same client, in the session named. */
 let joinSession: (session: string) => Promise<Peer>
@@ -84,44 +42,22 @@ beforeEach(async () => {
   touched = []
   asked = []
   answer = true
-  dir = mkdtempSync('/tmp/snowy-test-')
-  const path = join(dir, 'agent.sock')
-  const server = await startAgentServer(
-    {
-      host,
-      grants: new GrantStore(),
-      saveGrants: () => undefined,
-      stops: { paused: false, clients: [] },
-      saveStops: () => undefined,
-      confirmConnect: async () => true,
-      confirmWrite: async (request) => {
-        asked.push(request)
-        return answer
-      },
-      askSecret: async () => null,
-      recipes: () => ({ recipes: [], skipped: [] }),
-      onChange: () => undefined
-    },
-    path
-  )
-  stop = () => server.stop()
-  const asker = await Peer.open(path)
-  const granted = await asker.send('connect', { client: 'claude-code', from: { cwd: '/x', parent: 'test' } })
-  asker.close()
-  agent = await Peer.open(path)
-  const { key } = (granted as { result: { key: string } }).result
-  await agent.send('hello', { client: 'claude-code', key })
-  joinSession = async (session) => {
-    const peer = await Peer.open(path)
-    await peer.send('hello', { client: 'claude-code', key, session })
-    return peer
-  }
+  rig = new Rig()
+  rig.devices = devices
+  await rig.start({
+    confirmWrite: async (request) => {
+      asked.push(request)
+      return answer
+    }
+  })
+  const key = await rig.connect('claude-code')
+  agent = await rig.hello('claude-code', key)
+  joinSession = (session) => rig.hello('claude-code', key, session)
 })
 
 afterEach(() => {
   agent.close()
-  stop()
-  rmSync(dir, { recursive: true, force: true })
+  rig.stop()
 })
 
 describe('device tools', () => {
