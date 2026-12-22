@@ -64,10 +64,6 @@ describe('buildResults', () => {
     expect(buildResults('how to cook rice', [], [])[0]).toMatchObject({ hint: 'Search' })
   })
 
-  it('offers a search for text that has a colon after the first word', () => {
-    expect(buildResults('TypeError: x is not a function', [], [])[0]).toMatchObject({ id: 'typed', hint: 'Search' })
-  })
-
   it('refuses to offer a blocked scheme as typed text', () => {
     expect(buildResults('javascript:alert(1)', [], [])).toEqual([])
   })

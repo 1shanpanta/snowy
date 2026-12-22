@@ -9,11 +9,8 @@ export default function InstallStep() {
   const [command, setCommand] = useState<CommandState | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    let live = true
-    void window.snowy.commandState().then((now) => live && setCommand((shown) => shown ?? now))
-    return () => {
-      live = false
-    }
+    // A late answer does not replace the result of an install.
+    void window.snowy.commandState().then((now) => setCommand((shown) => shown ?? now))
   }, [])
   const install = async () => {
     setBusy(true)

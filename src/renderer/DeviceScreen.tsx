@@ -17,7 +17,7 @@ export default function DeviceScreen() {
   if (!device) {
     return (
       <main className="device-screen">
-        <p className="devices-empty">Pick a simulator or emulator on the left.</p>
+        <p className="panel-empty">Pick a simulator or emulator on the left.</p>
       </main>
     )
   }
@@ -87,7 +87,7 @@ export default function DeviceScreen() {
             </button>
           </div>
         ) : (
-          <p className="devices-empty">{device.state === 'booting' ? `${device.name} is starting...` : 'Waiting for the first frame...'}</p>
+          <p className="panel-empty">{device.state === 'booting' ? `${device.name} is starting...` : 'Waiting for the first frame...'}</p>
         )}
       </div>
     </main>

@@ -3,6 +3,19 @@
  * no event dispatch: a test calls the handler that React attached to a node, inside `act`.
  */
 import type { ReactNode } from 'react'
+import type { AppState, Tab } from '../shared/types'
+
+export const tab = (patch: Partial<Tab> = {}): Tab => ({
+  id: 't1', profileId: 'personal', groupId: 'personal-main', url: 'https://example.com/', title: 'Tab', favicon: null,
+  sleeping: false, owner: null, audible: false, muted: false, source: null, ...patch
+})
+
+/** One space with one tab in front, and nothing else going on. */
+export const appState = (patch: Partial<AppState> = {}): AppState => ({
+  profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
+  tabs: [tab()], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' },
+  devices: false, sidebar: true, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], recording: null, ...patch
+})
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -100,7 +113,6 @@ function makeDocument(): Any {
   doc.createElement = (tag: string) => own(new FakeElement(tag))
   doc.createElementNS = (_ns: string, tag: string) => own(new FakeElement(tag))
   doc.createTextNode = (text: string) => own(Object.assign(new FakeNode(3, '#text'), { nodeValue: text }))
-  doc.createComment = (text: string) => own(Object.assign(new FakeNode(8, '#comment'), { nodeValue: text }))
   doc.querySelector = () => null
   doc.documentElement = doc.appendChild(doc.createElement('html'))
   doc.head = doc.documentElement.appendChild(doc.createElement('head'))

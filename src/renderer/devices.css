@@ -1,6 +1,3 @@
-.devices { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.devices-list { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
-.devices-empty { margin: 14px 8px; color: var(--dim); }
 .device-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
 .device-row:hover { background: rgba(255, 255, 255, 0.06); }
 .device-row.active { background: rgba(143, 194, 255, 0.16); }
