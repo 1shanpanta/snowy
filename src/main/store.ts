@@ -5,6 +5,11 @@ import type { SavedState, SavedTab } from './persist'
 
 export const CLOSED_LIMIT = 5
 
+type Closed = ClosedTab & { agent: boolean }
+
+/** A hash that names a page, such as #/inbox. sameUrl drops every hash, so this keeps two routes apart. */
+const hashRoute = (url: string): string => /#[!/].*/.exec(url)?.[0] ?? ''
+
 const MAX_NAME = 40
 
 /** A space name: trimmed, one line, at most 40 characters. Empty text gives null. */
@@ -18,7 +23,7 @@ export class TabStore {
   private activeTabId: string | null = null
   /** The space of the tab whose close left no tab on screen. */
   private lastProfileId: string | null = null
-  private closed = new Map<string, ClosedTab[]>()
+  private closed = new Map<string, Closed[]>()
 
   private profiles: Profile[]
   private groups: Group[]
@@ -94,7 +99,14 @@ export class TabStore {
   ): Tab | null {
     const activate = opts.activate ?? true
     if (reuse) {
-      const hit = this.tabs.find((tab) => tab.profileId === profileId && sameUrl(tab.url, url))
+      // Only a tab of the user: a page the user asks for never lands in the tab of an agent.
+      const hit = this.tabs.find(
+        (tab) =>
+          tab.profileId === profileId &&
+          tab.owner === null &&
+          sameUrl(tab.url, url) &&
+          hashRoute(tab.url) === hashRoute(url)
+      )
       if (hit) {
         if (activate) this.activeTabId = hit.id
         return hit
@@ -148,6 +160,8 @@ export class TabStore {
     })
     const last = created.at(-1)
     if (last) this.activeTabId = last.id
+    // Only the last one loads now.
+    for (const tab of created.slice(0, -1)) tab.sleeping = true
     return created
   }
 
@@ -231,8 +245,12 @@ export class TabStore {
 
   private remember(tab: Tab): void {
     const stack = this.closed.get(tab.profileId) ?? []
-    stack.unshift({ url: tab.url, title: tab.title, groupId: tab.groupId })
-    stack.length = Math.min(stack.length, CLOSED_LIMIT)
+    stack.unshift({ url: tab.url, title: tab.title, groupId: tab.groupId, agent: tab.owner !== null })
+    if (stack.length > CLOSED_LIMIT) {
+      // A tab of an agent goes first, so agents never push out what the user closed.
+      const oldestAgent = stack.findLastIndex((entry) => entry.agent)
+      stack.splice(oldestAgent === -1 ? stack.length - 1 : oldestAgent, 1)
+    }
     this.closed.set(tab.profileId, stack)
   }
 }

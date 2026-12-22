@@ -251,6 +251,29 @@ describe('spaces', () => {
     expect(store.activeProfileId()).toBe('work')
     expect(store.reopen(store.activeProfileId(), 1).map((t) => t.url)).toEqual(['https://a.com'])
   })
+  it('keeps the closed tab of the user when agent tabs close after it', () => {
+    const mine = store.open('https://mine.com', 'work', 'work-main', false)!
+    store.close(mine.id)
+    for (let n = 0; n < CLOSED_LIMIT; n++) {
+      const tab = store.open(`https://agent${n}.com`, 'work', 'work-main', false, { activate: false, owner: 'bot' })!
+      store.close(tab.id)
+    }
+    expect(store.reopen('work', CLOSED_LIMIT).map((t) => t.url)).toContain('https://mine.com')
+  })
+  it('never opens an address of the user in the tab of an agent', () => {
+    store.open('https://a.com', 'work', 'work-main', false, { activate: false, owner: 'bot' })
+    expect(store.open('https://a.com', 'work', 'work-main', true)?.owner).toBeNull()
+  })
+  it('reuses a tab for an anchor but not for another hash route', () => {
+    const inbox = store.open('https://a.com/#/inbox', 'work', 'work-main', false)!
+    expect(store.open('https://a.com/#/settings', 'work', 'work-main', true)?.id).not.toBe(inbox.id)
+    const docs = store.open('https://b.com/docs', 'work', 'work-main', false)!
+    expect(store.open('https://b.com/docs#install', 'work', 'work-main', true)?.id).toBe(docs.id)
+  })
+  it('shows a reopened tab as asleep until it loads', () => {
+    for (const url of ['https://a.com', 'https://b.com']) store.close(store.open(url, 'work', 'work-main', false)!.id)
+    expect(store.reopen('work', 2).map((t) => t.sleeping)).toEqual([true, false])
+  })
   it('never gives a new space the id of a deleted one', () => {
     store.removeProfile('work')
     expect(store.addProfile('Work')?.id).toBe('work-2')
