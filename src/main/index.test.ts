@@ -15,13 +15,14 @@ const server = vi.hoisted(() => ({
   mentions: [] as any[],
   /** Tab id to the agents that may use it. */
   shared: new Map<string, string[]>(),
+  deviceStops: 0,
   /** Spaces whose agent access was cut. */
   dropped: [] as string[],
   dropFails: false
 }))
 
 vi.mock('electron', async () => (await import('./fake-electron')).fakeElectron(fake))
-vi.mock('./devices/ipc', () => ({ startDevices: () => ({ stop: () => undefined }) }))
+vi.mock('./devices/ipc', () => ({ startDevices: () => ({ stop: () => void server.deviceStops++ }) }))
 vi.mock('./local', () => ({
   lookupLocal: async (port: number) => {
     if (port !== 3000) throw new Error('Command failed: /usr/sbin/lsof')
@@ -73,6 +74,16 @@ const state = (): AppState => ipc('state')
 const viewOn = (url: string) => fake.views.find((view) => view.webContents?.loaded.includes(url))
 const host = () => (server.deps as ServerDeps).host
 const notices = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'notice')
+const menuItem = (menu: string, label: string) =>
+  fake.appMenu.find((entry) => entry.label === menu).submenu.find((item: any) => item.label === label)
+const agent = (over: object = {}) => ({
+  client: 'bot',
+  profiles: ['personal'],
+  connected: true,
+  lastAt: 0,
+  stopped: false,
+  ...over
+})
 
 /** Starts the app on what is in the data folder. Call it again for a restart. */
 async function start(): Promise<void> {
@@ -83,6 +94,7 @@ async function start(): Promise<void> {
   vi.resetModules()
   await import('./index')
   await settle()
+  main().emit('ready-to-show')
   main().webContents.emit('did-finish-load')
 }
 
@@ -90,7 +102,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] })
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'snowy-main-')))
   resetFake(fake, dir)
-  Object.assign(server, { deps: null, agents: [], mentions: [], shared: new Map(), dropped: [], dropFails: false })
+  Object.assign(server, { deps: null, agents: [], mentions: [], shared: new Map(), deviceStops: 0, dropped: [], dropFails: false })
   put('spaces.json', [
     { id: 'personal', name: 'Personal' },
     { id: 'work', name: 'Work' }
@@ -254,6 +266,188 @@ describe('closing the main window', () => {
     expect(encoder.webContents.sent.map(([channel]: [string]) => channel)).toContain('recorder:stop')
     encoder.destroy()
     await settle()
+  })
+})
+
+describe('closing the window while an agent is in use', () => {
+  const hidden = () => !main().destroyed && !main().isVisible() && fake.quits === 0
+  const reopen = () => fake.app.emit('did-become-active')
+
+  async function startWith(...agents: object[]): Promise<void> {
+    putTabs(saved('a', A))
+    await start()
+    server.agents = agents
+  }
+
+  it('hides it, and shows it when snowy becomes active, every time', async () => {
+    await startWith(agent())
+    for (const hides of [1, 2]) {
+      main().close()
+      expect(hidden()).toBe(true)
+      expect(fake.appHides).toBe(hides)
+      reopen()
+      expect(main().isVisible()).toBe(true)
+    }
+  })
+
+  it('counts a shell agent for 10 minutes after its last call', async () => {
+    await startWith(agent({ connected: false, lastAt: Date.now() - 60_000 }))
+    main().close()
+    expect(hidden()).toBe(true)
+    reopen()
+    vi.advanceTimersByTime(10 * 60_000)
+    main().close()
+    expect(main().destroyed).toBe(true)
+    expect(fake.quits).toBe(1)
+  })
+
+  it.each([
+    ['there is no agent', []],
+    ['the only agent is stopped', [agent({ stopped: true })]]
+  ])('quits when %s', async (_name, agents) => {
+    await startWith(...agents)
+    main().close()
+    expect(main().destroyed).toBe(true)
+    expect(fake.quits).toBe(1)
+  })
+
+  it('quits when all agents are stopped', async () => {
+    await startWith(agent())
+    menuItem('Agents', 'Stop All Agents').click()
+    main().close()
+    expect(main().destroyed).toBe(true)
+  })
+
+  it('lets a quit destroy the window', async () => {
+    await startWith(agent())
+    fake.app.quit()
+    expect(main().destroyed).toBe(true)
+  })
+
+  it('does not show the window before a first close', async () => {
+    await startWith(agent())
+    main().hide()
+    reopen()
+    expect(main().isVisible()).toBe(false)
+  })
+
+  it('leaves full screen first, and hides once when closed twice', async () => {
+    await startWith(agent())
+    main().fullScreen = true
+    const hide = vi.fn()
+    main().on('hide', hide)
+    main().close()
+    main().close()
+    expect(main().isVisible()).toBe(true)
+    await settle()
+    expect(hidden()).toBe(true)
+    expect(main().isFullScreen()).toBe(false)
+    expect(hide).toHaveBeenCalledTimes(1)
+    expect(fake.appHides).toBe(1)
+  })
+
+  it('does not hide after a quit that comes while it leaves full screen', async () => {
+    await startWith(agent())
+    main().fullScreen = true
+    main().close()
+    fake.app.quit()
+    await settle()
+    expect(main().destroyed).toBe(true)
+    expect(fake.appHides).toBe(0)
+  })
+
+  it('goes Home and stops the device capture when Devices is open', async () => {
+    await startWith(agent())
+    ipc('devices-open', true)
+    main().close()
+    expect(state()).toMatchObject({ home: true, devices: false })
+    expect(server.deviceStops).toBe(1)
+  })
+
+  it('saves the recording that runs', async () => {
+    await startWith(agent())
+    ipc('activate', 'a')
+    ipc('recording:toggle')
+    await settle()
+    const encoder = fake.windows.at(-1)
+    main().close()
+    expect(encoder.webContents.sent.map(([channel]: [string]) => channel)).toContain('recorder:stop')
+    encoder.destroy()
+    await settle()
+  })
+
+  it('takes the pointer overlay away, and brings it back', async () => {
+    await startWith(agent())
+    ipc('activate', host().newTab('personal', B, 'bot'))
+    const overlay = fake.windows.find((window) => window.file.endsWith('overlay.html'))
+    expect(overlay.isVisible()).toBe(true)
+    main().close()
+    expect(overlay.isVisible()).toBe(false)
+    reopen()
+    expect(overlay.isVisible()).toBe(true)
+  })
+})
+
+describe('the speed of a shared tab', () => {
+  const changed = () => (server.deps as ServerDeps).onChange()
+  const throttled = (url = A): boolean => viewOn(url).webContents.backgroundThrottling
+
+  async function shared(): Promise<void> {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('activate', 'b')
+    server.agents = [agent()]
+    server.shared.set('a', ['bot'])
+    changed()
+  }
+
+  it('is full while an agent can use it', async () => {
+    await shared()
+    expect(throttled()).toBe(false)
+    expect(throttled(B)).toBe(true)
+  })
+
+  it.each([
+    ['is not shared any more', () => server.shared.clear()],
+    ['has a stopped agent', () => (server.agents = [agent({ stopped: true })])]
+  ])('is normal when the tab %s', async (_name, end) => {
+    await shared()
+    end()
+    changed()
+    expect(throttled()).toBe(true)
+  })
+
+  it('follows Stop All Agents and Resume Agents', async () => {
+    await shared()
+    menuItem('Agents', 'Stop All Agents').click()
+    expect(throttled()).toBe(true)
+    menuItem('Agents', 'Resume Agents').click()
+    expect(throttled()).toBe(false)
+  })
+
+  it('is normal after the grant expires', async () => {
+    await shared()
+    server.agents = []
+    vi.advanceTimersByTime(30_000)
+    expect(throttled()).toBe(true)
+  })
+
+  it('is full when a shared tab wakes', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    server.agents = [agent()]
+    server.shared.set('a', ['bot'])
+    host().wc('a')
+    expect(throttled()).toBe(false)
+  })
+
+  it('never changes for a tab of an agent', async () => {
+    await start()
+    host().newTab('personal', B, 'bot')
+    server.shared.set(state().tabs.at(-1)!.id, ['bot'])
+    changed()
+    expect(throttled(B)).toBe(false)
   })
 })
 

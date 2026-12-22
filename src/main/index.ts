@@ -313,6 +313,8 @@ function layout(): void {
 
 const watchedAgentTab = (): WebContentsView | undefined => {
   const active = store.activeId ? store.get(store.activeId) : undefined
+  // A hidden or minimized window has no viewer, so an agent click does not wait for the pointer glide.
+  if (win.isDestroyed() || !win.isVisible()) return undefined
   return !covered() && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
@@ -328,6 +330,7 @@ function onAgentsChanged(): void {
   app.dock?.setBadge(count > 0 ? String(count) : '')
   if (count > seenAttention) app.dock?.bounce('informational')
   seenAttention = count
+  syncThrottling()
   emit()
 }
 
@@ -431,6 +434,7 @@ function ensureView(id: string): WebContentsView | undefined {
   win.contentView.addChildView(view)
   views.set(id, view)
   store.update(id, { sleeping: false })
+  syncThrottling()
   layout()
   void wc.loadURL(tab.url).catch(() => undefined)
   return view
@@ -524,7 +528,21 @@ function sleepIdleTabs(): void {
     store.update(id, { sleeping: true })
     changed = true
   }
+  // An expired grant fires no event.
+  syncThrottling()
   if (changed) emit()
+}
+
+/** A tab of the user runs at full speed while an agent that has it can use it. */
+function syncThrottling(): void {
+  const able = new Set(agentsStopped ? [] : agentServer?.agents().filter((a) => !a.stopped).map((a) => a.client))
+  for (const [id, view] of views) {
+    const wc = view.webContents
+    // A view has no page while snowy quits.
+    if (!wc || store.get(id)?.owner !== null) continue
+    const throttled = !agentServer?.sharedWith(id).some((client) => able.has(client))
+    if (wc.backgroundThrottling !== throttled) wc.backgroundThrottling = throttled
+  }
 }
 
 const isStr = (value: unknown): value is string => typeof value === 'string'
@@ -1026,6 +1044,7 @@ function buildMenu(): void {
 function setAgentsStopped(stopped: boolean): void {
   agentsStopped = stopped
   buildMenu()
+  syncThrottling()
   emit()
   // Last, because it throws when the stop cannot be saved, after it has cut the agents.
   agentServer?.setPaused(stopped)
@@ -1061,6 +1080,43 @@ function startUpdateChecks(): void {
   setInterval(() => void checkForUpdate(), UPDATE_EVERY_MS)
 }
 
+/** A shell agent has no connection between calls, so a recent call counts too. */
+function agentInUse(): boolean {
+  if (agentsStopped) return false
+  const agents = agentServer?.agents() ?? []
+  return agents.some((a) => !a.stopped && (a.connected || Date.now() - a.lastAt < SLEEP_AFTER_MS))
+}
+
+let leavingFullScreen = false
+
+/** Hides the window in place of a close, so agents go on. */
+function hideWindow(): void {
+  if (leavingFullScreen) return
+  // Hiding a full-screen window leaves a black Space behind.
+  if (win.isFullScreen()) {
+    leavingFullScreen = true
+    win.once('leave-full-screen', () => {
+      leavingFullScreen = false
+      if (!quitting) hideWindow()
+    })
+    win.setFullScreen(false)
+    return
+  }
+  void recorder.stop()
+  // The simulator capture would run for nobody.
+  if (devicesOpen) {
+    devicesOpen = false
+    homeOpen = true
+    devices.stop()
+    refresh()
+  }
+  win.hide()
+  // The app in front before comes back, and no menu shortcut acts on a window nobody sees.
+  app.hide()
+  // Set only now: a --background start must not take focus.
+  app.once('did-become-active', () => win.show())
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     show: false,
@@ -1080,13 +1136,20 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
-  // An open card or the hidden recording window would keep snowy running with no window.
+  win.on('close', (event) => {
+    if (quitting || !agentInUse()) return
+    event.preventDefault()
+    hideWindow()
+  })
+  // An open card or the hidden recording window would keep snowy running after its window is gone.
   // before-quit saves a recording first.
   win.on('closed', () => app.quit())
   // A reload drops the panel without telling main, so the capture must not keep running.
   win.webContents.on('did-start-loading', () => devices.stop())
   overlay = new Overlay(win)
   win.on('move', placeOverlay)
+  win.on('hide', placeOverlay)
+  win.on('show', placeOverlay)
   setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
   onAgentEvent((wcId, event) => {
     if (event.kind === 'busy') {

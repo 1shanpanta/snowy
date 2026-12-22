@@ -97,6 +97,8 @@ sequenceDiagram
 - A parked tab that reports a width under 100 pixels gets a 1280x800 viewport for the action.
 - The pointer overlay shows only when the user looks at an agent tab.
 - An agent tab starts muted. The user can unmute it.
+- A close hides the window while an agent is in use: connected, or a call in the last 10 minutes. snowy shows it again when it becomes the active app.
+- A shared tab of the user has no background throttling while an agent that has it can use it.
 - The `--background` flag starts the window with `showInactive()`. The window opens but does not become the front app. Use it for tests: `open -g -n -a Electron --args <repo> --background`.
 - Floating cards use `showInactive()` too. They never take focus.
 
