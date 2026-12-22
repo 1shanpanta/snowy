@@ -37,6 +37,9 @@ export function googleSearch(input: string): string {
   return GOOGLE_SEARCH + encodeURIComponent(new URL(url).searchParams.get('q') ?? '')
 }
 
+/** False for a blank or `blob:` page. It lives only as long as its tab, so nothing can load it again. */
+export const canLoadAgain = (url: string): boolean => /^(https?|file):/i.test(url)
+
 /** The normalized URL when the text is a full http or https URL, else null. */
 export function httpUrl(input: string): string | null {
   try {

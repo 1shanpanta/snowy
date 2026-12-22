@@ -54,8 +54,9 @@ function namesOf(permission: string, media: readonly string[], external?: string
 /**
  * Electron grants every permission to a session with no handler. A tab of the user asks once per site
  * and keeps the answer until quit. A tab of an agent gets only the free ones.
+ * Returns the question for a link that snowy itself hands to another app.
  */
-export function guardPermissions(session: Session, deps: PermissionDeps): void {
+export function guardPermissions(session: Session, deps: PermissionDeps): (page: string, link: string) => Promise<boolean> {
   const answers = new Map<string, boolean>()
   const asking = new Map<string, Promise<boolean>>()
 
@@ -105,4 +106,5 @@ export function guardPermissions(session: Session, deps: PermissionDeps): void {
     const names = namesOf(permission, details.mediaType ? [details.mediaType] : [])
     return names.every((name) => answers.get(`${siteOf(origin)} ${name}`) === true)
   })
+  return (page, link) => decide(siteOf(page), namesOf('openExternal', [], link))
 }

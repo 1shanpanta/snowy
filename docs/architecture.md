@@ -57,6 +57,14 @@ flowchart LR
 
 A page view covers the window UI below it. When the user hides the sidebar, main moves the page views and the pointer overlay to the left edge. The toolbar then shows the notices, the count of open questions and the Resume button.
 
+## Pop-ups
+
+A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
+
+- A link opens like any other address, and an open tab of the same address is used again.
+- An empty pop-up, a `blob:` page and a form with data keep the page Chromium made for them, so the opener can fill it and talk to it. Such a blank or `blob:` tab never sleeps and is not saved, because nothing can load it again.
+- A mail or phone link asks before another app opens.
+
 ## Sleeping tabs
 
 A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. A tab with sound counts as in use, and a page with unsaved work stays awake. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.

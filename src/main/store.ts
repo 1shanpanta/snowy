@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ClosedTab, Group, Profile, Tab, TabState } from '../shared/types'
-import { sameUrl } from '../shared/url'
+import { canLoadAgain, sameUrl } from '../shared/url'
 import type { SavedState, SavedTab } from './persist'
 import { mainGroups } from './spaces'
 
@@ -186,7 +186,7 @@ export class TabStore {
   /** What to write to disk: the user's tabs only, and the extra groups they sit in. */
   saveState(): SavedState {
     const tabs: SavedTab[] = this.tabs
-      .filter((tab) => tab.owner === null)
+      .filter((tab) => tab.owner === null && canLoadAgain(tab.url))
       .map(({ id, profileId, groupId, url, title, favicon }) => ({ id, profileId, groupId, url, title, favicon }))
     const used = new Set(tabs.map((tab) => tab.groupId))
     const groups = this.groups.filter((g) => g.id !== `${g.profileId}-main` && used.has(g.id))
@@ -255,6 +255,7 @@ export class TabStore {
   }
 
   private remember(tab: Tab): void {
+    if (!canLoadAgain(tab.url)) return
     const stack = this.closed.get(tab.profileId) ?? []
     stack.unshift({ url: tab.url, title: tab.title, groupId: tab.groupId, agent: tab.owner !== null })
     if (stack.length > CLOSED_LIMIT) {

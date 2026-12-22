@@ -106,6 +106,13 @@ describe('close and reopen', () => {
   })
 })
 
+it('neither saves nor reopens a page that cannot load again', () => {
+  const ids = ['blob:https://a.com/1', 'about:blank'].map((url) => store.open(url, 'work', 'work-main', false)!.id)
+  expect(store.saveState().tabs).toEqual([])
+  ids.forEach((id) => store.close(id))
+  expect(store.reopen('work', 5)).toEqual([])
+})
+
 describe('save and restore', () => {
   it('does not save agent tabs or their group, and saves the user tabs with an extra group', () => {
     const mine = store.open('https://a.com', 'work', 'work-main', false)!
