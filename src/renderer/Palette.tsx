@@ -2,6 +2,13 @@ import { useEffect, useState, type KeyboardEvent } from 'react'
 import { Command, Globe, Search } from 'lucide-react'
 import type { Bookmark } from '../shared/bookmarks'
 import { buildResults, type PaletteData } from '../shared/palette'
+import { googleSearch } from '../shared/url'
+import { composing } from './ime'
+
+/** A stable ref callback, so it runs only when another row becomes the selected one. */
+const keepInView = (row: HTMLLIElement | null) => {
+  row?.scrollIntoView({ block: 'nearest' })
+}
 
 export default function Palette({ data }: { data: PaletteData }) {
   const [query, setQuery] = useState('')
@@ -20,10 +27,15 @@ export default function Palette({ data }: { data: PaletteData }) {
   const pick = Math.min(selected, Math.max(items.length - 1, 0))
 
   const onKeyDown = (e: KeyboardEvent) => {
+    const item = items[pick]
+    if (composing(e)) return
     if (e.key === 'Escape') window.snowyPalette.close()
+    // Shift+Enter searches Google, the same as in the address bar.
+    else if (e.key === 'Enter' && e.shiftKey && item?.id === 'typed' && item.action.type === 'open')
+      window.snowyPalette.run({ type: 'open', input: googleSearch(item.action.input) })
     else if (e.key === 'ArrowDown') setSelected((pick + 1) % Math.max(items.length, 1))
     else if (e.key === 'ArrowUp') setSelected((pick - 1 + items.length) % Math.max(items.length, 1))
-    else if (e.key === 'Enter' && items[pick]) window.snowyPalette.run(items[pick].action)
+    else if (e.key === 'Enter' && item) window.snowyPalette.run(item.action)
     else return
     e.preventDefault()
   }
@@ -49,6 +61,7 @@ export default function Palette({ data }: { data: PaletteData }) {
           return (
             <li
               key={item.id}
+              ref={index === pick ? keepInView : undefined}
               className={index === pick ? 'on' : ''}
               onMouseMove={() => setSelected(index)}
               onClick={() => window.snowyPalette.run(item.action)}

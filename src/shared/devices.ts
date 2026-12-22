@@ -8,7 +8,9 @@ export type DeviceKey = 'home' | 'back' | 'enter'
 /** A device as a list shows it. The id is `<platform>:<native id>`. */
 export type DeviceInfo = { id: string; platform: Platform; name: string; state: DeviceState }
 
-/** The devices of every platform that could be read, and one line for each platform that could not. */
+export const PLATFORM_NAME: Record<Platform, string> = { ios: 'iOS', android: 'Android' }
+
+/** The devices of every platform that could be read, and one line `<name>: <why>` for each that could not. */
 export type DeviceList = { devices: DeviceInfo[]; problems: string[] }
 
 /**

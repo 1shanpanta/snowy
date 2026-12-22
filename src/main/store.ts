@@ -5,6 +5,11 @@ import type { SavedState, SavedTab } from './persist'
 
 export const CLOSED_LIMIT = 5
 
+type Closed = ClosedTab & { agent: boolean }
+
+/** A hash that names a page, such as #/inbox. sameUrl drops every hash, so this keeps two routes apart. */
+const hashRoute = (url: string): string => /#[!/].*/.exec(url)?.[0] ?? ''
+
 const MAX_NAME = 40
 
 /** A space name: trimmed, one line, at most 40 characters. Empty text gives null. */
@@ -16,14 +21,23 @@ type TabPatch = Partial<Pick<Tab, 'url' | 'title' | 'favicon' | 'sleeping' | 'au
 export class TabStore {
   private tabs: Tab[] = []
   private activeTabId: string | null = null
-  private closed = new Map<string, ClosedTab[]>()
+  /** The space of the tab whose close left no tab on screen. */
+  private lastProfileId: string | null = null
+  private closed = new Map<string, Closed[]>()
 
   private profiles: Profile[]
   private groups: Group[]
+  /** Ids of deleted spaces. An agent grant or saved data may still name one, so none is used again. */
+  private retired: Set<string>
 
-  constructor(profiles: Profile[], groups: Group[]) {
+  constructor(profiles: Profile[], groups: Group[], retired: string[] = []) {
     this.profiles = profiles.map((p) => ({ ...p }))
     this.groups = groups.map((g) => ({ ...g }))
+    this.retired = new Set(retired)
+  }
+
+  retiredIds(): string[] {
+    return [...this.retired]
   }
 
   /** Adds a space with a Main group. The id comes from the name, and is made unique. Returns null for an empty name. */
@@ -32,7 +46,7 @@ export class TabStore {
     if (!clean) return null
     const base = clean.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'space'
     let id = base
-    for (let n = 2; this.profiles.some((p) => p.id === id); n++) id = `${base}-${n}`
+    for (let n = 2; this.retired.has(id) || this.profiles.some((p) => p.id === id); n++) id = `${base}-${n}`
     const profile: Profile = { id, name: clean }
     this.profiles.push(profile)
     this.groups.push({ id: `${id}-main`, profileId: id, name: 'Main' })
@@ -55,6 +69,7 @@ export class TabStore {
     this.profiles = this.profiles.filter((p) => p.id !== id)
     this.groups = this.groups.filter((g) => g.profileId !== id)
     this.closed.delete(id)
+    this.retired.add(id)
     if (this.activeTabId && gone.includes(this.activeTabId)) this.activeTabId = this.tabs.at(-1)?.id ?? null
     return gone
   }
@@ -67,10 +82,11 @@ export class TabStore {
     return this.tabs.find((tab) => tab.id === id)
   }
 
-  /** The profile of the active tab, else the first profile. */
+  /** The profile of the active tab, else the last one used, else the first. */
   activeProfileId(): string {
     const active = this.activeTabId ? this.get(this.activeTabId) : undefined
-    return active?.profileId ?? this.profiles[0]?.id ?? ''
+    const last = this.profiles.find((p) => p.id === this.lastProfileId)
+    return active?.profileId ?? last?.id ?? this.profiles[0]?.id ?? ''
   }
 
   /** An agent opens with `activate: false` so it never takes focus from the user. */
@@ -83,7 +99,14 @@ export class TabStore {
   ): Tab | null {
     const activate = opts.activate ?? true
     if (reuse) {
-      const hit = this.tabs.find((tab) => tab.profileId === profileId && sameUrl(tab.url, url))
+      // Only a tab of the user: a page the user asks for never lands in the tab of an agent.
+      const hit = this.tabs.find(
+        (tab) =>
+          tab.profileId === profileId &&
+          tab.owner === null &&
+          sameUrl(tab.url, url) &&
+          hashRoute(tab.url) === hashRoute(url)
+      )
       if (hit) {
         if (activate) this.activeTabId = hit.id
         return hit
@@ -110,17 +133,19 @@ export class TabStore {
     return true
   }
 
-  close(id: string): Tab | null {
+  /** `keep` false leaves the tab out of the reopen list. */
+  close(id: string, keep = true): Tab | null {
     const tab = this.get(id)
     if (!tab) return null
     const siblings = this.tabs.filter((other) => other.groupId === tab.groupId)
     const at = siblings.indexOf(tab)
     this.tabs = this.tabs.filter((other) => other.id !== id)
-    this.remember(tab)
+    if (keep) this.remember(tab)
     if (this.activeTabId === id) {
       const next =
         siblings[at + 1] ?? siblings[at - 1] ?? this.tabs.filter((o) => o.profileId === tab.profileId).at(-1)
       this.activeTabId = next?.id ?? null
+      if (!next) this.lastProfileId = tab.profileId
     }
     return tab
   }
@@ -135,6 +160,8 @@ export class TabStore {
     })
     const last = created.at(-1)
     if (last) this.activeTabId = last.id
+    // Only the last one loads now.
+    for (const tab of created.slice(0, -1)) tab.sleeping = true
     return created
   }
 
@@ -218,8 +245,12 @@ export class TabStore {
 
   private remember(tab: Tab): void {
     const stack = this.closed.get(tab.profileId) ?? []
-    stack.unshift({ url: tab.url, title: tab.title, groupId: tab.groupId })
-    stack.length = Math.min(stack.length, CLOSED_LIMIT)
+    stack.unshift({ url: tab.url, title: tab.title, groupId: tab.groupId, agent: tab.owner !== null })
+    if (stack.length > CLOSED_LIMIT) {
+      // A tab of an agent goes first, so agents never push out what the user closed.
+      const oldestAgent = stack.findLastIndex((entry) => entry.agent)
+      stack.splice(oldestAgent === -1 ? stack.length - 1 : oldestAgent, 1)
+    }
     this.closed.set(tab.profileId, stack)
   }
 }

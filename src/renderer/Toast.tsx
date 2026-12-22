@@ -19,7 +19,7 @@ export default function Toast() {
   }, [])
   return (
     <div className="toast-slot" role="status" aria-live="polite">
-      {text && <div className="toast">{text}</div>}
+      {text && <div className="notice">{text}</div>}
     </div>
   )
 }

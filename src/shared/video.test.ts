@@ -83,6 +83,38 @@ describe('estimateFps', () => {
     expect(estimateFps({ mediaTime: 2, presentedFrames: 10 }, { mediaTime: 1, presentedFrames: 11 })).toBeNull()
     expect(estimateFps({ mediaTime: 1, presentedFrames: 10 }, { mediaTime: 2, presentedFrames: 11 })).toBeNull()
   })
+
+  it('keeps an exact NTSC rate apart from the whole rate next to it', () => {
+    expect(estimateFps({ mediaTime: 0, presentedFrames: 0 }, { mediaTime: 1001 / 30000, presentedFrames: 1 })).toBe(30000 / 1001)
+  })
+
+  /** WebM stores frame times in whole milliseconds, so a 30 fps file has gaps of 33 and 34 ms. */
+  const pts = (n: number) => Math.round((n * 1000) / 30) / 1000
+  const rateAt = (n: number) =>
+    estimateFps({ mediaTime: pts(n - 1), presentedFrames: n - 1 }, { mediaTime: pts(n), presentedFrames: n })
+
+  it('counts the right frame in a 30 fps WebM', () => {
+    // The viewer keeps the newest estimate and shows floor(time * fps) as the frame number.
+    const wrong = Array.from({ length: 1800 }, (_, i) => i + 1).filter(
+      (n) => Math.abs(Math.floor(pts(n) * rateAt(n)! + 1e-6) - n) > 1
+    )
+    expect(wrong).toEqual([])
+  })
+
+  it('moves one frame for each step in a 30 fps WebM', () => {
+    const shownAt = (time: number) => {
+      let n = 0
+      while (pts(n + 1) <= time) n++
+      return n
+    }
+    const moves = new Set<number>()
+    for (let time = 0, i = 0; i < 200; i++) {
+      const next = stepTime(time, 1, rateAt(1)!, 60)
+      moves.add(shownAt(next) - shownAt(time))
+      time = next
+    }
+    expect([...moves]).toEqual([1])
+  })
 })
 
 describe('formatClock', () => {
@@ -90,5 +122,14 @@ describe('formatClock', () => {
     expect(formatClock(0)).toBe('0:00.000')
     expect(formatClock(65.5)).toBe('1:05.500')
     expect(formatClock(-3)).toBe('0:00.000')
+  })
+
+  it('writes zero for the length of a live or unloaded video', () => {
+    expect(formatClock(Infinity)).toBe('0:00.000')
+    expect(formatClock(NaN)).toBe('0:00.000')
+  })
+
+  it('carries the rounding into the minutes', () => {
+    expect(formatClock(59.9996)).toBe('1:00.000')
   })
 })

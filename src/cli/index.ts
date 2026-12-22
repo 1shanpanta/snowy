@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { parseToolArgs } from '../shared/args'
 import { splitImage } from '../shared/image'
-import { clientKeyPath } from '../shared/socket'
+import { clientKeyPath, CWD_MAX } from '../shared/socket'
 import { isTool, TOOLS } from '../shared/tools'
 import { runMcp } from '../mcp'
 import { requestOnce, SnowyClient } from './client'
@@ -62,7 +62,7 @@ async function main(argv: string[]): Promise<number> {
     console.log('Waiting for the user to answer the box in snowy...')
     const response = await requestOnce('connect', {
       client: name,
-      from: { cwd: process.cwd(), parent: parentName() },
+      from: { cwd: process.cwd().slice(-CWD_MAX), parent: parentName() },
       ...(profiles ? { profiles: profiles.split(',') } : {})
     })
     if (!response.ok) {
@@ -131,12 +131,13 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
+// The exit code is set and not forced, so a long answer on a pipe is written out in full.
 main(process.argv.slice(2)).then(
   (code) => {
-    if (code >= 0) process.exit(code)
+    if (code >= 0) process.exitCode = code
   },
   (error: Error) => {
     console.error(error.message)
-    process.exit(1)
+    process.exitCode = 1
   }
 )

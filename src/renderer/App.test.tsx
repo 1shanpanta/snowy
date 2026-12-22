@@ -1,0 +1,107 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { byClass, byText, event, findAll, mount, propsOf, type FakeNode } from './test-dom'
+import type { AppState, Tab } from '../shared/types'
+
+const tab = (patch: Partial<Tab>): Tab => ({
+  id: 't1', profileId: 'personal', groupId: 'personal-main', url: 'https://example.com/', title: 'Tab', favicon: null,
+  sleeping: false, owner: null, audible: false, muted: false, source: null, ...patch
+})
+const appState = (patch: Partial<AppState>): AppState => ({
+  profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
+  tabs: [tab({})], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' },
+  devices: false, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], recording: null, ...patch
+})
+
+const navigate = vi.fn()
+let publish: (state: AppState) => void
+
+/** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
+async function openApp(state: AppState) {
+  vi.resetModules()
+  const none = () => () => undefined
+  Object.assign(window, {
+    snowy: { getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate },
+    snowyDevices: {
+      list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
+    }
+  })
+  const { default: App } = await import('./App')
+  return mount(<App />)
+}
+const addressForm = (root: FakeNode) => byClass(root, 'address')[0]!
+const addressInput = (root: FakeNode) => findAll(addressForm(root), (n) => n.nodeName === 'INPUT')[0]!
+
+beforeEach(() => vi.clearAllMocks())
+
+describe('address bar', () => {
+  const type = (text: string) => event({ target: { value: text } })
+
+  it('keeps the text the user is typing when the page moves in the background', async () => {
+    const page = await openApp(appState({}))
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('github.com/el')))
+    await page.act(() => publish(appState({ tabs: [tab({ url: 'https://example.com/next' })] })))
+    expect(propsOf(addressInput(page.container)).value).toBe('github.com/el')
+  })
+
+  it('shows the new address after the typed text was used, and after a tab switch', async () => {
+    const page = await openApp(appState({}))
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('example.org')))
+    await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
+    await page.act(() => publish(appState({ tabs: [tab({ url: 'https://example.org/' })] })))
+    expect(propsOf(addressInput(page.container)).value).toBe('https://example.org/')
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('half typed')))
+    await page.act(() => publish(appState({ tabs: [tab({ id: 't2', url: 'https://other.example/' })], activeTabId: 't2' })))
+    expect(propsOf(addressInput(page.container)).value).toBe('https://other.example/')
+  })
+
+  it('shows the address of the next page once the user left the field', async () => {
+    const page = await openApp(appState({}))
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('https://mybank.example')))
+    await page.act(() => propsOf(addressInput(page.container)).onBlur(event()))
+    await page.act(() => publish(appState({ tabs: [tab({ url: 'https://example.com/next' })] })))
+    expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/next')
+  })
+
+  it('Enter on the shown address of a local file loads that file again', async () => {
+    const url = 'file:///tmp/notes/plan%20%231.html'
+    const page = await openApp(appState({ tabs: [tab({ url })] }))
+    expect(propsOf(addressInput(page.container)).value).toBe('/tmp/notes/plan #1.html')
+    await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
+    expect(navigate).toHaveBeenCalledWith('t1', url)
+  })
+})
+
+describe('the current space', () => {
+  it('with no tab open, is the one main reports and not the first', async () => {
+    const reopen = vi.fn()
+    const profiles = [{ id: 'personal', name: 'Personal' }, { id: 'work', name: 'Work' }]
+    const page = await openApp(appState({ tabs: [], activeTabId: null, activeProfileId: 'work', closedCount: { work: 2 }, profiles }))
+    Object.assign(window.snowy, { reopen })
+    await page.act(() => propsOf(byText(page.container, 'button', 'Reopen')).onClick(event()))
+    expect(reopen).toHaveBeenCalledWith('work', 5)
+  })
+})
+
+describe('tab icon', () => {
+  const icons = (root: FakeNode) => findAll(byClass(root, 'tab')[0]!, (n) => n.nodeName === 'IMG')
+
+  it('gives way to the globe when it does not load, until the tab has another one', async () => {
+    const page = await openApp(appState({ tabs: [tab({ favicon: 'http://localhost:3000/favicon.ico' })] }))
+    await page.act(() => propsOf(icons(page.container)[0]!).onError(event()))
+    expect(icons(page.container)).toHaveLength(0)
+    await page.act(() => publish(appState({ tabs: [tab({ favicon: 'https://example.com/icon.png' })] })))
+    expect(icons(page.container)).toHaveLength(1)
+  })
+})
+
+describe('toolbar buttons', () => {
+  it('Point is off while the Devices panel covers the page', async () => {
+    const page = await openApp(appState({ devices: true }))
+    expect(propsOf(byText(page.container, 'button', 'Point')).disabled).toBe(true)
+  })
+
+  it('Record is off for a sleeping tab, which has no page to record', async () => {
+    const page = await openApp(appState({ home: true, tabs: [tab({ sleeping: true })] }))
+    expect(propsOf(byClass(page.container, 'record')[0]!).disabled).toBe(true)
+  })
+})

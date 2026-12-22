@@ -9,7 +9,8 @@ export type SavedState = { groups: Group[]; tabs: SavedTab[]; activeTabId: strin
 const VERSION = 1
 const MAX_TABS = 1000
 const MAX_ID = 100
-const MAX_URL = 8192
+// The longest address Chromium loads. A tab over the limit is dropped, so the limit is not below it.
+const MAX_URL = 2 * 1024 * 1024
 const MAX_TITLE = 300
 const OPEN_SCHEMES = ['http:', 'https:', 'file:']
 
@@ -65,14 +66,42 @@ export function parseTabs(text: string): SavedState {
   return { groups, tabs, activeTabId: typeof active === 'string' && tabIds.has(active) ? active : null }
 }
 
-/** Reads the saved tabs. A missing file is a first start. Any other read error goes to `onError`. Both give an empty state. */
-export function readTabs(file: string, onError: (error: unknown) => void): SavedState {
+/** Moves a file that cannot be used to `<name>.bad`, so the next save does not destroy it. */
+export function setAside(file: string, error: unknown, onBad: (error: unknown) => void): void {
   try {
-    return parseTabs(readFileSync(file, 'utf8'))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') onError(error)
-    return empty()
+    renameSync(file, `${file}.bad`)
+  } catch (failed) {
+    console.error('snowy: could not set the file aside', failed)
   }
+  onBad(error)
+}
+
+/** A whole saved file is a JSON object of this version with a list under `key`. */
+function holdsList(text: string, key: string): boolean {
+  try {
+    const root = JSON.parse(text) as Record<string, unknown> | null
+    return root?.['version'] === VERSION && Array.isArray(root[key])
+  } catch {
+    return false
+  }
+}
+
+/** The text of a saved file, or null when there is none. A file that cannot be used is set aside. */
+export function readSaved(file: string, key: string, onBad: (error: unknown) => void): string | null {
+  try {
+    const text = readFileSync(file, 'utf8')
+    if (holdsList(text, key)) return text
+    setAside(file, new Error('not a saved file'), onBad)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, error, onBad)
+  }
+  return null
+}
+
+/** Reads the saved tabs. A missing file is a first start. A file that cannot be used is set aside. Both give an empty state. */
+export function readTabs(file: string, onBad: (error: unknown) => void): SavedState {
+  const text = readSaved(file, 'tabs', onBad)
+  return text === null ? empty() : parseTabs(text)
 }
 
 /** Writes through a temp file, so a crash leaves the old file whole. The file is private to the user. */
@@ -83,6 +112,9 @@ export function writeFileAtomic(path: string, text: string): void {
   renameSync(temp, path)
 }
 
+/** A page that changes its title all the time never gives a quiet period, so a write waits this long at most. */
+const MAX_WAIT_MS = 10_000
+
 /**
  * Saves the tab state after a quiet period. A write that would change nothing is skipped.
  * A failed write goes to `onError` and is tried again at the next change.
@@ -90,6 +122,7 @@ export function writeFileAtomic(path: string, text: string): void {
 export function createTabSaver(file: string, read: () => SavedState, delayMs: number, onError: (error: unknown) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let last = ''
+  let due = 0
   const run = (): void => {
     timer = undefined
     const text = serializeTabs(read())
@@ -103,8 +136,9 @@ export function createTabSaver(file: string, read: () => SavedState, delayMs: nu
   }
   return {
     schedule(): void {
+      if (timer === undefined) due = Date.now() + MAX_WAIT_MS
       clearTimeout(timer)
-      timer = setTimeout(run, delayMs)
+      timer = setTimeout(run, Math.min(delayMs, due - Date.now()))
     },
     /** Writes now, if a write is waiting. Called when the app quits. */
     flush(): void {

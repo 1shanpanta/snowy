@@ -24,6 +24,8 @@ ipcMain.on('prompt:secret', (e, value) => {
  * the asking command going away, ends it with `none`. Only an explicit answer resolves anything else.
  */
 function showCard<T>(registry: Registry<T>, data: PromptData, gone: AbortSignal, none: T): Promise<T> {
+  // An abort that already happened fires no event, so the card would stay open for nobody.
+  if (gone.aborted) return Promise.resolve(none)
   return new Promise((resolve) => {
     // A panel floats over every app without activating snowy, so the card is seen and focus stays put.
     const win = new BrowserWindow({

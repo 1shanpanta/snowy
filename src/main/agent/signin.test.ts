@@ -165,6 +165,21 @@ describe('waitForSignin', () => {
     expect(await waiting).toBe('continued')
   })
 
+  it('ends at its timeout when the page check never answers', async () => {
+    const { options } = fakePage(true)
+    const hung = () => new Promise<boolean>(() => undefined)
+    expect(await waitForSignin(options({ isWall: hung, timeoutMs: 50 }))).toBe('timeout')
+  })
+
+  it('cancels when the connection closes while the page check never answers', async () => {
+    const { options } = fakePage(true)
+    const gone = new AbortController()
+    const hung = () => new Promise<boolean>(() => undefined)
+    const waiting = waitForSignin(options({ isWall: hung, gone: gone.signal, timeoutMs: 5000 }))
+    setTimeout(() => gone.abort(), 20)
+    expect(await waiting).toBe('cancelled')
+  })
+
   it('cancels when the connection closes', async () => {
     const { options } = fakePage(true)
     const gone = new AbortController()

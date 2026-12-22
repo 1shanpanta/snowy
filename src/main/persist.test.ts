@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -49,6 +49,12 @@ describe('parseTabs', () => {
     expect(parsed.tabs[0]?.title).toBe('ok')
   })
 
+  it('keeps a tab with a long address', () => {
+    const url = `https://a.com/play/#code/${'x'.repeat(9000)}`
+    const long = { ...state, tabs: [{ ...state.tabs[0]!, url }], activeTabId: null }
+    expect(parseTabs(serializeTabs(long)).tabs[0]?.url).toBe(url)
+  })
+
   it('drops an active id that no saved tab has', () => {
     const text = JSON.stringify({ version: 1, groups: [], tabs: state.tabs, activeTabId: 'ghost' })
     expect(parseTabs(text).activeTabId).toBeNull()
@@ -92,8 +98,23 @@ describe('readTabs', () => {
 
   it('reports a read error that is not a missing file', () => {
     const onError = vi.fn()
-    expect(readTabs(dir, onError).tabs).toEqual([])
+    const folder = join(dir, 'tabs.json')
+    mkdirSync(folder)
+    expect(readTabs(folder, onError).tabs).toEqual([])
     expect(onError).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['is cut off', '{"version":1,"tabs":[{'],
+    ['has another version', serializeTabs(state).replace('"version":1', '"version":2')]
+  ])('keeps a file that %s as .bad', (_name, text) => {
+    const file = join(dir, 'tabs.json')
+    writeFileSync(file, text)
+    const onBad = vi.fn()
+    readTabs(file, onBad)
+    expect(readFileSync(`${file}.bad`, 'utf8')).toBe(text)
+    expect(existsSync(file)).toBe(false)
+    expect(onBad).toHaveBeenCalledTimes(1)
   })
 
   it('reads back a saved state', () => {
@@ -128,6 +149,15 @@ describe('createTabSaver', () => {
     expect(reads).toBe(1)
     expect(parseTabs(readFileSync(file, 'utf8'))).toEqual(state)
     expect(statSync(file).mode & 0o777).toBe(0o600)
+  })
+
+  it('writes within seconds while changes never stop', () => {
+    const saver = createTabSaver(file, () => state, 1000, () => undefined)
+    for (let n = 0; n < 30; n++) {
+      saver.schedule()
+      vi.advanceTimersByTime(500)
+    }
+    expect(existsSync(file)).toBe(true)
   })
 
   it('flush writes at once, and does nothing when no write waits', () => {

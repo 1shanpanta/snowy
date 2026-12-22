@@ -17,6 +17,11 @@ describe('safeFileName', () => {
     expect(safeFileName('...')).toBe('download')
   })
 
+  it('never gives a hidden name after the front of a long name is cut', () => {
+    expect(safeFileName(`report.${'a'.repeat(195)}.pdf`)).toBe(`${'a'.repeat(195)}.pdf`)
+    expect(safeFileName(' .profile')).toBe('profile')
+  })
+
   it('cuts a long name from the front so the extension stays', () => {
     const name = safeFileName(`${'a'.repeat(400)}.pdf`)
     expect(name.length).toBe(200)

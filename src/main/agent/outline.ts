@@ -1,3 +1,5 @@
+import { clip } from '../../shared/clip'
+
 export type AxNode = {
   ignored?: boolean
   role?: { value?: unknown }
@@ -13,6 +15,9 @@ const ACTIONABLE = new Set([
   'tab', 'switch', 'slider', 'spinbutton', 'option', 'heading'
 ])
 const FIELDS = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton'])
+/** With the entry limit, these keep a whole outline inside one socket line. */
+const MAX_NAME = 300
+const MAX_VALUE = 1000
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 
@@ -25,9 +30,11 @@ export function outlineFromAx(nodes: AxNode[], limit = 400): OutlineEntry[] {
     if (!ACTIONABLE.has(role)) continue
     const name = text(node.name?.value)
     if (!name && !FIELDS.has(role)) continue
-    const entry: OutlineEntry = { ref: node.backendDOMNodeId, role, name }
-    const value = text(node.value?.value)
-    if (value) entry.value = value
+    const entry: OutlineEntry = { ref: node.backendDOMNodeId, role, name: clip(name, MAX_NAME, '...') }
+    // A number field and a slider give their value as a number.
+    const raw = node.value?.value
+    const value = typeof raw === 'number' ? String(raw) : text(raw)
+    if (value) entry.value = clip(value, MAX_VALUE, '...')
     entries.push(entry)
     if (entries.length >= limit) break
   }

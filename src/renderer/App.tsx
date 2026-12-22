@@ -31,6 +31,7 @@ import DevicesPanel from './DevicesPanel'
 import DownloadToast from './DownloadToast'
 import FilesPanel from './FilesPanel'
 import Home from './Home'
+import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
 import RecordButton from './RecordButton'
 import { getSnapshot, subscribe } from './state'
@@ -43,11 +44,10 @@ export default function App() {
 
 function Shell({ state }: { state: AppState }) {
   const active = state.tabs.find((tab) => tab.id === state.activeTabId)
-  const profileId = active?.profileId ?? state.profiles[0]?.id ?? ''
   return (
     <div className="app">
       <Sidebar state={state} />
-      <Toolbar state={state} active={active} profileId={profileId} />
+      <Toolbar state={state} active={active} profileId={state.activeProfileId} />
       {state.home && <Home state={state} />}
       {state.devices && <DeviceScreen />}
       <DownloadToast toast={state.toast} />
@@ -77,6 +77,7 @@ function NameInput({
       onFocus={(e) => e.currentTarget.select()}
       onBlur={onDone}
       onKeyDown={(e) => {
+        if (composing(e)) return
         if (e.key === 'Escape') onDone()
         if (e.key === 'Enter') {
           onSave(e.currentTarget.value)
@@ -96,9 +97,9 @@ function Sidebar({ state }: { state: AppState }) {
     setView(next)
     if (state.devices) window.snowy.setDevices(false)
   }
-  // A bookmark opens in the space of the tab in front, or in the first space.
+  // A bookmark opens in the current space.
   const activeTab = state.tabs.find((tab) => tab.id === state.activeTabId)
-  const bookmarkProfile = activeTab?.profileId ?? state.profiles[0]?.id ?? ''
+  const bookmarkProfile = state.activeProfileId
   const bookmarkGroup = activeTab?.groupId ?? `${bookmarkProfile}-main`
   return (
     <aside className="sidebar">
@@ -233,6 +234,7 @@ function Sidebar({ state }: { state: AppState }) {
 }
 
 function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
+  const [brokenIcon, setBrokenIcon] = useState<string | null>(null)
   const port = localPort(tab.url)
   const where = port === null ? null : localLabel(port, tab.source)
   return (
@@ -243,8 +245,8 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
     >
       {tab.sleeping ? (
         <Snowflake size={14} />
-      ) : tab.favicon ? (
-        <img src={tab.favicon} alt="" width={14} height={14} />
+      ) : tab.favicon && tab.favicon !== brokenIcon ? (
+        <img src={tab.favicon} alt="" width={14} height={14} onError={() => setBrokenIcon(tab.favicon)} />
       ) : (
         <Globe size={14} />
       )}
@@ -296,20 +298,27 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   const key = active ? `${active.id}|${active.url}` : ''
   const [draft, setDraft] = useState(shownAddress(active))
   const [draftKey, setDraftKey] = useState(key)
+  // True from the first keystroke until the text is used, so a page that moves does not erase it.
+  const [typing, setTyping] = useState(false)
   if (draftKey !== key) {
     setDraftKey(key)
-    setDraft(shownAddress(active))
+    if (!typing || !draftKey.startsWith(`${active?.id}|`)) {
+      setDraft(shownAddress(active))
+      setTyping(false)
+    }
   }
   const closedCount = state.closedCount[profileId] ?? 0
   const filePath = active ? localPath(active.url) : null
 
   const go = (text: string) => {
+    setTyping(false)
     if (active) window.snowy.navigate(active.id, text)
     else window.snowy.open(text, profileId, state.groups.find((g) => g.profileId === profileId)?.id ?? '', false)
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    go(draft)
+    // The shown address of a file tab is its plain path, so an unchanged one loads the tab's own URL.
+    go(active && draft === shownAddress(active) ? active.url : draft)
   }
 
   return (
@@ -329,11 +338,16 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
             value={draft}
             spellCheck={false}
             placeholder="Search or enter address"
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              setTyping(true)
+            }}
             onFocus={(e) => e.target.select()}
+            // Once the user leaves the field, the next page must show its own address.
+            onBlur={() => setTyping(false)}
             onKeyDown={(e) => {
               // Enter searches Perplexity. Shift+Enter searches Google.
-              if (e.key !== 'Enter' || !e.shiftKey) return
+              if (e.key !== 'Enter' || !e.shiftKey || composing(e)) return
               e.preventDefault()
               go(googleSearch(draft))
             }}
@@ -342,14 +356,14 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       ) : (
         <InspectBar inspect={state.inspect} />
       )}
-      <InspectButton inspect={state.inspect} disabled={!active || state.home} />
+      <InspectButton inspect={state.inspect} disabled={!active || state.home || state.devices} />
       {filePath && (
-        <button className="reopen" onClick={() => window.snowy.reveal(filePath)}>
+        <button className="reopen finder" aria-label="Show in Finder" title="Show in Finder" onClick={() => window.snowy.reveal(filePath)}>
           <FolderSearch size={14} />
-          Show in Finder
+          <span className="label">Show in Finder</span>
         </button>
       )}
-      <RecordButton recording={state.recording} canRecord={active !== undefined} />
+      <RecordButton recording={state.recording} canRecord={active !== undefined && !active.sleeping} />
       <button
         className="reopen"
         disabled={closedCount === 0}

@@ -11,7 +11,8 @@
 | `src/main/prompt.ts` | Shows a card and waits for the answer. |
 | `src/main/palette.ts` | The Cmd+K window. |
 | `src/main/overlay.ts` | The agent pointer window. |
-| `persist.ts` | Saves and restores the user's tabs. |
+| `persist.ts` | Saves and restores the user's tabs. Sets a damaged file aside. |
+| `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs. |
 | `local.ts` | Finds the repo and branch behind a localhost port. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
@@ -33,6 +34,7 @@
 | `pacer.ts` | Random pause and per-minute limit. |
 | `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
 | `grants.ts` | Grants with hashed keys. |
+| `stops.ts` | Reads what the user stopped before the last quit. |
 | `session.ts` | One connection: its profiles and its tab scope. |
 | `pointer.ts` | Events for the pointer overlay. |
 | `inbox.ts`, `selector.ts` | What the user sent to an agent, and the CSS selector of a picked element. |
@@ -61,6 +63,7 @@
 | `App.tsx` | Sidebar, spaces, tabs, toolbar. |
 | `Home.tsx` | Agents, questions, the Review queue and recipe progress. |
 | `ReviewQueue.tsx`, `RecipeRuns.tsx` | The two Home lists. |
+| `BookmarksPanel.tsx` | Bookmark folders, search, import, edit and delete. |
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
 | `VideoViewer.tsx` | The video review page. |
@@ -80,7 +83,7 @@
 - **Devices:** `device_list`, `device_screenshot`, `device_tap`, `device_swipe`, `device_type`, `device_key`.
 - **Other:** `action_status`.
 
-`click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools. All other tools only read.
+`click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools, and need an approval. `device_screenshot` needs the same device approval. Other tools show no approval card, but some change things: `new_tab`, `navigate` and `close_tab` change tabs, and `request_secret` types the value that the user enters.
 
 ## Keyboard
 

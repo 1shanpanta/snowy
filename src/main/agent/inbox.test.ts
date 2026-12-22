@@ -37,6 +37,16 @@ describe('Inbox', () => {
 })
 
 describe('cleanItem', () => {
+  it('leaves out a selector that is too long, because a cut one points elsewhere', () => {
+    const selector = 'div > '.repeat(200) + 'button'
+    expect(cleanItem({ ...tab(1), selector }, 0).selector).toBeUndefined()
+  })
+
+  it('does not split an emoji when it cuts a selection', () => {
+    const item = cleanItem({ ...tab(1), selection: 'a'.repeat(3999) + '😀' }, 0)
+    expect(item.selection).toBe('a'.repeat(3999))
+  })
+
   it('cuts long text and removes control characters from one-line fields', () => {
     const item = cleanItem(
       { kind: 'element', url: 'https://a.test/', title: 'T\n'.repeat(300), note: 'x'.repeat(900), selector: 'div' },

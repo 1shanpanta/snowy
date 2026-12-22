@@ -13,10 +13,14 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; -webkit-app-
 .card { display: flex; flex-direction: column; height: 100%; padding: 22px 22px 14px; outline: none; }
 header { display: flex; align-items: center; gap: 10px; color: var(--ice); }
 h1 { margin: 0; font-size: 17px; font-weight: 600; color: var(--text); }
-dl { display: grid; grid-template-columns: 44px 1fr; gap: 10px 8px; margin: 20px 0 0; }
+/* The list shrinks and scrolls, so long text never pushes the buttons out. A drag region takes no wheel. */
+dl { display: grid; grid-template-columns: 44px 1fr; align-content: start; gap: 10px 8px; min-height: 0; overflow-y: auto; margin: 20px 0 0; -webkit-app-region: no-drag; }
+/* Always drawn, so hidden text is never a surprise. */
+dl::-webkit-scrollbar { width: 6px; }
+dl::-webkit-scrollbar-thumb { border-radius: 3px; background: rgba(255, 255, 255, 0.25); }
 dt { color: var(--dim); }
 dd { margin: 0; overflow-wrap: anywhere; }
-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; }
+footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; padding-top: 10px; }
 footer button { height: 32px; padding: 0 18px; border-radius: 8px; background: rgba(255, 255, 255, 0.09); }
 footer button:hover { background: rgba(255, 255, 255, 0.15); }
 footer button:focus-visible { outline: 2px solid var(--ice); outline-offset: 1px; }

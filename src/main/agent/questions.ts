@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { clip } from '../../shared/clip'
 import type { Question, Reply } from '../../shared/types'
 import { ToolError } from './tools'
 
@@ -48,7 +49,7 @@ export class QuestionBoard {
     const entry = this.open.get(id)
     if (!entry) return false
     if (reply.kind === 'choice' && !entry.question.options.includes(reply.text)) return false
-    entry.settle({ kind: reply.kind, text: reply.text.slice(0, 2000) })
+    entry.settle({ kind: reply.kind, text: clip(reply.text, 2000) })
     return true
   }
 

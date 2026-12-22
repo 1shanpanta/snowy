@@ -44,6 +44,9 @@ export class Recorder {
   private take: Take | null = null
   private phase: 'idle' | 'starting' | 'recording' | 'finishing' = 'idle'
   private ending: Promise<void> = Promise.resolve()
+  /** Settles when a start is over, so a stop that comes during it has something to wait for. */
+  private opening: Promise<Take | null> = Promise.resolve(null)
+  private cancelled = false
   private readonly stopOnTabGone = () => void this.stop()
 
   constructor(private deps: RecorderDeps) {}
@@ -60,6 +63,14 @@ export class Recorder {
   async start(wc: WebContents, tabId: string): Promise<void> {
     if (this.busy) return
     this.phase = 'starting'
+    this.cancelled = false
+    this.opening = this.prepare(wc, tabId)
+    const take = await this.opening
+    if (take) await this.capture(take)
+  }
+
+  /** The take that now records, or null when the start failed or was called off. */
+  private async prepare(wc: WebContents, tabId: string): Promise<Take | null> {
     let take: Take
     try {
       take = await this.open(wc, tabId)
@@ -67,22 +78,26 @@ export class Recorder {
       console.error('snowy: recording start', error)
       this.phase = 'idle'
       this.deps.onSaved(null)
-      return
+      return null
     }
-    if (wc.isDestroyed()) {
+    if (this.cancelled || wc.isDestroyed()) {
       take.encoder.destroy()
       this.phase = 'idle'
-      return
+      return null
     }
     wc.once('destroyed', this.stopOnTabGone)
     this.take = take
     this.phase = 'recording'
     this.deps.onChange()
-    await this.capture(take)
+    return take
   }
 
   /** Ends the recording and saves the file. The promise resolves when the file is on disk. */
   stop(): Promise<void> {
+    if (this.phase === 'starting') {
+      this.cancelled = true
+      return this.opening.then(() => undefined)
+    }
     if (this.phase === 'finishing') return this.ending
     const take = this.take
     if (this.phase !== 'recording' || !take) return Promise.resolve()
@@ -111,6 +126,8 @@ export class Recorder {
   }
 
   private async open(wc: WebContents, tabId: string): Promise<Take> {
+    // Read now: the tab can close while the encoder loads.
+    const host = hostLabel(wc.getURL())
     // No parent window: closing the main window must not kill the encoder before the file is saved.
     const encoder = new BrowserWindow({
       show: false,
@@ -137,7 +154,7 @@ export class Recorder {
     const take: Take = {
       wc,
       tabId,
-      host: hostLabel(wc.getURL()),
+      host,
       startedAt: Date.now(),
       encoder,
       chunks: [],
@@ -158,14 +175,26 @@ export class Recorder {
       take.chunks.push(Buffer.from(data))
       take.bytes += data.byteLength
     }
-    const onFinished = (e: { sender: WebContents }) => mine(e.sender) && take.finish()
+    let complete = false
+    const onFinished = (e: { sender: WebContents }) => {
+      if (!mine(e.sender)) return
+      complete = true
+      take.finish()
+    }
+    // A broken encoder gives a broken file, so the recording ends and reports a failure.
+    const broken = () => {
+      take.chunks = []
+      take.finish()
+      if (this.take === take) void this.stop()
+    }
     const onFailed = (e: { sender: WebContents }, message: unknown) => {
       if (!mine(e.sender)) return
       console.error('snowy: recording encoder', message)
-      // A broken encoder gives a broken file, so the recording ends and reports a failure.
-      take.chunks = []
-      take.finish()
-      void this.stop()
+      broken()
+    }
+    // The page also closes after a normal end, when the file is complete.
+    const gone = () => {
+      if (!complete) broken()
     }
     ipcMain.on('recorder:chunk', onChunk)
     ipcMain.on('recorder:finished', onFinished)
@@ -176,8 +205,8 @@ export class Recorder {
       ipcMain.off('recorder:failed', onFailed)
     })
     // A dead encoder page ends the wait, so stop never hangs.
-    take.encoder.once('closed', take.finish)
-    take.encoder.webContents.once('render-process-gone', take.finish)
+    take.encoder.once('closed', gone)
+    take.encoder.webContents.once('render-process-gone', gone)
   }
 
   /** One frame per slot, until the user stops, the tab goes away or a limit is reached. */

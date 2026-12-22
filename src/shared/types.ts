@@ -83,6 +83,8 @@ export type AppState = TabState & {
   /** A newer release than this app, or null. The sidebar shows a button for it. */
   update: UpdateInfo | null
   home: boolean
+  /** The space of the tab in front, or the last one used when no tab is open. */
+  activeProfileId: string
   inspect: InspectState
   /** The Devices panel is open. It fills the page area, like Home. */
   devices: boolean
@@ -147,7 +149,13 @@ export type SnowyApi = {
   bookmarksList(): Promise<Bookmark[]>
   /** Opens the import menu: each Chromium browser profile found, and an HTML file. */
   bookmarksImportMenu(): void
-  /** Runs when an import changed the saved bookmarks. */
+  /** `key` comes from `keyOf`. */
+  bookmarkRemove(key: string): void
+  /** False when the address is not a web page, or the folder already has it. A notice gives the reason. */
+  bookmarkEdit(key: string, title: string, url: string): Promise<boolean>
+  /** Removes a folder and everything in it, after a question. */
+  bookmarkFolderRemove(folder: string[]): void
+  /** Runs when the saved bookmarks changed. */
   onBookmarks(cb: () => void): () => void
   /** Starts a native drag of a file, so a page can take it. Call it from the row's dragstart. */
   filesDrag(path: string): void

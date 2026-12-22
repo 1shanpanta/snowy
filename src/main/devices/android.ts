@@ -16,6 +16,8 @@ import {
 
 export type SdkTools = { adb: string; emulator: string | null }
 
+const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+
 /**
  * Finds adb and the emulator binary. ANDROID_HOME or ANDROID_SDK_ROOT names the SDK, and the
  * default macOS folder is the fallback. Without an SDK, adb is looked up on PATH.
@@ -105,7 +107,9 @@ class AndroidDevice implements Device {
   }
 
   async frame(): Promise<Frame> {
-    const data = await this.adb(['exec-out', 'screencap', '-p'])
+    const out = await this.adb(['exec-out', 'screencap', '-p'])
+    // With more than one display, screencap prints a warning on stdout before the picture.
+    const data = out.subarray(Math.max(0, out.indexOf(PNG_START)))
     return { data, ...imageInfo(data) }
   }
 

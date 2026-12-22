@@ -1,12 +1,58 @@
 import { describe, expect, it } from 'vitest'
 import {
+  editBookmark,
+  inFolder,
+  keyOf,
   mergeBookmarks,
   parseBookmarksHtml,
   parseChromiumBookmarks,
   parseSavedBookmarks,
+  removeBookmark,
   searchBookmarks,
   type Bookmark
 } from './bookmarks'
+
+describe('changing saved bookmarks', () => {
+  const work: Bookmark = { title: 'Mail', url: 'https://mail.example/', folder: ['Work'] }
+  const nested: Bookmark = { title: 'Docs', url: 'https://docs.example/', folder: ['Work', 'Deep'] }
+  const home: Bookmark = { title: 'Mail at home', url: 'https://mail.example/', folder: ['Home'] }
+  const list = [work, nested, home]
+
+  it('removes the page from one folder and keeps the same page in another', () => {
+    expect(removeBookmark(list, keyOf(work))).toEqual([nested, home])
+  })
+
+  it('finds a folder with its subfolders, and not a folder that only starts with the same text', () => {
+    expect(list.filter((bookmark) => inFolder(bookmark, ['Work']))).toEqual([work, nested])
+    expect(inFolder({ ...work, folder: ['Workshop'] }, ['Work'])).toBe(false)
+    expect(inFolder({ ...work, folder: ['Other', 'Work'] }, ['Work'])).toBe(false)
+  })
+
+  it('never matches every bookmark for an empty folder path', () => {
+    expect(list.some((bookmark) => inFolder(bookmark, []))).toBe(false)
+  })
+
+  it('edits in place and keeps the folder', () => {
+    expect(editBookmark(list, keyOf(nested), ' Manual ', ' https://manual.example ')).toEqual({
+      all: [work, { title: 'Manual', url: 'https://manual.example/', folder: ['Work', 'Deep'] }, home]
+    })
+  })
+
+  it('refuses a script address, a page the folder already has, and a bookmark that is gone', () => {
+    const twin: Bookmark = { ...work, url: 'https://twin.example/' }
+    expect(editBookmark(list, keyOf(work), 'x', 'javascript:alert(1)')).toHaveProperty('error')
+    expect(editBookmark([work, twin], keyOf(twin), 'x', work.url)).toHaveProperty('error')
+    expect(editBookmark([home], keyOf(work), 'x', work.url)).toHaveProperty('error')
+  })
+
+  it('refuses an address that is too long once it is encoded, so a saved bookmark is never lost on restart', () => {
+    expect(editBookmark(list, keyOf(work), 'x', `https://a.example/?q=${'あ'.repeat(600)}`)).toHaveProperty('error')
+  })
+
+  it('keeps a folder with a slash in its name apart from nested folders', () => {
+    expect(keyOf({ ...work, folder: ['a/b'] })).not.toBe(keyOf({ ...work, folder: ['a', 'b'] }))
+  })
+})
 
 const CHROMIUM = JSON.stringify({
   roots: {
@@ -41,6 +87,11 @@ describe('parseChromiumBookmarks', () => {
 
   it('drops a javascript: bookmarklet', () => {
     expect(parseChromiumBookmarks(CHROMIUM).some((b) => b.url.startsWith('javascript:'))).toBe(false)
+  })
+
+  it('cuts a long title before an emoji and not through it', () => {
+    const file = { roots: { bookmark_bar: { children: [{ type: 'url', name: `${'a'.repeat(199)}😀`, url: 'https://a.example/' }] } } }
+    expect(parseChromiumBookmarks(JSON.stringify(file))[0]?.title).toBe('a'.repeat(199))
   })
 
   it('gives an empty list for bad JSON or a file with no roots', () => {

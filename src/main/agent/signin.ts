@@ -84,8 +84,15 @@ export async function waitForSignin(options: WaitOptions): Promise<WaitOutcome> 
   const off = onPageChange(poke)
   released.addEventListener('abort', poke)
   gone.addEventListener('abort', poke)
+  // A hung page never answers the check, so the timeout and both signals end the look too.
+  let giveUp: () => void = () => undefined
+  const over = new Promise<null>((resolve) => (giveUp = () => resolve(null)))
+  const timeout = setTimeout(giveUp, timeoutMs)
+  released.addEventListener('abort', giveUp)
+  gone.addEventListener('abort', giveUp)
+  const look = () => Promise.race([isWall(), over])
   try {
-    if ((await isWall()) === false) return 'clear'
+    if ((await look()) === false) return 'clear'
     for (;;) {
       if (gone.aborted) return 'cancelled'
       if (released.aborted) return 'continued'
@@ -103,11 +110,14 @@ export async function waitForSignin(options: WaitOptions): Promise<WaitOutcome> 
       }
       changed = false
       if (gone.aborted || released.aborted) continue
-      if ((await isWall()) === false) return 'signed-in'
+      if ((await look()) === false) return 'signed-in'
     }
   } finally {
     off()
+    clearTimeout(timeout)
     released.removeEventListener('abort', poke)
     gone.removeEventListener('abort', poke)
+    released.removeEventListener('abort', giveUp)
+    gone.removeEventListener('abort', giveUp)
   }
 }

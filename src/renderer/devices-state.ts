@@ -1,4 +1,4 @@
-import type { DeviceFrame, DeviceList } from '../shared/devices'
+import { PLATFORM_NAME, type DeviceFrame, type DeviceList } from '../shared/devices'
 
 export type DevicesView = {
   list: DeviceList | null
@@ -12,6 +12,7 @@ export type LiveFrame = { frame: DeviceFrame; url: string }
 const REFRESH_MS = 2_000
 /** An older picture may still be on screen for a moment, so its URL is freed two frames later. */
 const KEPT_URLS = 2
+const LIST_ERROR = 'Could not read the device list.'
 
 let view: DevicesView = { list: null, selected: null, notice: null }
 let live: LiveFrame | null = null
@@ -21,12 +22,24 @@ const retired: string[] = []
 let release: (() => void) | null = null
 /** What main was last told to stream: the selected device and whether it was booted. */
 let synced = ''
+/** The last error from a watch or the frame loop. The next good watch or frame takes it back. */
+let streamError: string | null = null
 
 const notify = (listeners: Set<() => void>) => listeners.forEach((listener) => listener())
 
 function setView(patch: Partial<DevicesView>): void {
   view = { ...view, ...patch }
   notify(viewListeners)
+}
+
+/** Takes a notice back, unless a newer one replaced it. */
+function clearNotice(message: string | null): void {
+  if (message !== null && view.notice === message) setView({ notice: null })
+}
+
+function setStreamError(message: string): void {
+  streamError = message
+  setView({ notice: message })
 }
 
 function setFrame(next: LiveFrame | null): void {
@@ -43,7 +56,12 @@ function syncWatch(): void {
   if (key === synced) return
   synced = key
   setFrame(null)
-  void window.snowyDevices.watch(device?.id ?? null).then((error) => error && setView({ notice: error }))
+  void window.snowyDevices.watch(device?.id ?? null).then((error) => {
+    if (!error) return clearNotice(streamError)
+    // Forgotten, so the next refresh asks again.
+    if (synced === key) synced = ''
+    setStreamError(error)
+  })
 }
 
 /** One run of the panel, from the first subscriber to the last. A late answer from an older run is dropped. */
@@ -53,8 +71,13 @@ let current: Run = { open: false }
 async function refresh(run: Run): Promise<void> {
   const list = await window.snowyDevices.list()
   if (!run.open) return
-  const selected = list.devices.some((d) => d.id === view.selected) ? view.selected : null
-  setView({ list, selected })
+  const open = view.list?.devices.find((d) => d.id === view.selected)
+  // The open device stays while its platform cannot be read: a failed read says nothing about it.
+  const unread = open && list.problems.some((problem) => problem.startsWith(`${PLATFORM_NAME[open.platform]}:`))
+  const devices = unread && !list.devices.some((d) => d.id === open.id) ? [...list.devices, open] : list.devices
+  const selected = devices.some((d) => d.id === view.selected) ? view.selected : null
+  setView({ list: { ...list, devices }, selected })
+  clearNotice(LIST_ERROR)
   syncWatch()
 }
 
@@ -64,7 +87,7 @@ function start(): void {
   const run: Run = { open: true }
   current = run
   const loop = async () => {
-    await refresh(run).catch(() => run.open && setView({ notice: 'Could not read the device list.' }))
+    await refresh(run).catch(() => run.open && setView({ notice: LIST_ERROR }))
     if (run.open) timer = setTimeout(() => void loop(), REFRESH_MS)
   }
   void loop()
@@ -72,9 +95,10 @@ function start(): void {
     if (frame.id !== view.selected) return
     const url = URL.createObjectURL(new Blob([frame.data as BlobPart], { type: frame.mime }))
     setFrame({ frame, url })
+    clearNotice(streamError)
   })
   const offFailure = window.snowyDevices.onFailure((failure) => {
-    if (failure.id === view.selected) setView({ notice: failure.message })
+    if (failure.id === view.selected) setStreamError(failure.message)
   })
   release = () => {
     run.open = false
@@ -117,6 +141,7 @@ export async function power(id: string, on: boolean): Promise<void> {
 /** Sends input to the selected device. A failure shows as the notice. */
 export async function sendInput(call: (api: Window['snowyDevices'], id: string) => Promise<string | null>): Promise<void> {
   if (!view.selected) return
+  if (view.notice) setView({ notice: null })
   const error = await call(window.snowyDevices, view.selected)
   if (error) setView({ notice: error })
 }

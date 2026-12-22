@@ -10,10 +10,11 @@ import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { eligibleAgents } from './agent/inbox'
 import { loadRecipes } from './agent/recipes'
+import { loadStops } from './agent/stops'
 import { agentCommand } from '../shared/agents'
 import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
-import { searchBookmarks, type Bookmark } from '../shared/bookmarks'
-import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile } from './bookmarks'
+import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
+import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
 import { opensInTab } from '../shared/filetype'
 import { localPort, sameSource } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
@@ -38,7 +39,8 @@ import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
 import { wireFileMenu } from './file-menu'
 import { lookupLocal } from './local'
-import { createTabSaver, readTabs } from './persist'
+import { guardPermissions } from './permissions'
+import { createTabSaver, readTabs, setAside, writeFileAtomic } from './persist'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
@@ -58,28 +60,60 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 
 const spacesFile = () => join(app.getPath('userData'), 'spaces.json')
 
+/** Saved files that could not be used. Each was set aside, and the user is told once the window is up. */
+const badFiles: string[] = []
+const badFile = (name: string) => (error: unknown) => {
+  console.error(`snowy: ${name}`, error)
+  badFiles.push(name)
+}
+
+const tabsFile = () => join(app.getPath('userData'), 'tabs.json')
+const savedTabs = readTabs(tabsFile(), badFile('tabs.json'))
+
+/** When spaces.json cannot be used, the spaces come from the saved tabs, so no tab is lost. */
 function loadSpaces(): Profile[] {
+  let problem: unknown = new Error('not a list of spaces')
   try {
-    return parseSpaces(readFileSync(spacesFile(), 'utf8'))
+    const spaces = parseSpaces(readFileSync(spacesFile(), 'utf8'))
+    // parseSpaces gives the default list itself only for a file with no usable space.
+    if (spaces !== DEFAULT_SPACES) return spaces
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return DEFAULT_SPACES
+    problem = error
+  }
+  setAside(spacesFile(), problem, badFile('spaces.json'))
+  const ids = [...new Set(savedTabs.tabs.map((tab) => tab.profileId))]
+  return ids.length ? ids.map((id) => DEFAULT_SPACES.find((space) => space.id === id) ?? { id, name: id }) : DEFAULT_SPACES
+}
+
+const retiredFile = () => join(app.getPath('userData'), 'retired-spaces.json')
+
+function loadRetired(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(retiredFile(), 'utf8'))
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
   } catch {
-    return DEFAULT_SPACES
+    return []
   }
 }
 
 const initialSpaces = loadSpaces()
-const store = new TabStore(initialSpaces, mainGroups(initialSpaces))
+const store = new TabStore(initialSpaces, mainGroups(initialSpaces), loadRetired())
 
-const tabsFile = () => join(app.getPath('userData'), 'tabs.json')
+store.restore(savedTabs)
 const tabsError = (error: unknown) => console.error('snowy: tabs file', error)
-store.restore(readTabs(tabsFile(), tabsError))
 const tabSaver = createTabSaver(tabsFile(), () => store.saveState(), 1000, tabsError)
 
 const bookmarksFile = () => join(app.getPath('userData'), 'bookmarks.json')
-let bookmarks: Bookmark[] = loadBookmarks(bookmarksFile())
+let bookmarks: Bookmark[] = loadBookmarks(bookmarksFile(), badFile('bookmarks.json'))
 
 function saveSpaces(): void {
-  writeFileSync(spacesFile(), JSON.stringify(store.snapshot().profiles), { mode: 0o600 })
+  // Retired ids first: after a crash between the two, a space comes back, and no id is free again.
+  writeFileAtomic(retiredFile(), JSON.stringify(store.retiredIds()))
+  writeFileAtomic(spacesFile(), JSON.stringify(store.snapshot().profiles))
 }
+// Written at once, or the next start would find no spaces.json and drop the recovered tabs.
+if (badFiles.includes('spaces.json')) saveSpaces()
 
 let win: BrowserWindow
 let overlay: Overlay
@@ -87,6 +121,7 @@ const palette = new Palette()
 const views = new Map<string, WebContentsView>()
 const lastActive = new Map<string, number>()
 let shownId: string | null = null
+let quitting = false
 
 let agentsStopped = false
 let update: UpdateInfo | null = null
@@ -98,12 +133,45 @@ const devices = startDevices(() => win)
 
 const downloadsDir = ()=> downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
 
+/** The agent that owns the tab showing this page, or null. */
+function ownerOf(wc: WebContents): string | null {
+  const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
+  return (id && store.get(id)?.owner) || null
+}
+
+// Every session passes here once, so each space gets the handlers before its first page loads.
+app.on('session-created', (created) => {
+  guardPermissions(created, { window: () => win, ownedByAgent: (wc) => ownerOf(wc) !== null })
+  created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
+})
+
+/** Pages that have shown something. Until then the stored address is the one that was asked for. */
+const loaded = new WeakSet<WebContents>()
+/** The address a tab had before the user typed another one, while its page has shown nothing. */
+const replaced = new Map<string, string>()
+
+const sameAddress = (a: string, b: string): boolean => URL.canParse(a) && URL.canParse(b) && new URL(a).href === new URL(b).href
+
+/** A first load that becomes a download leaves a blank page: the tab goes back to its address, or closes. */
+function onDownload(source: WebContents, url: string): void {
+  const [id, view] = [...views].find(([, view]) => view.webContents === source) ?? []
+  const tab = id ? store.get(id) : undefined
+  if (!id || !view || !tab || loaded.has(source) || !sameAddress(tab.url, url)) return
+  const before = replaced.get(id)
+  replaced.delete(id)
+  if (before) {
+    store.update(id, { url: before })
+    void source.loadURL(before).catch(() => undefined)
+    emit()
+    return
+  }
+  // After this event, so the download still finds the tab that started it.
+  setImmediate(() => closeTab(id, false))
+}
+
 const downloads = new Downloads({
   downloadsDir,
-  ownerOf(wc) {
-    const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
-    return (id && store.get(id)?.owner) || null
-  },
+  ownerOf,
   window: () => win,
   onChange: () => emit()
 })
@@ -130,7 +198,8 @@ function toggleRecording(): void {
   }
   const id = store.activeId
   const wc = id ? views.get(id)?.webContents : undefined
-  if (id && wc) void recorder.start(wc, id)
+  if (!id || !wc) return notify('Open the tab to record it')
+  void recorder.start(wc, id)
 }
 
 const appState = (): AppState => ({
@@ -138,6 +207,7 @@ const appState = (): AppState => ({
   agentsStopped,
   update,
   home: homeOpen,
+  activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
   devices: devicesOpen,
   agents: agentServer?.agents() ?? [],
@@ -156,9 +226,9 @@ function openableMentions(): Mention[] {
 
 function emit(): void {
   tabSaver.schedule()
-  // Inspect mode belongs to one tab. Leaving that tab, or opening Home, ends it.
+  // Inspect mode belongs to one tab. Leaving that tab, or covering it, ends it.
   const inspected = inspector.tabId()
-  if (inspected && (homeOpen || store.activeId !== inspected)) return inspector.end()
+  if (inspected && (covered() || store.activeId !== inspected)) return inspector.end()
   if (!win.isDestroyed()) win.webContents.send('state', appState())
 }
 
@@ -176,7 +246,7 @@ function notify(text: string): void {
 /** Sends the active tab: its address, title and the text the user selected. */
 async function sendActiveTab(): Promise<void> {
   const tab = store.activeId ? store.get(store.activeId) : undefined
-  if (!tab || homeOpen) return notify('Open a tab to send')
+  if (!tab || covered()) return notify('Open a tab to send')
   if (!agentServer || agentsStopped) return notify('Agents are stopped')
   const wc = views.get(tab.id)?.webContents
   let selection = ''
@@ -196,7 +266,7 @@ async function sendActiveTab(): Promise<void> {
 async function toggleInspect(): Promise<void> {
   if (inspector.state().phase !== 'off') return inspector.end()
   const tab = store.activeId ? store.get(store.activeId) : undefined
-  const wc = tab && !homeOpen ? views.get(tab.id)?.webContents : undefined
+  const wc = tab && !covered() ? views.get(tab.id)?.webContents : undefined
   if (!tab || !wc) return notify('Open a tab to point at')
   if (!agentServer || agentsStopped) return notify('Agents are stopped')
   if (eligibleAgents(agentServer.agents(), tab.profileId).length === 0) return notify('No agent has access to this space')
@@ -221,6 +291,9 @@ function sendInspected(note: string): void {
   sendToAgent(win, agentServer, tab.profileId, item, { notify, onSent: () => inspector.end() })
 }
 
+/** True while Home or Devices covers the page area. */
+const covered = (): boolean => homeOpen || devicesOpen
+
 /**
  * The active tab fills the page area, unless Home is open. An agent tab stays visible but sits
  * left of the window, because Chromium drops mouse input for a hidden view. Other tabs are hidden.
@@ -230,7 +303,7 @@ function layout(): void {
   const shown = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
   const parked = { ...shown, x: -shown.width - 200 }
   for (const [id, view] of views) {
-    const front = id === store.activeId && !homeOpen && !devicesOpen
+    const front = id === store.activeId && !covered()
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
     view.setBounds(front ? shown : parked)
@@ -240,7 +313,7 @@ function layout(): void {
 
 const watchedAgentTab = (): WebContentsView | undefined => {
   const active = store.activeId ? store.get(store.activeId) : undefined
-  return !homeOpen && !devicesOpen && active && active.owner !== null ? views.get(active.id) : undefined
+  return !covered() && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
 let seenAttention = 0
@@ -261,10 +334,15 @@ function onAgentsChanged(): void {
 /** The pointer overlay covers the page area while the user looks at an agent's tab. */
 function placeOverlay(): void {
   if (!overlay) return
-  if (!watchedAgentTab() || win.isMinimized()) return overlay.place(null)
+  const wc = watchedAgentTab()?.webContents
+  if (!wc || win.isMinimized()) return overlay.place(null)
   const c = win.getContentBounds()
   overlay.place({ x: c.x + SIDEBAR_W, y: c.y + TOOLBAR_H, width: c.width - SIDEBAR_W, height: c.height - TOOLBAR_H })
+  overlay.send({ kind: 'busy', on: busyPages.has(wc.id) })
 }
+
+// The overlay hears only about the tab in front, so it can miss the end of an action. Main keeps the state.
+const busyPages = new Set<number>()
 
 function ensureView(id: string): WebContentsView | undefined {
   const existing = views.get(id)
@@ -272,13 +350,16 @@ function ensureView(id: string): WebContentsView | undefined {
   const tab = store.get(id)
   if (!tab) return undefined
   // Page views get no preload and a sandbox, so a page cannot reach the app's IPC.
-  // An agent tab keeps running in the background, so its throttling is off.
+  // An agent tab keeps running in the background, so its throttling is off. It also takes no focus
+  // on a navigation and opens no dialog over the window.
   const view = new WebContentsView({
     webPreferences: {
       partition: `persist:${tab.profileId}`,
       sandbox: true,
       contextIsolation: true,
-      backgroundThrottling: tab.owner === null
+      backgroundThrottling: tab.owner === null,
+      focusOnNavigation: tab.owner === null,
+      disableDialogs: tab.owner !== null
     }
   })
   const wc = view.webContents
@@ -291,9 +372,30 @@ function ensureView(id: string): WebContentsView | undefined {
     if (store.update(id, { title })) emit()
   })
   wc.on('did-navigate', (_e, url) => {
-    if (!store.update(id, { url })) return
+    loaded.add(wc)
+    replaced.delete(id)
+    // The title of the new history entry, so a page with no title does not keep the one before it.
+    const history = wc.navigationHistory
+    const title = history.getEntryAtIndex(history.getActiveIndex())?.title ?? ''
+    // A repo label belongs to one port, so a move to another port drops it.
+    const moved = localPort(store.get(id)?.url ?? '') !== localPort(url)
+    if (!store.update(id, moved ? { url, title, source: null } : { url, title })) return
     refreshSource(id)
     emit()
+  })
+  // A page with unsaved work asks to stay. Without this, Electron cancels the load and says nothing.
+  wc.on('will-prevent-unload', (event) => {
+    const leave =
+      store.get(id)?.owner !== null ||
+      dialog.showMessageBoxSync(win, {
+        type: 'question',
+        message: 'Leave this site?',
+        detail: 'Changes you made may not be saved.',
+        buttons: ['Leave', 'Stay'],
+        defaultId: 1,
+        cancelId: 1
+      }) === 0
+    if (leave) event.preventDefault()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (isMainFrame && store.update(id, { url })) emit()
@@ -305,11 +407,30 @@ function ensureView(id: string): WebContentsView | undefined {
     const current = store.get(id)
     const target = toUrl(url)
     // A popup from an agent tab is dropped, so an agent never opens a tab in front of the user.
-    if (current && current.owner === null && target) openTab(target, current.profileId, current.groupId, true)
+    if (!current || current.owner !== null || !target) return { action: 'deny' }
+    // Only an agent can click in a shared tab that is not on screen, so its popup stays behind.
+    if (id === store.activeId && !covered()) openTab(target, current.profileId, current.groupId, true)
+    else {
+      const tab = store.open(target, current.profileId, current.groupId, true, { activate: false })
+      if (tab) {
+        ensureView(tab.id)
+        lastActive.set(tab.id, Date.now())
+        emit()
+      }
+    }
     return { action: 'deny' }
+  })
+  // window.close() in the page destroys it and leaves a dead view, so the tab closes like any other.
+  wc.once('destroyed', () => {
+    // Not when snowy destroyed the view itself, or quits.
+    if (views.get(id) !== view || quitting || win.isDestroyed()) return
+    views.delete(id)
+    win.contentView.removeChildView(view)
+    closeTab(id)
   })
   win.contentView.addChildView(view)
   views.set(id, view)
+  store.update(id, { sleeping: false })
   layout()
   void wc.loadURL(tab.url).catch(() => undefined)
   return view
@@ -336,9 +457,9 @@ function refreshSource(id: string): void {
 function destroyView(id: string): void {
   const view = views.get(id)
   if (!view) return
+  views.delete(id)
   win.contentView.removeChildView(view)
   view.webContents.close()
-  views.delete(id)
 }
 
 function showActive(): void {
@@ -351,7 +472,6 @@ function showActive(): void {
     const view = ensureView(id)
     layout()
     view?.webContents.focus()
-    store.update(id, { sleeping: false })
     lastActive.set(id, Date.now())
     refreshSource(id)
   } else {
@@ -360,16 +480,24 @@ function showActive(): void {
   emit()
 }
 
+/** Shows the active tab, unless Home or Devices covers the page area. Then the tab stays behind it. */
+function refresh(): void {
+  if (!covered()) return showActive()
+  layout()
+  emit()
+}
+
 function openTab(url: string, profileId: string, groupId: string, reuse: boolean): void {
   if (store.open(url, profileId, groupId, reuse)) showActive()
 }
 
-function closeTab(id: string): void {
+function closeTab(id: string, keep = true): void {
   const wasActive = id === store.activeId
-  if (!store.close(id)) return
+  if (!store.close(id, keep)) return
   destroyView(id)
   lastActive.delete(id)
-  if (wasActive) showActive()
+  replaced.delete(id)
+  if (wasActive) refresh()
   else emit()
 }
 
@@ -385,9 +513,12 @@ function newTab(): void {
 
 function sleepIdleTabs(): void {
   let changed = false
+  const busy = new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
   for (const [id, view] of views) {
     if (id === store.activeId || view.webContents.isCurrentlyAudible()) continue
     if (store.get(id)?.owner !== null) continue
+    // A shared tab stays awake while an agent that has it runs a call or waits.
+    if (agentServer?.sharedWith(id).some((client) => busy.has(client))) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
     destroyView(id)
     store.update(id, { sleeping: true })
@@ -411,8 +542,8 @@ async function loadRoots(): Promise<void> {
     // first run: start with Downloads
   }
   const wanted = Array.isArray(saved) ? saved.filter(isStr) : [downloadsDir()]
-  const real = await Promise.all(wanted.map((path) => realpath(path).catch(() => null)))
-  fileRoots = real.filter((path): path is string => path !== null)
+  // A folder on a disk that is not mounted keeps its saved path, so it is still there next time.
+  fileRoots = await Promise.all(wanted.map((path) => realpath(path).catch(() => path)))
 }
 
 const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
@@ -445,10 +576,15 @@ function togglePalette(): void {
   const snapshot = store.snapshot()
   const names = Object.fromEntries(snapshot.profiles.map((profile) => [profile.id, profile.name]))
   const recent = (id: string) => (id === store.activeId ? Infinity : (lastActive.get(id) ?? 0))
+  // The list goes to the command bar in its address, so each title and address is cut to keep that loadable.
   const tabs = snapshot.tabs
     .toSorted((a, b) => recent(b.id) - recent(a.id))
-    .slice(0, 60)
-    .map((tab) => ({ id: tab.id, title: tab.title, url: tab.url, profile: names[tab.profileId] ?? tab.profileId }))
+    .map((tab) => ({
+      id: tab.id,
+      title: tab.title.slice(0, 200),
+      url: tab.url.slice(0, 300),
+      profile: names[tab.profileId] ?? tab.profileId
+    }))
   const available = availableCommands({
     canReopen: (snapshot.closedCount[store.activeProfileId()] ?? 0) > 0,
     canOpenLast: openableMentions().length > 0,
@@ -568,9 +704,16 @@ async function deleteSpace(id: string): Promise<void> {
     destroyView(tabId)
     lastActive.delete(tabId)
   }
-  await session.fromPartition(`persist:${id}`).clearStorageData()
+  // Saved before the wipe, so a quit during it cannot bring the space back.
   saveSpaces()
-  showActive()
+  refresh()
+  try {
+    agentServer?.dropProfile(id)
+  } catch (error) {
+    // The access is cut, and the id is never used again. Only the save failed, and the wipe must still run.
+    console.error('snowy: grants file', error)
+  }
+  await session.fromPartition(`persist:${id}`).clearStorageData()
 }
 
 /** Reads one file, merges it into the saved bookmarks and tells the panel. A failure shows as a notice. */
@@ -585,8 +728,49 @@ function importBookmarks(path: string, from: string): void {
   }
 }
 
+/** Saves the list first, so the panel never shows a change that is not on disk. */
+function setBookmarks(next: Bookmark[]): boolean {
+  try {
+    saveBookmarks(bookmarksFile(), next)
+  } catch (error) {
+    notify(`Could not save the bookmarks: ${(error as Error).message}`)
+    return false
+  }
+  bookmarks = next
+  win.webContents.send('bookmarks:changed')
+  return true
+}
+
+/** One press can remove many bookmarks, so a folder asks first. */
+async function removeBookmarkFolder(folder: string[]): Promise<void> {
+  const count = bookmarks.filter((bookmark) => inFolder(bookmark, folder)).length
+  if (count === 0) return
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: `Delete the folder "${folder.at(-1)}"?`,
+    detail: `Its ${count} bookmark${count === 1 ? ' is' : 's are'} removed from snowy. This cannot be undone.`,
+    buttons: ['Cancel', 'Delete'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  if (response === 1) setBookmarks(bookmarks.filter((bookmark) => !inFolder(bookmark, folder)))
+}
+
 function wireBookmarksIpc(): void {
   ipcMain.handle('bookmarks:list', (e) => (fromChrome(e) ? bookmarks : []))
+  ipcMain.on('bookmarks:remove', (e, key) => {
+    if (fromChrome(e) && isStr(key)) setBookmarks(removeBookmark(bookmarks, key))
+  })
+  ipcMain.on('bookmarks:remove-folder', (e, folder) => {
+    if (fromChrome(e) && Array.isArray(folder) && folder.every(isStr)) void removeBookmarkFolder(folder)
+  })
+  ipcMain.handle('bookmarks:edit', (e, key, title, url) => {
+    if (!fromChrome(e) || !isStr(key) || !isStr(title) || !isStr(url)) return false
+    const result = editBookmark(bookmarks, key, title, url)
+    if ('all' in result) return setBookmarks(result.all)
+    notify(result.error)
+    return false
+  })
   ipcMain.on('bookmarks:import-menu', (e) => {
     if (!fromChrome(e)) return
     const sources = findBookmarkSources(app.getPath('appData'))
@@ -629,7 +813,8 @@ function wireSpacesIpc(): void {
   })
   ipcMain.on('space-menu', (e, id) => {
     if (!fromChrome(e) || !isStr(id)) return
-    Menu.buildFromTemplate([{ label: 'Delete space...', click: () => void deleteSpace(id) }]).popup({ window: win })
+    const enabled = store.snapshot().profiles.length > 1
+    Menu.buildFromTemplate([{ label: 'Delete space...', enabled, click: () => void deleteSpace(id) }]).popup({ window: win })
   })
 }
 
@@ -684,15 +869,13 @@ function wireIpc(): void {
     if (!fromChrome(e) || typeof open !== 'boolean') return
     homeOpen = open
     if (open) devicesOpen = false
-    layout()
-    emit()
+    refresh()
   })
   ipcMain.on('devices-open', (e, open) => {
     if (!fromChrome(e) || typeof open !== 'boolean') return
     devicesOpen = open
     if (open) homeOpen = false
-    layout()
-    emit()
+    refresh()
   })
   ipcMain.on('answer-question', (e, id, reply) => {
     if (!fromChrome(e) || !isStr(id) || typeof reply !== 'object' || reply === null) return
@@ -768,11 +951,18 @@ function wireIpc(): void {
   ipcMain.on('navigate', (e, id, input) => {
     if (!fromChrome(e) || !isStr(id) || !isStr(input)) return
     const url = toUrl(input)
-    if (!url || !store.update(id, { url })) return
-    const view = views.get(id)
-    if (view) void view.webContents.loadURL(url).catch(() => undefined)
-    else showActive()
-    emit()
+    // Activating comes first, so an address typed over Home or Devices opens on screen.
+    if (!url || !store.activate(id)) return
+    const wc = ensureView(id)?.webContents
+    const before = store.get(id)?.url
+    // A page that shows something keeps its address until did-navigate, so a download or a
+    // cancelled load changes nothing. A page with nothing keeps what the user asked for.
+    if (wc && before && !loaded.has(wc)) {
+      replaced.set(id, replaced.get(id) ?? before)
+      store.update(id, localPort(before) === localPort(url) ? { url } : { url, source: null })
+    }
+    void wc?.loadURL(url).catch(() => undefined)
+    showActive()
   })
   for (const action of ['back', 'forward', 'reload'] as const) {
     ipcMain.on(action, (e, id) => {
@@ -835,9 +1025,10 @@ function buildMenu(): void {
 /** The kill switch. Stopping cuts every agent at once. Only the user resumes, from inside snowy. */
 function setAgentsStopped(stopped: boolean): void {
   agentsStopped = stopped
-  agentServer?.setPaused(stopped)
   buildMenu()
   emit()
+  // Last, because it throws when the stop cannot be saved, after it has cut the agents.
+  agentServer?.setPaused(stopped)
 }
 
 const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000
@@ -889,12 +1080,19 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
+  // An open card or the hidden recording window would keep snowy running with no window.
+  // before-quit saves a recording first.
+  win.on('closed', () => app.quit())
   // A reload drops the panel without telling main, so the capture must not keep running.
   win.webContents.on('did-start-loading', () => devices.stop())
   overlay = new Overlay(win)
   win.on('move', placeOverlay)
   setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
   onAgentEvent((wcId, event) => {
+    if (event.kind === 'busy') {
+      if (event.on) busyPages.add(wcId)
+      else busyPages.delete(wcId)
+    }
     if (watchedAgentTab()?.webContents.id === wcId) overlay.send(event)
   })
   const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -912,6 +1110,9 @@ function createWindow(): void {
     homeOpen = true
     layout()
     emit()
+    if (badFiles.length) {
+      notify(`Could not read ${badFiles.splice(0).join(' and ')}. The old file is kept with .bad at the end.`)
+    }
   })
 }
 
@@ -959,11 +1160,10 @@ const host: Host = {
   wc(id) {
     const tab = store.get(id)
     if (!tab) return undefined
+    const wasAsleep = tab.sleeping
     const view = ensureView(id)
-    if (tab.sleeping) {
-      store.update(id, { sleeping: false })
-      emit()
-    }
+    lastActive.set(id, Date.now())
+    if (wasAsleep) emit()
     return view?.webContents
   },
   lastDownload: (client) => downloads.last(client)
@@ -1018,11 +1218,17 @@ function askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | 
 async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
   const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
+  const stopsFile = join(app.getPath('userData'), 'stops.json')
+  const stops = loadStops(stopsFile)
+  // Before the server starts, so the window shows the stop even when the server cannot start.
+  agentsStopped ||= stops.paused
   agentServer = await startAgentServer(
     {
       host,
       grants,
       saveGrants,
+      stops,
+      saveStops: (next) => writeFileSync(stopsFile, JSON.stringify(next), { mode: 0o600 }),
       confirmConnect,
       confirmWrite,
       askSecret,
@@ -1031,6 +1237,8 @@ async function startAgent(): Promise<void> {
     },
     socketPath()
   )
+  // The menu and the sidebar take the loaded state, and a stop or resume pressed meanwhile reaches the server.
+  setAgentsStopped(agentsStopped)
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -1041,9 +1249,10 @@ if (!app.requestSingleInstanceLock()) {
     wireIpc()
     buildMenu()
     createWindow()
-    await startAgent()
     startUpdateChecks()
     setInterval(sleepIdleTabs, 30_000)
+    // Last, because it can fail (a bad socket path, for example) and the lines above must still run.
+    await startAgent()
   })
 }
 app.on('before-quit', (event) => {
@@ -1053,6 +1262,7 @@ app.on('before-quit', (event) => {
     void recorder.stop().finally(() => app.quit())
     return
   }
+  quitting = true
   tabSaver.flush()
   agentServer?.stop()
 })

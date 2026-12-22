@@ -15,6 +15,7 @@ function fakePage(opts: { fileInput?: boolean; stale?: boolean; heldNames?: stri
   const { fileInput = true, stale = false, heldNames = ['report.txt'] } = opts
   const answer = (method: string, params?: Record<string, unknown>): unknown => {
     if (method === 'Runtime.evaluate') return { result: { value: 1280 } }
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: '1' } } }
     if (method === 'DOM.resolveNode') {
       if (stale) throw new Error('No node with given id found')
       return { object: { objectId: 'obj-1' } }
@@ -132,7 +133,8 @@ describe('upload_file', () => {
     attach('claude-code', 'report.txt')
     const page = fakePage()
     await expect(upload(page, { name: 'report.txt' }, true)).rejects.toThrow(/denied/)
-    expect(page.calls).toEqual([])
+    // It reads which document is open before it asks, and does nothing else.
+    expect(page.methods()).toEqual(['Runtime.evaluate', 'Page.getFrameTree'])
   })
 
   it('throws when the element is not a file input, and sets nothing', async () => {

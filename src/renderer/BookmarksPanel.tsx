@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BookmarkIcon, ChevronDown, ChevronRight, Download, Globe, Search } from 'lucide-react'
-import { searchBookmarks, type Bookmark } from '../shared/bookmarks'
+import { BookmarkIcon, ChevronDown, ChevronRight, Download, Globe, Pencil, Search, Trash2 } from 'lucide-react'
+import { keyOf, searchBookmarks, type Bookmark } from '../shared/bookmarks'
 import './bookmarks.css'
+import { composing } from './ime'
 
-type Folder = { name: string; path: string; folders: Folder[]; items: Bookmark[] }
+type Folder = { name: string; path: string[]; folders: Folder[]; items: Bookmark[] }
 
 /** Builds the folder tree. A bookmark with no folder sits at the top. */
-export function buildTree(list: Bookmark[]): Folder {
-  const root: Folder = { name: '', path: '', folders: [], items: [] }
+function buildTree(list: Bookmark[]): Folder {
+  const root: Folder = { name: '', path: [], folders: [], items: [] }
   for (const bookmark of list) {
     let node = root
     for (const name of bookmark.folder) {
-      const path = `${node.path}/${name}`
-      let next = node.folders.find((folder) => folder.path === path)
+      let next = node.folders.find((folder) => folder.name === name)
       if (!next) {
-        next = { name, path, folders: [], items: [] }
+        next = { name, path: [...node.path, name], folders: [], items: [] }
         node.folders.push(next)
       }
       node = next
@@ -26,10 +26,18 @@ export function buildTree(list: Bookmark[]): Folder {
 
 type Where = { profileId: string; groupId: string }
 
+/** What a row needs from the panel. `editing` is the key of the bookmark whose form is open. */
+type RowActions = {
+  open: (bookmark: Bookmark) => void
+  editing: string | null
+  edit: (key: string | null) => void
+}
+
 export default function BookmarksPanel({ where }: { where: Where }) {
   const [list, setList] = useState<Bookmark[]>([])
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
   const tree = useMemo(() => buildTree(list), [list])
   const hits = query.trim() ? searchBookmarks(list, query, 200) : null
 
@@ -39,7 +47,11 @@ export default function BookmarksPanel({ where }: { where: Where }) {
     return window.snowy.onBookmarks(load)
   }, [])
 
-  const go = (bookmark: Bookmark) => window.snowy.open(bookmark.url, where.profileId, where.groupId, false)
+  const actions: RowActions = {
+    open: (bookmark) => window.snowy.open(bookmark.url, where.profileId, where.groupId, false),
+    editing,
+    edit: setEditing
+  }
 
   return (
     <div className="bookmarks">
@@ -57,7 +69,7 @@ export default function BookmarksPanel({ where }: { where: Where }) {
           hits.length === 0 ? (
             <p className="bookmarks-empty">No bookmark matches.</p>
           ) : (
-            hits.map((bookmark, index) => <Row key={`${index}:${bookmark.url}`} bookmark={bookmark} onOpen={go} depth={0} />)
+            hits.map((bookmark) => <Row key={keyOf(bookmark)} bookmark={bookmark} actions={actions} depth={0} />)
           )
         ) : list.length === 0 ? (
           <div className="bookmarks-empty">
@@ -69,7 +81,7 @@ export default function BookmarksPanel({ where }: { where: Where }) {
             </button>
           </div>
         ) : (
-          <Branch folder={tree} depth={0} open={open} toggle={(path) => setOpen({ ...open, [path]: !open[path] })} onOpen={go} />
+          <Branch folder={tree} depth={0} open={open} toggle={(path) => setOpen({ ...open, [path]: !open[path] })} actions={actions} />
         )}
       </div>
     </div>
@@ -81,40 +93,90 @@ function Branch({
   depth,
   open,
   toggle,
-  onOpen
+  actions
 }: {
   folder: Folder
   depth: number
   open: Record<string, boolean>
   toggle: (path: string) => void
-  onOpen: (bookmark: Bookmark) => void
+  actions: RowActions
 }) {
   return (
     <>
       {folder.folders.map((child) => {
-        const Chevron = open[child.path] ? ChevronDown : ChevronRight
+        const id = JSON.stringify(child.path)
+        const Chevron = open[id] ? ChevronDown : ChevronRight
         return (
-          <div key={child.path}>
-            <button className="bookmark-folder" style={{ paddingLeft: 6 + depth * 12 }} onClick={() => toggle(child.path)}>
-              <Chevron size={14} />
-              <span className="title">{child.name}</span>
-            </button>
-            {open[child.path] && <Branch folder={child} depth={depth + 1} open={open} toggle={toggle} onOpen={onOpen} />}
+          <div key={id}>
+            <div className="bookmark-row folder">
+              <button className="bookmark" style={{ paddingLeft: 6 + depth * 12 }} aria-expanded={open[id] === true} onClick={() => toggle(id)}>
+                <Chevron size={14} />
+                <span className="title">{child.name}</span>
+              </button>
+              <button
+                className="icon delete"
+                aria-label={`Delete folder ${child.name}`}
+                title="Delete folder"
+                onClick={() => window.snowy.bookmarkFolderRemove(child.path)}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+            {open[id] && <Branch folder={child} depth={depth + 1} open={open} toggle={toggle} actions={actions} />}
           </div>
         )
       })}
-      {folder.items.map((bookmark, index) => (
-        <Row key={`${index}:${bookmark.url}`} bookmark={bookmark} onOpen={onOpen} depth={depth} />
+      {folder.items.map((bookmark) => (
+        <Row key={keyOf(bookmark)} bookmark={bookmark} actions={actions} depth={depth} />
       ))}
     </>
   )
 }
 
-function Row({ bookmark, onOpen, depth }: { bookmark: Bookmark; onOpen: (bookmark: Bookmark) => void; depth: number }) {
+function Row({ bookmark, actions, depth }: { bookmark: Bookmark; actions: RowActions; depth: number }) {
+  const key = keyOf(bookmark)
+  if (actions.editing === key) return <EditForm bookmark={bookmark} onDone={() => actions.edit(null)} />
   return (
-    <button className="bookmark" style={{ paddingLeft: 6 + depth * 12 }} title={bookmark.url} onClick={() => onOpen(bookmark)}>
-      <Globe size={14} />
-      <span className="title">{bookmark.title}</span>
-    </button>
+    <div className="bookmark-row">
+      <button className="bookmark" style={{ paddingLeft: 6 + depth * 12 }} title={bookmark.url} onClick={() => actions.open(bookmark)}>
+        <Globe size={14} />
+        <span className="title">{bookmark.title}</span>
+      </button>
+      <button className="icon" aria-label={`Edit ${bookmark.title}`} title="Edit" onClick={() => actions.edit(key)}>
+        <Pencil size={13} />
+      </button>
+      <button className="icon delete" aria-label={`Delete ${bookmark.title}`} title="Delete" onClick={() => window.snowy.bookmarkRemove(key)}>
+        <Trash2 size={13} />
+      </button>
+    </div>
+  )
+}
+
+/** Enter or Save keeps the change. Escape or Cancel drops it. A refused address leaves the form open. */
+function EditForm({ bookmark, onDone }: { bookmark: Bookmark; onDone: () => void }) {
+  const [title, setTitle] = useState(bookmark.title)
+  const [url, setUrl] = useState(bookmark.url)
+  return (
+    <form
+      className="bookmark-edit"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !composing(e)) onDone()
+      }}
+      onSubmit={(e) => {
+        e.preventDefault()
+        void window.snowy.bookmarkEdit(keyOf(bookmark), title, url).then((saved) => saved && onDone())
+      }}
+    >
+      <input autoFocus aria-label="Title" value={title} maxLength={200} onFocus={(e) => e.target.select()} onChange={(e) => setTitle(e.target.value)} />
+      <input aria-label="Address" value={url} spellCheck={false} onChange={(e) => setUrl(e.target.value)} />
+      <div className="buttons">
+        <button type="button" onClick={onDone}>
+          Cancel
+        </button>
+        <button type="submit" className="save">
+          Save
+        </button>
+      </div>
+    </form>
   )
 }

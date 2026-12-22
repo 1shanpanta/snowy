@@ -1,0 +1,199 @@
+/**
+ * A fake Electron for tests that run the real main process. It copies what Electron 45 does: a
+ * session emits session-created once, a destroyed page leaves `view.webContents` undefined,
+ * `app.quit()` emits before-quit at once, and a window that closes emits closed.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { EventEmitter } from 'node:events'
+
+export type FakeElectron = {
+  dir: string
+  app: any
+  ipc: Map<string, (...args: any[]) => any>
+  windows: any[]
+  views: any[]
+  sessions: Map<string, any>
+  /** Every menu that popped up. */
+  menus: any[]
+  appMenu: any[]
+  /** Every message box that was shown. */
+  boxes: any[]
+  response: number
+  openPaths: string[]
+  clearStorage: () => Promise<void>
+  quits: number
+}
+
+/** Call before each start of the app. */
+export function resetFake(fake: FakeElectron, dir: string): void {
+  fake.app?.removeAllListeners()
+  Object.assign(fake, {
+    dir,
+    ipc: new Map(),
+    windows: [],
+    views: [],
+    sessions: new Map(),
+    menus: [],
+    appMenu: [],
+    boxes: [],
+    response: 1,
+    openPaths: [],
+    clearStorage: async () => undefined,
+    quits: 0
+  })
+}
+
+export function fakeElectron(fake: FakeElectron) {
+  let nextId = 1
+
+  const sessionOf = (partition: string) => {
+    let found = fake.sessions.get(partition)
+    if (!found) {
+      found = Object.assign(new EventEmitter(), {
+        request: null as any,
+        check: null as any,
+        setPermissionRequestHandler: (fn: any) => (found.request = fn),
+        setPermissionCheckHandler: (fn: any) => (found.check = fn),
+        clearStorageData: () => fake.clearStorage()
+      })
+      fake.sessions.set(partition, found)
+      app.emit('session-created', found)
+    }
+    return found
+  }
+
+  class WebContents extends EventEmitter {
+    id = nextId++
+    loaded: string[] = []
+    sent: [string, unknown][] = []
+    destroyed = false
+    focused = 0
+    openHandler: any
+    navigationHistory = {
+      goBack: () => undefined,
+      goForward: () => undefined,
+      getActiveIndex: () => 0,
+      getEntryAtIndex: () => ({ title: '' })
+    }
+    debugger = Object.assign(new EventEmitter(), {
+      attach: () => undefined,
+      detach: () => undefined,
+      isAttached: () => false,
+      sendCommand: async () => ({})
+    })
+    constructor(readonly session: any) {
+      super()
+    }
+    loadURL = async (url: string) => void this.loaded.push(url)
+    getURL = () => this.loaded.at(-1) ?? ''
+    getTitle = () => 'page'
+    getZoomFactor = () => 1
+    isDestroyed = () => this.destroyed
+    isCurrentlyAudible = () => false
+    setAudioMuted = () => undefined
+    setWindowOpenHandler = (fn: any) => void (this.openHandler = fn)
+    focus = () => void this.focused++
+    reload = () => undefined
+    capturePage = async () => ({ isEmpty: () => true })
+    send = (channel: string, value: unknown) => void this.sent.push([channel, value])
+    close = () => {
+      this.destroyed = true
+      this.emit('destroyed')
+    }
+  }
+
+  class WebContentsView {
+    private page: WebContents
+    visible = false
+    constructor(readonly options: any) {
+      this.page = new WebContents(sessionOf(options.webPreferences.partition))
+      fake.views.push(this)
+    }
+    get webContents() {
+      return this.page.destroyed ? undefined : this.page
+    }
+    setVisible = (visible: boolean) => void (this.visible = visible)
+    setBounds = () => undefined
+  }
+
+  class BrowserWindow extends EventEmitter {
+    webContents = new WebContents(sessionOf('default'))
+    contentView = Object.assign(new EventEmitter(), { addChildView: () => undefined, removeChildView: () => undefined })
+    destroyed = false
+    file = ''
+    query: any
+    constructor(readonly options: any) {
+      super()
+      fake.windows.push(this)
+    }
+    loadFile = async (file: string, extra?: { query: unknown }) => {
+      this.file = file
+      this.query = extra?.query
+    }
+    loadURL = async (url: string) => void (this.file = url)
+    getContentBounds = () => ({ x: 0, y: 0, width: 1280, height: 800 })
+    getBounds = () => this.getContentBounds()
+    setBounds = () => undefined
+    setIgnoreMouseEvents = () => undefined
+    setAlwaysOnTop = () => undefined
+    setVisibleOnAllWorkspaces = () => undefined
+    isDestroyed = () => this.destroyed
+    isVisible = () => false
+    isMinimized = () => false
+    show = () => undefined
+    showInactive = () => undefined
+    hide = () => undefined
+    close = () => this.destroy()
+    destroy = () => {
+      if (this.destroyed) return
+      this.destroyed = true
+      this.emit('closed')
+    }
+  }
+
+  const app: any = Object.assign(new EventEmitter(), {
+    commandLine: { appendSwitch: () => undefined },
+    getPath: (name: string) => (name === 'userData' ? fake.dir : `${fake.dir}/${name}`),
+    getAppPath: () => fake.dir,
+    getVersion: () => '0.0.0',
+    isPackaged: false,
+    requestSingleInstanceLock: () => true,
+    whenReady: async () => undefined,
+    dock: { setBadge: () => undefined, bounce: () => undefined },
+    quit: () => {
+      // The cap ends a quit loop, which would freeze the test run.
+      if (++fake.quits < 100) app.emit('before-quit', { preventDefault: () => undefined })
+    }
+  })
+  fake.app = app
+
+  return {
+    app,
+    BrowserWindow,
+    WebContentsView,
+    ipcMain: Object.assign(new EventEmitter(), {
+      on: (channel: string, fn: any) => void fake.ipc.set(channel, fn),
+      off: () => undefined,
+      handle: (channel: string, fn: any) => void fake.ipc.set(channel, fn)
+    }),
+    session: { fromPartition: sessionOf },
+    dialog: {
+      showMessageBoxSync: (_parent: unknown, options: unknown) => {
+        fake.boxes.push(options)
+        return fake.response
+      },
+      showMessageBox: async (_parent: unknown, options: unknown) => {
+        fake.boxes.push(options)
+        return { response: fake.response }
+      },
+      showOpenDialog: async () => ({ canceled: fake.openPaths.length === 0, filePaths: fake.openPaths })
+    },
+    Menu: {
+      setApplicationMenu: (menu: any) => void (fake.appMenu = menu),
+      buildFromTemplate: (items: any[]) => Object.assign([...items], { popup: () => void fake.menus.push(items) })
+    },
+    clipboard: { writeText: () => undefined },
+    shell: { showItemInFolder: () => undefined, openExternal: () => undefined },
+    nativeImage: {}
+  }
+}

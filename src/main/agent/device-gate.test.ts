@@ -89,6 +89,8 @@ beforeEach(async () => {
       host,
       grants: new GrantStore(),
       saveGrants: () => undefined,
+      stops: { paused: false, clients: [] },
+      saveStops: () => undefined,
       confirmConnect: async () => true,
       confirmWrite: async (request) => {
         asked.push(request)
