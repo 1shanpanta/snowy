@@ -39,6 +39,7 @@ vi.mock('./agent/server', () => ({
       mentions: () => server.mentions,
       recipeRuns: () => [],
       sharedWith: (tabId: string) => server.shared.get(tabId) ?? [],
+      activeClients: (tabId: string) => server.shared.get(tabId) ?? [],
       setPaused: () => undefined,
       dropProfile: (id: string) => {
         server.dropped.push(id)
@@ -366,6 +367,32 @@ describe('the size of a page', () => {
     await start()
     ipc('mention-open', 'm')
     expect(viewOn(B).attached).toEqual(pageArea)
+  })
+})
+
+describe('the logs of a page', () => {
+  it('are read from the view of the tab', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    server.shared.set('a', ['bot'])
+    const page = viewOn(A).webContents
+    page.emit('console-message', { level: 'error', message: 'boom', sourceId: '', lineNumber: 0 })
+    page.session.completed({ webContentsId: page.id, method: 'GET', resourceType: 'xhr', statusCode: 404, url: B })
+    expect(host().readLog('a', 'bot', 'console', false)).toEqual({ entries: [{ level: 'error', text: 'boom' }], more: 0 })
+    expect(host().readLog('a', 'bot', 'network', false)).toEqual({
+      entries: [{ method: 'GET', type: 'xhr', status: 404, url: B }],
+      more: 0
+    })
+  })
+
+  it('do not load a sleeping tab', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'b')
+    expect(host().readLog('a', 'bot', 'console', false)).toEqual({ entries: [], more: 0 })
+    expect(viewOn(A)).toBeUndefined()
+    expect(state().tabs[0]?.sleeping).toBe(true)
   })
 })
 

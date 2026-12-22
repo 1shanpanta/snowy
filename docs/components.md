@@ -37,6 +37,7 @@
 | `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
 | `grants.ts` | Grants with hashed keys. |
 | `stops.ts` | Reads what the user stopped before the last quit. |
+| `page-log.ts` | Console messages and requests of each page. An agent reads only those from a time it could use the tab. |
 | `session.ts` | One connection: its profiles, the tabs of its session and the shared tabs. |
 | `pointer.ts` | Events for the pointer overlay. |
 | `inbox.ts`, `selector.ts` | What the user sent to an agent, and the CSS selector of a picked element. |
@@ -81,6 +82,7 @@
 ## Tools
 
 - **Tabs:** `list_profiles`, `list_tabs`, `new_tab`, `close_tab`, `navigate`, `read_page`, `get_page_text`, `find`, `screenshot`, `click`, `type`.
+- **Debug:** `console_log`, `network_log`.
 - **Files:** `attached_files`, `read_attachment`, `upload_file`, `last_download`.
 - **The user:** `ask_user`, `request_secret`, `wait_for_signin`, `inbox`, `mention`.
 - **Recipes:** `recipe_list`, `recipe_get`, `recipe_step`.

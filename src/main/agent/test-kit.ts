@@ -6,6 +6,7 @@ import type { WebContents } from 'electron'
 import { lineSplitter } from '../../shared/socket'
 import type { WireResponse } from '../../shared/tools'
 import { GrantStore } from './grants'
+import { PageLogs } from './page-log'
 import { startAgentServer, type AgentServer, type ServerDeps } from './server'
 import type { Host } from './tools'
 
@@ -63,6 +64,15 @@ export class FakePage extends EventEmitter {
   calls: { method: string; params: Record<string, unknown> | undefined }[] = []
   scrollY = 0
   screenScale = 1
+  /** The request listeners snowy put on the session of the page. */
+  completed?: (details: object) => void
+  errored?: (details: object) => void
+  session = {
+    webRequest: {
+      onCompleted: (fn: (details: object) => void) => void (this.completed = fn),
+      onErrorOccurred: (fn: (details: object) => void) => void (this.errored = fn)
+    }
+  }
   outlineDelay = 0
   isDestroyed = () => false
   isLoading = () => false
@@ -187,6 +197,7 @@ export class Rig {
   spaces = [{ id: 'a', name: 'A' }]
   tabs: FakeTab[] = [{ id: 'tab', profile: 'a', owner: null }]
   grants = new GrantStore()
+  logs = new PageLogs()
   agents!: AgentServer
   private opened = 0
   dir = mkdtempSync('/tmp/snowy-test-')
@@ -195,6 +206,7 @@ export class Rig {
   async start(deps: Partial<ServerDeps> = {}): Promise<this> {
     const host = {
       wc: () => this.page.wc,
+      readLog: (_id: string, ...read: [string, 'console' | 'network', boolean]) => this.logs.read(this.page.wc, ...read),
       profiles: () => this.spaces,
       tabs: (ids: Iterable<string>) => {
         const wanted = new Set(ids)

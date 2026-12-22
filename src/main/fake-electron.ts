@@ -63,7 +63,12 @@ export function fakeElectron(fake: FakeElectron) {
         check: null as any,
         setPermissionRequestHandler: (fn: any) => (found.request = fn),
         setPermissionCheckHandler: (fn: any) => (found.check = fn),
-        clearStorageData: () => fake.clearStorage()
+        clearStorageData: () => fake.clearStorage(),
+        completed: null as any,
+        webRequest: {
+          onCompleted: (fn: any) => (found.completed = fn),
+          onErrorOccurred: () => undefined
+        }
       })
       fake.sessions.set(partition, found)
       app.emit('session-created', found)
