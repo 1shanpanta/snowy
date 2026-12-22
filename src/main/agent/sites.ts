@@ -3,7 +3,7 @@ const GUARDED: { label: string; domains: string[] }[] = [
   { label: 'Instagram', domains: ['instagram.com'] },
   { label: 'TikTok', domains: ['tiktok.com'] },
   { label: 'X', domains: ['x.com', 'twitter.com'] },
-  { label: 'Meta', domains: ['facebook.com', 'messenger.com', 'threads.net', 'whatsapp.com'] },
+  { label: 'Meta', domains: ['facebook.com', 'messenger.com', 'threads.net', 'threads.com', 'whatsapp.com'] },
   { label: 'LinkedIn', domains: ['linkedin.com'] },
   { label: 'Google account', domains: ['accounts.google.com', 'myaccount.google.com'] },
   { label: 'Apple ID', domains: ['appleid.apple.com', 'account.apple.com', 'idmsa.apple.com'] }
@@ -15,7 +15,8 @@ export type SiteFacts = { host: string; guard: string | null }
 export function siteFacts(url: string): SiteFacts {
   let host = ''
   try {
-    host = new URL(url).hostname.toLowerCase()
+    // A trailing dot names the same site.
+    host = new URL(url).hostname.toLowerCase().replace(/\.+$/, '')
   } catch {
     return { host: '', guard: null }
   }
