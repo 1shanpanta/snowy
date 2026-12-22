@@ -112,6 +112,9 @@ export function fakeElectron(fake: FakeElectron) {
   class WebContentsView {
     private page: WebContents
     visible = false
+    bounds = { x: 0, y: 0, width: 0, height: 0 }
+    /** The size the view had when it joined the window. */
+    attached: { width: number; height: number } | null = null
     constructor(readonly options: any) {
       this.page = new WebContents(sessionOf(options.webPreferences.partition))
       this.page.backgroundThrottling = options.webPreferences.backgroundThrottling ?? true
@@ -121,12 +124,19 @@ export function fakeElectron(fake: FakeElectron) {
       return this.page.destroyed ? undefined : this.page
     }
     setVisible = (visible: boolean) => void (this.visible = visible)
-    setBounds = () => undefined
+    setBounds = (bounds: WebContentsView['bounds']) => void (this.bounds = bounds)
+    getBounds = () => this.bounds
   }
 
   class BrowserWindow extends EventEmitter {
     webContents = new WebContents(sessionOf('default'))
-    contentView = Object.assign(new EventEmitter(), { addChildView: () => undefined, removeChildView: () => undefined })
+    contentView = Object.assign(new EventEmitter(), {
+      addChildView: (view: WebContentsView) => {
+        const { width, height } = view.bounds
+        view.attached = { width, height }
+      },
+      removeChildView: () => undefined
+    })
     destroyed = false
     visible = false
     fullScreen = false

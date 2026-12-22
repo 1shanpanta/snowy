@@ -94,7 +94,8 @@ sequenceDiagram
 
 - An agent tab opens in the background. It stays in the window, parked off screen, because Chromium drops mouse input for a hidden view.
 - snowy attaches the Chrome debugger only while one action runs. Then it detaches.
-- A parked tab that reports a width under 100 pixels gets a 1280x800 viewport for the action.
+- A view gets its size before it joins the window, so the page has it at load. An agent tab gets 1280x800. A tab of the user gets the page area.
+- A parked view keeps its size. The page takes the size of the page area when the user opens the tab.
 - The pointer overlay shows only when the user looks at an agent tab.
 - An agent tab starts muted. The user can unmute it.
 - A close hides the window while an agent is in use: connected, or a call in the last 10 minutes. snowy shows it again when it becomes the active app.

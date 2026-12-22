@@ -14,7 +14,6 @@ type Send = (method: string, params?: object) => Promise<any> // eslint-disable-
  */
 export type Confirm = (send: Send) => Promise<void>
 
-const AGENT_VIEWPORT = { width: 1280, height: 800 }
 const TEXT_MAX = 20_000
 const chains = new Map<number, Promise<unknown>>()
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -30,17 +29,6 @@ export function withCdp<T>(wc: WebContents, fn: (send: Send) => Promise<T>): Pro
     emitAgentEvent(wc, { kind: 'busy', on: true })
     try {
       const send: Send = (method, params) => debuggerApi.sendCommand(method, params)
-      // A parked agent tab can report a zero-size viewport, where no click can hit anything.
-      // The override ends with this session when the debugger detaches.
-      const size = await send('Runtime.evaluate', { expression: 'innerWidth', returnByValue: true })
-      if (Number(size.result?.value) < 100) {
-        await send('Emulation.setDeviceMetricsOverride', {
-          width: AGENT_VIEWPORT.width,
-          height: AGENT_VIEWPORT.height,
-          deviceScaleFactor: 1,
-          mobile: false
-        })
-      }
       return await fn(send)
     } finally {
       if (debuggerApi.isAttached()) debuggerApi.detach()
@@ -115,16 +103,19 @@ export const SHOT_STEPS = [
 export async function screenshotPage(wc: WebContents): Promise<{ image: string; width: number; height: number }> {
   return withCdp(wc, async (send) => {
     const metrics = (await send('Page.getLayoutMetrics')) as {
+      visualViewport: { clientWidth: number }
       cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
     }
     // The clip counts from the top of the document, so it starts where the page is scrolled to.
     const { pageX: x, pageY: y, clientWidth: width, clientHeight: height } = metrics.cssVisualViewport
+    // Chromium captures screen pixels, so a retina screen gives a picture twice the reported size.
+    const density = metrics.visualViewport.clientWidth / (width * wc.getZoomFactor())
     for (const { quality, scale } of SHOT_STEPS) {
       const shot = (await send('Page.captureScreenshot', {
         format: 'jpeg',
         quality,
         fromSurface: true,
-        clip: { x, y, width, height, scale }
+        clip: { x, y, width, height, scale: scale / density }
       })) as { data: string }
       if (shot.data.length <= MAX_IMAGE_BASE64) {
         return { image: shot.data, width: Math.round(width * scale), height: Math.round(height * scale) }

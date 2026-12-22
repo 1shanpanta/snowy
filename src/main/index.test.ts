@@ -237,6 +237,29 @@ it('makes an agent tab that takes no focus and opens no dialog', async () => {
   expect(viewOn(B).options.webPreferences).toMatchObject({ focusOnNavigation: false, disableDialogs: true })
 })
 
+describe('the size of a page', () => {
+  const agentSize = { width: 1280, height: 800 }
+  const pageArea = { width: 1040, height: 752 }
+
+  it('is set before an agent tab joins the window, and fits the window once the user opens it', async () => {
+    await start()
+    const id = host().newTab('personal', B, 'bot')!
+    expect(viewOn(B).attached).toEqual(agentSize)
+    expect(viewOn(B).bounds).toMatchObject({ ...agentSize, x: -1480 })
+    ipc('activate', id)
+    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: 240 })
+    ipc('home', true)
+    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: -1240 })
+  })
+
+  it('is the page area for a tab of the user that loads behind', async () => {
+    server.mentions = [{ id: 'm', profile: 'personal', url: A, links: [{ url: B }] }]
+    await start()
+    ipc('mention-open', 'm')
+    expect(viewOn(B).attached).toEqual(pageArea)
+  })
+})
+
 it('says why a sleeping tab is not recorded', async () => {
   putTabs(saved('a', A))
   await start()
