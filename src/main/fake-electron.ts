@@ -152,6 +152,7 @@ export function fakeElectron(fake: FakeElectron) {
   }
 
   const app: any = Object.assign(new EventEmitter(), {
+    name: 'snowy',
     commandLine: { appendSwitch: () => undefined },
     getPath: (name: string) => (name === 'userData' ? fake.dir : `${fake.dir}/${name}`),
     getAppPath: () => fake.dir,
