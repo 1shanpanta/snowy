@@ -12,6 +12,7 @@
 | `src/main/palette.ts` | The Cmd+K window. |
 | `src/main/overlay.ts` | The agent pointer window. |
 | `persist.ts` | Saves and restores the user's tabs. Sets a damaged file aside. |
+| `per-frame.ts` | Limits the state messages to one for each frame. |
 | `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs. |
 | `local.ts` | Finds the repo and branch behind a localhost port. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |

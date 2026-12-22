@@ -234,15 +234,19 @@ export async function callTool(
     }
     case 'read_page': {
       const { wc } = tabArg()
-      return { url: wc.getURL(), title: wc.getTitle(), outline: hideSecrets(wc, await readOutline(wc)) }
+      // The read waits for a page that loads, so the address and title are taken after it.
+      const outline = hideSecrets(wc, await readOutline(wc))
+      return { url: wc.getURL(), title: wc.getTitle(), outline }
     }
     case 'get_page_text': {
       const { wc } = tabArg()
-      return { url: wc.getURL(), text: await pageText(wc) }
+      const text = await pageText(wc)
+      return { url: wc.getURL(), text }
     }
     case 'screenshot': {
       const { wc } = tabArg()
-      return { url: wc.getURL(), title: wc.getTitle(), ...(await screenshotPage(wc)) }
+      const shot = await screenshotPage(wc)
+      return { url: wc.getURL(), title: wc.getTitle(), ...shot }
     }
     case 'find': {
       const { wc } = tabArg()

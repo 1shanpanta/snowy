@@ -51,9 +51,13 @@ flowchart LR
 ## State flow
 
 1. Main holds the state in `TabStore` (`src/main/store.ts`). It has no Electron imports, so tests run it alone.
-2. Main sends `AppState` to the window on every change (`emit()` in `src/main/index.ts`).
+2. Main sends `AppState` to the window on a change (`emit()` in `src/main/index.ts`), at most once a frame (`per-frame.ts`).
 3. The window sends small events back through the preload API (`window.snowy`).
 4. Main checks the sender and the arguments of every event before it acts.
+
+## Sleeping tabs
+
+A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.
 
 ## Agent door
 

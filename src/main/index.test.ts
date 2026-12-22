@@ -195,6 +195,54 @@ describe('a page that calls window.close()', () => {
   })
 })
 
+describe('a tab that wakes from sleep', () => {
+  const LOCAL = 'http://localhost:5173/'
+  /** Tab a goes from one page to another, then sleeps behind tab b. */
+  async function sleepOn(first: string, second: string) {
+    putTabs(saved('a', first), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('navigate', 'a', second)
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(state().tabs[0]!.sleeping).toBe(true)
+  }
+  const woken = () => fake.views.at(-1).webContents
+
+  it('gets its history back and loads nothing twice', async () => {
+    await sleepOn(A, 'https://a.com/second')
+    ipc('activate', 'a')
+    await settle()
+    expect(woken().loaded).toEqual([A, 'https://a.com/second'])
+    expect(woken().reloads).toBe(0)
+  })
+  it('asks the server again for an agent, before the agent can read', async () => {
+    await sleepOn(A, 'https://a.com/second')
+    const page = host().wc('a') as unknown as { loaded: string[] }
+    expect(page.loaded).toEqual([A, 'https://a.com/second', 'https://a.com/second'])
+  })
+  it('asks a local server again after the page is back', async () => {
+    await sleepOn(LOCAL, `${LOCAL}second`)
+    ipc('activate', 'a')
+    expect(woken().reloads).toBe(0)
+    await settle()
+    expect(woken().reloads).toBe(1)
+  })
+})
+
+it('sends one state for many changes in one frame', async () => {
+  putTabs(saved('a', A))
+  await start()
+  ipc('activate', 'a')
+  vi.advanceTimersByTime(100)
+  const states = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'state')
+  const before = states().length
+  for (let n = 0; n < 50; n++) viewOn(A).webContents.emit('page-title-updated', {}, `Title ${n}`)
+  vi.advanceTimersByTime(100)
+  expect(states().length - before).toBe(2)
+  expect(states().at(-1)[1].tabs[0].title).toBe('Title 49')
+})
+
 describe('a tab of the user that an agent works in', () => {
   it('does not fall asleep right after the agent reads it', async () => {
     putTabs(saved('a', A), saved('b', B))

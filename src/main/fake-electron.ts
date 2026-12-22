@@ -79,9 +79,13 @@ export function fakeElectron(fake: FakeElectron) {
     navigationHistory = {
       goBack: () => undefined,
       goForward: () => undefined,
-      getActiveIndex: () => 0,
-      getEntryAtIndex: () => ({ title: '' })
+      length: () => this.loaded.length,
+      getActiveIndex: () => this.loaded.length - 1,
+      getAllEntries: () => this.loaded.map((url) => ({ url, title: '' })),
+      getEntryAtIndex: () => ({ title: '' }),
+      restore: async ({ entries }: { entries: { url: string }[] }) => void (this.loaded = entries.map((entry) => entry.url))
     }
+    reloads = 0
     debugger = Object.assign(new EventEmitter(), {
       attach: () => undefined,
       detach: () => undefined,
@@ -100,7 +104,7 @@ export function fakeElectron(fake: FakeElectron) {
     setAudioMuted = () => undefined
     setWindowOpenHandler = (fn: any) => void (this.openHandler = fn)
     focus = () => void this.focused++
-    reload = () => undefined
+    reload = () => void this.reloads++
     capturePage = async () => ({ isEmpty: () => true })
     send = (channel: string, value: unknown) => void this.sent.push([channel, value])
     close = () => {
