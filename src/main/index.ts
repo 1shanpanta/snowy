@@ -1,5 +1,5 @@
 import {
-  app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView,
+  app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session, shell, WebContentsView,
   type NavigationEntry, type Rectangle, type Size, type WebContents
 } from 'electron'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,6 +15,7 @@ import { eligibleAgents } from './agent/inbox'
 import { loadRecipes } from './agent/recipes'
 import { loadStops } from './agent/stops'
 import { agentCommand } from '../shared/agents'
+import { blockClip, parseBlocks } from '../shared/blocks'
 import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
 import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
 import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
@@ -974,10 +975,17 @@ function wireIpc(): void {
     const { kind, text } = reply as { kind?: unknown; text?: unknown }
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
-  ipcMain.handle('question-copy', (e, id) => {
+  // The page names a question and a block. Main builds the content from the question's own text.
+  ipcMain.handle('question-copy', async (e, id, block) => {
     const question = fromChrome(e) && isStr(id) ? agentServer?.questions().find((q) => q.id === id) : undefined
     if (!question) return false
-    clipboard.writeText(question.text)
+    if (block === undefined) {
+      clipboard.writeText(question.text)
+      return true
+    }
+    const found = typeof block === 'number' ? parseBlocks(question.text)[block] : undefined
+    if (!found || found.kind === 'text') return false
+    await clipboard.write([new ClipboardItem(blockClip(found))])
     return true
   })
   // The page names an agent and a step. Main builds the text, so the page cannot put its own text on the clipboard.

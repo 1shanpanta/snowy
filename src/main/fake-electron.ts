@@ -21,6 +21,8 @@ export type FakeElectron = {
   boxes: any[]
   response: number
   openPaths: string[]
+  /** Every write to the clipboard. */
+  copied: unknown[]
   clearStorage: () => Promise<void>
   quits: number
   /** True once a quit was not prevented. */
@@ -42,6 +44,7 @@ export function resetFake(fake: FakeElectron, dir: string): void {
     boxes: [],
     response: 1,
     openPaths: [],
+    copied: [],
     clearStorage: async () => undefined,
     quits: 0,
     quitting: false,
@@ -241,7 +244,13 @@ export function fakeElectron(fake: FakeElectron) {
       setApplicationMenu: (menu: any) => void (fake.appMenu = menu),
       buildFromTemplate: (items: any[]) => Object.assign([...items], { popup: () => void fake.menus.push(items) })
     },
-    clipboard: { writeText: () => undefined },
+    clipboard: {
+      writeText: (text: string) => void fake.copied.push({ text }),
+      write: async (items: { data: unknown }[]) => void fake.copied.push(...items.map((item) => item.data))
+    },
+    ClipboardItem: class {
+      constructor(readonly data: unknown) {}
+    },
     shell: { showItemInFolder: () => undefined, openExternal: () => undefined },
     nativeImage: {}
   }

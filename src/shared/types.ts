@@ -126,8 +126,11 @@ export type SnowyApi = {
   /** Gives the keyboard to the page of the tab in front. */
   focusPage(): void
   answerQuestion(id: string, reply: Reply): void
-  /** Puts the text of an open question on the clipboard. Gives false when the question is gone. */
-  copyQuestion(id: string): Promise<boolean>
+  /**
+   * Puts the text of an open question on the clipboard, or one code block or table of it, named by its
+   * place in `parseBlocks`. Gives false when the question or the block is gone.
+   */
+  copyQuestion(id: string, block?: number): Promise<boolean>
   /** Opens the page of the newer release in the default browser. */
   openUpdate(): void
   /** Whether the user's terminal finds the snowy command of this app. */

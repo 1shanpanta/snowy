@@ -13,6 +13,7 @@ const server = vi.hoisted(() => ({
   deps: null as any,
   agents: [] as any[],
   mentions: [] as any[],
+  questions: [] as any[],
   /** Tab id to the agents that may use it. */
   shared: new Map<string, string[]>(),
   deviceStops: 0,
@@ -34,7 +35,7 @@ vi.mock('./agent/server', () => ({
     server.deps = deps
     return {
       agents: () => server.agents,
-      questions: () => [],
+      questions: () => server.questions,
       mentions: () => server.mentions,
       recipeRuns: () => [],
       sharedWith: (tabId: string) => server.shared.get(tabId) ?? [],
@@ -102,7 +103,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] })
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'snowy-main-')))
   resetFake(fake, dir)
-  Object.assign(server, { deps: null, agents: [], mentions: [], shared: new Map(), deviceStops: 0, dropped: [], dropFails: false })
+  Object.assign(server, {
+    deps: null, agents: [], mentions: [], questions: [], shared: new Map(), deviceStops: 0, dropped: [], dropFails: false
+  })
   put('spaces.json', [
     { id: 'personal', name: 'Personal' },
     { id: 'work', name: 'Work' }
@@ -760,6 +763,17 @@ it('drops the repo label when a tab moves to another port and the lookup fails',
   viewOn('http://localhost:3000/').webContents.emit('did-navigate', {}, 'http://localhost:5000/')
   await settle()
   expect(state().tabs[0]?.source).toBeNull()
+})
+
+it('copies a question, or one block of it, from the text of the question only', async () => {
+  const text = 'Run this?\n```\nnpm test\n```'
+  server.questions = [{ id: 'q', client: 'bot', text, options: [], askedAt: 0 }]
+  await start()
+  expect([await ipc('question-copy', 'q'), await ipc('question-copy', 'q', 1)]).toEqual([true, true])
+  expect(fake.copied).toEqual([{ text }, { 'text/plain': 'npm test' }])
+  // A plain text block, a place past the end, a number as text and an unknown question.
+  for (const args of [['q', 0], ['q', 2], ['q', '1'], ['gone', 1]]) expect(await ipc('question-copy', ...args)).toBe(false)
+  expect(fake.copied).toHaveLength(2)
 })
 
 describe('deleted spaces', () => {
