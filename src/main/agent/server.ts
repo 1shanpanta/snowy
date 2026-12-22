@@ -34,18 +34,6 @@ const MAX_SESSIONS = 32
 // Refuses '', which stands for a hello with no session id.
 const SESSION_ID = /^[A-Za-z0-9._-]{1,100}$/
 
-/** The sites the agent's tabs are on, so the card shows where a write window would reach. */
-function tabSites(tabs: { url: string }[]): string[] {
-  const hosts = tabs.map((tab) => {
-    try {
-      return new URL(tab.url).hostname
-    } catch {
-      return ''
-    }
-  })
-  return [...new Set(hosts.filter(Boolean))]
-}
-
 /**
  * Adds the sites one call shows the agent to `read`, the newest last: the site of its tab, and those its
  * reply names. `reply` is absent before the call runs.
@@ -115,7 +103,7 @@ export type WriteRequest = {
   what: string
   sites: string[]
   minutes: number
-  /** The guarded site this approval covers, or null for an ordinary window. */
+  /** The guarded site this approval covers, or null when it covers the one host in `sites`. */
   guard: string | null
   /** The name of the device this approval covers, or null for a window on tabs. */
   device: string | null
@@ -130,7 +118,7 @@ export type ConnectOrigin = { cwd: string; parent: string }
 type SessionState = {
   /** The tabs it opened. */
   scope: Set<string>
-  /** One for tabs, one per guarded site and one per device, so an approval never reaches another. */
+  /** One per ordinary host, guarded site, link target and device, so an approval never reaches another. */
   gates: Map<string, WriteGate>
 }
 
@@ -139,7 +127,7 @@ type ClientState = {
   shared: Set<string>
   /** By session id, the least recently used first. */
   sessions: Map<string, SessionState>
-  /** By the same keys as the gates. All `open` gates share one. */
+  /** By the same keys as the gates, but all `act` gates share one, and so do all `open` gates. */
   turns: Map<string, Turns>
   /** The sites the agent has read. Per client, because a caller picks its session id. */
   read: Set<string>
@@ -455,10 +443,12 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         return allowed
       }
       let approval: ActivityEntry['approval']
-      const requireWrite: RequireWrite = async (describe, guard) => {
-        approval = await gateFor(guard ? `site ${guard}` : 'tabs').require(async () => {
+      const requireWrite: RequireWrite = async (describe, { host, guard }) => {
+        // One queue for all ordinary hosts, so a denial cannot be dodged with another host.
+        const gate = guard ? gateFor(`site ${guard}`) : gateFor(`act ${host}`, 'act')
+        approval = await gate.require(async () => {
           const what = await describe()
-          const sites = guard ? [guard] : tabSites(deps.host.tabs(current.tabs))
+          const sites = [guard ?? host].filter(Boolean)
           return approve({ what, sites, guard, device: null, from: null })
         })
       }
@@ -473,8 +463,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         const { host, guard } = siteFacts(url)
         const from = [...state.read].filter((site) => site !== host).reverse()
         if (from.length === 0) return
-        // With a write window the agent can already type into an ordinary site.
-        if (!guard && session.gates.get('tabs')?.open) {
+        // With a write window for the target the agent can already type the data there.
+        if (!guard && session.gates.get(`act ${host}`)?.open) {
           approval = 'window'
           return
         }

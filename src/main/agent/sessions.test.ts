@@ -104,16 +104,6 @@ describe('write approvals of two sessions', () => {
     expect(cards).toHaveLength(2)
   })
 
-  it('list the sites of the calling session, shared tabs included', async () => {
-    const a = await join('a')
-    const tabA = await open(a, 'https://mine.test/')
-    await open(await join('b'), 'https://theirs.test/')
-    rig.tabs.push({ id: 'user', profile: 'a', owner: null, url: 'https://shared.test/' })
-    rig.agents.setShared('bot', 'user', true)
-    await click(a, tabA)
-    expect(cards[0]?.sites).toEqual(['mine.test', 'shared.test'])
-  })
-
   it('show one card at a time, and a denial refuses the waiting session and a new one for 30 s', async () => {
     answer = null
     const { a, b, tabA, tabB } = await pair()
@@ -177,6 +167,95 @@ describe('write approvals of two sessions', () => {
     void click(b, tabB)
     await tick(20)
     expect(rig.page.writes).toHaveLength(1)
+  })
+})
+
+describe('a write approval', () => {
+  const B = 'https://b.test/'
+  const ok = { ok: true }
+
+  async function agent() {
+    const live = await join()
+    return { live, tab: await open(live) }
+  }
+  const named = () => cards.map((card) => card.sites)
+
+  it('covers the host of the page, and no other', async () => {
+    const { live, tab } = await agent()
+    await open(live, B)
+    await click(live, tab)
+    await click(live, tab)
+    expect(cards).toHaveLength(1)
+    rig.page.url = B
+    expect(await click(live, tab)).toMatchObject(ok)
+    expect(named()).toEqual([['a.test'], ['b.test']])
+    expect(cards[1]?.what).toBe('Click "Field 7" on b.test')
+    rig.page.url = 'https://a.test/other'
+    expect(await click(live, tab)).toMatchObject(ok)
+    expect(cards).toHaveLength(2)
+  })
+
+  it('names the host it covers when the page moves before the card opens', async () => {
+    const { live, tab } = await agent()
+    rig.page.outlineDelay = 30
+    const call = click(live, tab)
+    await tick(10)
+    rig.page.url = B
+    await call
+    expect(cards[0]).toMatchObject({ what: 'Click "Field 7" on a.test', sites: ['a.test'] })
+  })
+
+  it('names no site for a page with no host', async () => {
+    rig.page.url = 'about:blank'
+    const { live, tab } = await agent()
+    await click(live, tab)
+    expect(cards[0]).toMatchObject({ what: 'Click "Field 7" on this page', sites: [] })
+  })
+
+  it('keeps every ordinary host quiet for 30 s after a denial, but no guarded site', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { live, tab } = await agent()
+    answer = false
+    await click(live, tab)
+    answer = true
+    rig.page.url = B
+    expect(await click(live, tab)).toMatchObject(refused)
+    rig.page.url = 'https://www.instagram.com/'
+    expect(await click(live, tab)).toMatchObject(ok)
+    vi.setSystemTime(Date.now() + 31_000)
+    rig.page.url = B
+    expect(await click(live, tab)).toMatchObject(ok)
+    expect(named()).toEqual([['a.test'], ['Instagram'], ['b.test']])
+  })
+
+  it('is asked once for two clicks on one host at the same time', async () => {
+    answer = null
+    const { live, tab } = await agent()
+    const both = Promise.all([click(live, tab), click(live, tab)])
+    await tick()
+    held[0]!(true)
+    expect(await both).toMatchObject([ok, ok])
+    expect(cards).toHaveLength(1)
+  })
+
+  it('is asked in turn for two hosts at the same time', async () => {
+    answer = null
+    const { live, tab } = await agent()
+    const first = click(live, tab)
+    await tick()
+    rig.page.url = B
+    const second = click(live, tab)
+    await tick()
+    expect(cards).toHaveLength(1)
+    // The fake has one page for all, so it goes back to the site of each call before the answer.
+    rig.page.url = 'https://a.test/'
+    held[0]!(true)
+    expect(await first).toMatchObject(ok)
+    rig.page.url = B
+    await tick()
+    held[1]!(true)
+    expect(await second).toMatchObject(ok)
+    expect(named()).toEqual([['a.test'], ['b.test']])
   })
 })
 
