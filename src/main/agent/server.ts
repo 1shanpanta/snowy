@@ -184,15 +184,19 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const waits = new WaitBoard(() => deps.onChange())
   const mentions = new MentionBoard(() => deps.onChange())
   const runs = new RecipeRuns(() => deps.onChange())
-  const activity = new Map<string, { step: string | null; lastAt: number }>()
+  /** `steps` holds one line per call that runs, the newest last. */
+  const activity = new Map<string, { steps: string[]; lastAt: number }>()
   const stopped = new Set(deps.stops.clients)
   const saveStops = () => deps.saveStops({ paused, clients: [...stopped] })
   const inbox = new Inbox()
   const attachments = new AttachmentStore()
 
-  const note = (client: string, step: string | null) => {
-    activity.set(client, { step, lastAt: Date.now() })
+  /** Marks the client as active now, and returns its running steps. */
+  const note = (client: string): string[] => {
+    const steps = activity.get(client)?.steps ?? []
+    activity.set(client, { steps, lastAt: Date.now() })
     deps.onChange()
+    return steps
   }
 
   const stateFor = (client: string): ClientState => {
@@ -331,7 +335,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         if (stopped.has(grant.client)) return fail('This agent was stopped by the user. The user can resume it in snowy.')
         const state = stateFor(grant.client)
         link.current = new AgentSession(randomUUID(), grant.client, new Set(grant.profiles), state.scope)
-        note(grant.client, null)
+        note(grant.client)
         return { id: request.id, ok: true, result: { client: grant.client, profiles: grant.profiles } }
       }
       const current = link.current
@@ -390,7 +394,10 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           state.secretOpen = false
         }
       }
-      note(current.client, stepText(request.tool, args.data))
+      const step = stepText(request.tool, args.data)
+      const steps = note(current.client)
+      steps.push(step)
+      deps.onChange()
       let result: unknown
       try {
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
@@ -417,7 +424,9 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           }
         })
       } finally {
-        note(current.client, null)
+        steps.splice(steps.indexOf(step), 1)
+        // A revoked client has no activity left to update.
+        if (activity.get(current.client)?.steps === steps) note(current.client)
       }
       const bulky = request.tool === 'screenshot' || request.tool === 'device_screenshot'
       if (request.tool !== 'action_status' && !bulky) state.results.put(actionId, result)
@@ -517,7 +526,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
               client: grant.client,
               profiles: grant.profiles,
               connected: live.has(grant.client),
-              step: activity.get(grant.client)?.step ?? null,
+              step: activity.get(grant.client)?.steps.at(-1) ?? null,
               tabs: deps.host.tabs(clients.get(grant.client)?.scope ?? []).length,
               lastAt: activity.get(grant.client)?.lastAt ?? 0,
               stopped: stopped.has(grant.client),

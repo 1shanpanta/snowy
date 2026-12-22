@@ -220,8 +220,12 @@ export async function callTool(
     }
     case 'close_tab': {
       const { id } = tabArg()
+      // The scope also holds tabs the user shared. An agent closes only what it opened.
+      if (host.tabs([id])[0]?.owner !== session.client || !host.closeTab(id)) {
+        return { closed: false, reason: 'This agent did not open that tab, so it stays open and shared.' }
+      }
       session.scope.delete(id)
-      return { closed: host.closeTab(id) }
+      return { closed: true }
     }
     case 'navigate': {
       const { wc } = tabArg()
@@ -351,7 +355,9 @@ export async function callTool(
       return { items: takeInbox() }
     case 'mention': {
       // The server checked the shape against the tool schema.
-      const prepared = prepareMention(args as MentionInput, session.profiles)
+      // A space the user deleted is never the default.
+      const granted = host.profiles().filter((profile) => session.profiles.has(profile.id))
+      const prepared = prepareMention(args as MentionInput, new Set(granted.map((profile) => profile.id)))
       if (!prepared.ok) throw new ToolError(prepared.error)
       const { id, profile } = mention(prepared.draft)
       return { id, profile }

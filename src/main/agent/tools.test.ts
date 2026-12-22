@@ -1,0 +1,50 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Rig, tick } from './test-kit'
+
+let rig: Rig
+beforeEach(async () => {
+  rig = await new Rig().start()
+})
+afterEach(() => rig.stop())
+
+describe('close_tab', () => {
+  it.each([
+    ['of the user', null],
+    ['of another agent', 'other-agent']
+  ])('leaves a shared tab %s open and shared, and says so', async (_whose, owner) => {
+    rig.tabs = [{ id: 'tab', profile: 'a', owner }]
+    const live = await rig.agent()
+    expect(await live.send('close_tab', { tabId: 'tab' })).toMatchObject({
+      result: { closed: false, reason: expect.stringContaining('stays open') }
+    })
+    expect(rig.tabs).toHaveLength(1)
+    expect(rig.agents.sharedWith('tab')).toEqual(['bot'])
+  })
+
+  it('closes a tab the agent opened', async () => {
+    rig.tabs = [{ id: 'tab', profile: 'a', owner: 'bot' }]
+    const live = await rig.agent()
+    expect(await live.send('close_tab', { tabId: 'tab' })).toMatchObject({ result: { closed: true } })
+    expect(rig.agents.sharedWith('tab')).toEqual([])
+  })
+})
+
+describe('mention', () => {
+  it('puts a mention without a space in one that still exists', async () => {
+    rig.spaces = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]
+    const live = await rig.agent()
+    rig.spaces = [{ id: 'b', name: 'B' }]
+    const made = await live.send('mention', { kind: 'pr', label: 'Fix login', url: 'https://github.com/a/b/pull/1' })
+    expect(made).toMatchObject({ ok: true, result: { profile: 'b' } })
+  })
+})
+
+describe('the step Home shows', () => {
+  it('stays on the call that still runs after another call of the agent ends', async () => {
+    const live = await rig.agent()
+    void live.send('ask_user', { question: 'Deploy?' })
+    await tick()
+    await live.send('list_tabs')
+    expect(rig.agents.agents()[0]?.step).toBe('asking you a question')
+  })
+})
