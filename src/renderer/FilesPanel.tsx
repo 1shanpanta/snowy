@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, File, FolderPlus, FolderSearch, Search, X } from 'lucide-react'
+import { LIST_LIMIT } from '../shared/files'
 import type { FileEntry } from '../shared/types'
 import './files.css'
 
@@ -39,11 +40,11 @@ export default function FilesPanel() {
     )
   }
 
-  const search = async (text: string) => {
+  const search = async (text: string, folders = roots) => {
     setQuery(text)
     const ticket = ++latest.current
     if (!text.trim()) return setHits(null)
-    const lists = await Promise.all(roots.map((root) => window.snowy.filesSearch(root, text)))
+    const lists = await Promise.all(folders.map((root) => window.snowy.filesSearch(root, text)))
     // A root inside another root finds the same file twice.
     if (ticket === latest.current) setHits([...new Map(lists.flat().map((hit) => [hit.path, hit])).values()])
   }
@@ -63,7 +64,12 @@ export default function FilesPanel() {
         <button
           className="icon"
           aria-label="Add folder"
-          onClick={() => void window.snowy.filesAddRoot().then(setRoots)}
+          onClick={() =>
+            void window.snowy.filesAddRoot().then((next) => {
+              setRoots(next)
+              if (query.trim()) void search(query, next)
+            })
+          }
         >
           <FolderPlus size={14} />
         </button>
@@ -137,7 +143,7 @@ type BranchProps = {
 
 function Branch(props: BranchProps) {
   const { entries, depth, hinted, loaded, open, toggle, onMenu } = props
-  return entries.map((entry) => {
+  const rows = entries.map((entry) => {
     const Chevron = open[entry.path] ? ChevronDown : ChevronRight
     const hint = hinted ? folderOf(entry.path) : undefined
     return (
@@ -175,4 +181,12 @@ function Branch(props: BranchProps) {
       </div>
     )
   })
+  return (
+    <>
+      {rows}
+      {!hinted && entries.length === LIST_LIMIT && (
+        <p className="panel-empty">Only the first {LIST_LIMIT} are here. Search to find the rest.</p>
+      )}
+    </>
+  )
 }

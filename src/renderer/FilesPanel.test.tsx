@@ -31,6 +31,21 @@ describe('FilesPanel', () => {
     expect(byClass(page.container, 'file').map((row) => row.getAttribute('title'))).not.toContain('/d/snowy/a.png')
   })
 
+  it('searches a folder that is added during a search', async () => {
+    filesApi(['/a'], { filesSearch: async (root: string) => (root === '/b' ? [file('/b/x')] : []), filesAddRoot: async () => ['/a', '/b'] })
+    const page = await mount(<FilesPanel />)
+    await page.act(() => propsOf(findAll(page.container, (n) => n.nodeName === 'INPUT')[0]!).onChange(type('x')))
+    await page.act(() => propsOf(findAll(page.container, (n) => n.getAttribute('aria-label') === 'Add folder')[0]!).onClick(event()))
+    expect(byClass(page.container, 'file')).toHaveLength(1)
+  })
+
+  it('says that a long folder is cut', async () => {
+    filesApi(['/d'], { filesList: async () => Array.from({ length: 500 }, (_, i) => file(`/d/${i}`)) })
+    const page = await mount(<FilesPanel />)
+    await page.act(() => propsOf(byClass(page.container, 'root-name')[0]!).onClick(event()))
+    expect(page.container.textContent).toContain('Only the first 500')
+  })
+
   it('opens a folder that a search found', async () => {
     const filesList = vi.fn(async () => [file('/d/project/readme.md')])
     filesApi(['/d'], { filesSearch: async () => [file('/d/project', true)], filesList })
