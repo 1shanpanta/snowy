@@ -1,0 +1,517 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AppState } from '../shared/types'
+import type { ServerDeps } from './agent/server'
+import { resetFake, type FakeElectron } from './fake-electron'
+
+/** Runs the real main process on a fake Electron, with a stand-in for the agent server. */
+const fake = vi.hoisted(() => ({}) as FakeElectron)
+const server = vi.hoisted(() => ({
+  deps: null as any,
+  agents: [] as any[],
+  mentions: [] as any[],
+  /** Tab id to the agents that may use it. */
+  shared: new Map<string, string[]>(),
+  /** Spaces whose agent access was cut. */
+  dropped: [] as string[],
+  dropFails: false
+}))
+
+vi.mock('electron', async () => (await import('./fake-electron')).fakeElectron(fake))
+vi.mock('./devices/ipc', () => ({ startDevices: () => ({ stop: () => undefined }) }))
+vi.mock('./local', () => ({
+  lookupLocal: async (port: number) => {
+    if (port !== 3000) throw new Error('Command failed: /usr/sbin/lsof')
+    return { repo: 'shop', branch: 'main' }
+  }
+}))
+vi.mock('./agent/server', () => ({
+  startAgentServer: async (deps: ServerDeps) => {
+    server.deps = deps
+    return {
+      agents: () => server.agents,
+      questions: () => [],
+      mentions: () => server.mentions,
+      recipeRuns: () => [],
+      sharedWith: (tabId: string) => server.shared.get(tabId) ?? [],
+      setPaused: () => undefined,
+      dropProfile: (id: string) => {
+        server.dropped.push(id)
+        if (server.dropFails) throw new Error('disk full')
+      },
+      stop: () => undefined
+    }
+  }
+}))
+
+const A = 'https://a.com/'
+const B = 'https://b.com/'
+const saved = (id: string, url: string, profileId = 'personal') => ({
+  id,
+  profileId,
+  groupId: `${profileId}-main`,
+  url,
+  title: id,
+  favicon: null
+})
+
+let dir: string
+const file = (name: string) => join(dir, name)
+const put = (name: string, value: unknown) => writeFileSync(file(name), typeof value === 'string' ? value : JSON.stringify(value))
+const putTabs = (...tabs: ReturnType<typeof saved>[]) =>
+  put('tabs.json', { version: 1, groups: [], tabs, activeTabId: tabs.at(-1)?.id ?? null })
+
+const settle = async () => {
+  for (let n = 0; n < 20; n++) await new Promise((resolve) => setImmediate(resolve))
+}
+const main = () => fake.windows[0]
+const ipc = (channel: string, ...args: unknown[]) => fake.ipc.get(channel)!({ sender: main().webContents }, ...args)
+const state = (): AppState => ipc('state')
+const viewOn = (url: string) => fake.views.find((view) => view.webContents?.loaded.includes(url))
+const host = () => (server.deps as ServerDeps).host
+const notices = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'notice')
+
+/** Starts the app on what is in the data folder. Call it again for a restart. */
+async function start(): Promise<void> {
+  if (fake.windows.length) {
+    fake.app.emit('before-quit', { preventDefault: () => undefined })
+    resetFake(fake, dir)
+  }
+  vi.resetModules()
+  await import('./index')
+  await settle()
+  main().webContents.emit('did-finish-load')
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] })
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'snowy-main-')))
+  resetFake(fake, dir)
+  Object.assign(server, { deps: null, agents: [], mentions: [], shared: new Map(), dropped: [], dropFails: false })
+  put('spaces.json', [
+    { id: 'personal', name: 'Personal' },
+    { id: 'work', name: 'Work' }
+  ])
+})
+afterEach(async () => {
+  fake.app.emit('before-quit', { preventDefault: () => undefined })
+  await settle()
+  vi.useRealTimers()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('Home and Devices', () => {
+  it('stays on Home when an agent closes the tab the user looked at before', async () => {
+    putTabs(saved('a', A))
+    await start()
+    const id = host().newTab('personal', B, 'bot')!
+    ipc('activate', id)
+    ipc('home', true)
+    host().closeTab(id)
+    expect(state().home).toBe(true)
+  })
+
+  it('stays on Home when a tab closes or a space is deleted, and the next tab stays asleep', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('close', 'b')
+    ipc('space-delete', 'work')
+    await settle()
+    expect(state()).toMatchObject({ home: true, tabs: [{ id: 'a', sleeping: true }] })
+  })
+
+  it.each([
+    ['Home', 'home'],
+    ['Devices', 'devices-open']
+  ])('loads the active tab when %s closes right after a start', async (_name, channel) => {
+    putTabs(saved('a', A))
+    await start()
+    ipc(channel, true)
+    ipc(channel, false)
+    expect(viewOn(A)?.visible).toBe(true)
+  })
+
+  it('shows the page of an address typed over Home', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('home', true)
+    ipc('navigate', 'a', B)
+    expect(state().home).toBe(false)
+    expect(viewOn(B)?.visible).toBe(true)
+  })
+
+  it('ends inspect mode when Devices opens', async () => {
+    server.agents = [{ client: 'bot', profiles: ['personal'], stopped: false }]
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('inspect-toggle')
+    await settle()
+    expect(state().inspect.phase).toBe('picking')
+    ipc('devices-open', true)
+    expect(state().inspect.phase).toBe('off')
+  })
+
+  it('neither sends nor points at a tab that Devices covers', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('devices-open', true)
+    ipc('inspect-toggle')
+    fake.appMenu
+      .find((menu) => menu.label === 'File')
+      .submenu.find((item: any) => item.label === 'Send Tab to Agent')
+      .click()
+    await settle()
+    expect(notices().map(([, text]: [string, string]) => text)).toEqual(['Open a tab to point at', 'Open a tab to send'])
+  })
+})
+
+describe('a page that calls window.close()', () => {
+  it('closes its tab, and the sleep timer goes on', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('activate', 'b')
+    viewOn(A).webContents.close()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['b'])
+    expect(() => vi.advanceTimersByTime(30_000)).not.toThrow()
+  })
+})
+
+describe('a tab of the user that an agent works in', () => {
+  it('does not fall asleep right after the agent reads it', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(29_000)
+    const page = host().wc('a')!
+    vi.advanceTimersByTime(1_000)
+    expect(page.isDestroyed()).toBe(false)
+  })
+
+  it.each([
+    ['a call runs', { step: 'wait', waiting: null }],
+    ['the agent waits for a sign-in', { step: null, waiting: 'signin' }]
+  ])('does not fall asleep while %s', async (_name, work) => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'b')
+    const page = host().wc('a')!
+    server.shared.set('a', ['bot'])
+    server.agents = [{ client: 'bot', profiles: ['personal'], stopped: false, ...work }]
+    vi.advanceTimersByTime(20 * 60_000)
+    expect(page.isDestroyed()).toBe(false)
+  })
+})
+
+it('opens a popup of a background tab behind the page the user reads', async () => {
+  putTabs(saved('a', A), saved('b', B))
+  await start()
+  ipc('activate', 'b')
+  host().wc('a')
+  viewOn(A).webContents.openHandler({ url: 'https://popup.com/' })
+  expect(state().activeTabId).toBe('b')
+  expect(viewOn('https://popup.com/')).toBeDefined()
+})
+
+it('makes an agent tab that takes no focus and opens no dialog', async () => {
+  await start()
+  host().newTab('personal', B, 'bot')
+  expect(viewOn(B).options.webPreferences).toMatchObject({ focusOnNavigation: false, disableDialogs: true })
+})
+
+it('says why a sleeping tab is not recorded', async () => {
+  putTabs(saved('a', A))
+  await start()
+  ipc('recording:toggle')
+  expect(notices()).toEqual([['notice', 'Open the tab to record it']])
+})
+
+describe('closing the main window', () => {
+  it('quits, even with an approval card open', async () => {
+    await start()
+    void (server.deps as ServerDeps).confirmWrite(
+      { client: 'bot', what: 'Click', sites: [], minutes: 10, guard: null, device: null },
+      new AbortController().signal
+    )
+    main().destroy()
+    expect(fake.quits).toBe(1)
+  })
+
+  it('saves the recording that runs', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('recording:toggle')
+    await settle()
+    const encoder = fake.windows.at(-1)
+    main().destroy()
+    expect(encoder.webContents.sent.map(([channel]: [string]) => channel)).toContain('recorder:stop')
+    encoder.destroy()
+    await settle()
+  })
+})
+
+describe('a saved file that cannot be used', () => {
+  const onDisk = (name: string) => readFileSync(file(name), 'utf8')
+
+  it('keeps the tabs of every space when spaces.json is cut off', async () => {
+    put('spaces.json', '[{"id":"personal","na')
+    putTabs(saved('a', A), saved('w', B, 'work'))
+    await start()
+    expect(onDisk('spaces.json.bad')).toBe('[{"id":"personal","na')
+    await start()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a', 'w'])
+  })
+
+  it('keeps a bookmarks.json that is cut off, and tells the user', async () => {
+    const cut = '{"version":1,"bookmarks":[{"title":"Old","url":"https://old.test/"'
+    put('bookmarks.json', cut)
+    put('tabs.json', 'x')
+    await start()
+    expect(onDisk('bookmarks.json.bad')).toBe(cut)
+    expect(notices()).toEqual([
+      ['notice', 'Could not read tabs.json and bookmarks.json. The old file is kept with .bad at the end.']
+    ])
+  })
+})
+
+it('keeps a Files folder on a disk that is not mounted', async () => {
+  const away = '/Volumes/snowy-not-mounted/work'
+  put('files-roots.json', [away])
+  fake.openPaths = [dir]
+  await start()
+  await ipc('files:add-root')
+  expect(JSON.parse(readFileSync(file('files-roots.json'), 'utf8'))).toEqual([away, dir])
+})
+
+describe('the address of a tab', () => {
+  const ZIP = 'https://a.com/big.zip'
+
+  async function download(page: any, url: string): Promise<void> {
+    const item = {
+      getURLChain: () => [url],
+      getURL: () => url,
+      getFilename: () => 'big.zip',
+      setSavePath: () => undefined,
+      once: () => undefined
+    }
+    page.session.emit('will-download', {}, item, page)
+    await settle()
+  }
+
+  async function shownPage(): Promise<any> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    page.emit('did-navigate', {}, A)
+    return page
+  }
+
+  it('changes only when the page arrives, so a download leaves it alone', async () => {
+    const page = await shownPage()
+    ipc('navigate', 'a', ZIP)
+    await download(page, ZIP)
+    expect(state().tabs.map((tab) => tab.url)).toEqual([A])
+    page.emit('did-navigate', {}, B)
+    expect(state().tabs[0]?.url).toBe(B)
+  })
+
+  it('does not keep the title of the page before', async () => {
+    const page = await shownPage()
+    page.emit('page-title-updated', {}, 'First page')
+    page.emit('did-navigate', {}, B)
+    expect(state().tabs[0]?.title).toBe('')
+  })
+
+  it('is what the user asked for when the first load fails', async () => {
+    await start()
+    ipc('open', A, 'personal', 'personal-main', false)
+    ipc('navigate', state().activeTabId, B)
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(B)
+  })
+
+  it('goes back when an address typed for a sleeping tab is a download', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('navigate', 'a', ZIP)
+    await download(viewOn(ZIP).webContents, ZIP)
+    expect(state().tabs.map((tab) => tab.url)).toEqual([A])
+  })
+
+  it('closes a new tab whose first load is a download, and does not offer it again', async () => {
+    const page = await shownPage()
+    page.openHandler({ url: ZIP })
+    await download(viewOn(ZIP).webContents, ZIP)
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a'])
+    expect(state().activeTabId).toBe('a')
+    expect(state().closedCount['personal']).toBe(0)
+  })
+
+  it.each([
+    [0, true],
+    [1, false]
+  ])('asks before a page with unsaved work is left (answer %i)', async (response, leaves) => {
+    const page = await shownPage()
+    fake.response = response
+    const preventDefault = vi.fn()
+    page.emit('will-prevent-unload', { preventDefault })
+    expect(preventDefault).toHaveBeenCalledTimes(leaves ? 1 : 0)
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it('leaves such a page of an agent tab without a question', async () => {
+    await start()
+    host().newTab('personal', B, 'bot')
+    const preventDefault = vi.fn()
+    viewOn(B).webContents.emit('will-prevent-unload', { preventDefault })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(fake.boxes).toEqual([])
+  })
+})
+
+it('tells the window which space to use when no tab is open', async () => {
+  putTabs(saved('a', A), saved('w', B, 'work'))
+  await start()
+  ipc('activate', 'w')
+  ipc('close', 'w')
+  expect(state()).toMatchObject({ activeTabId: null, activeProfileId: 'work' })
+})
+
+it('lists every open tab in the command bar, with a long address cut', async () => {
+  const many = Array.from({ length: 70 }, (_, i) => saved(`t${i}`, `https://site${i}.com/${'x'.repeat(1000)}`))
+  putTabs(...many)
+  await start()
+  fake.appMenu
+    .find((menu) => menu.label === 'File')
+    .submenu.find((item: any) => item.label === 'Command Bar')
+    .click()
+  const { tabs } = JSON.parse(fake.windows.at(-1).query.data)
+  expect(tabs).toHaveLength(70)
+  expect(tabs[0].url.length).toBeLessThan(1000)
+})
+
+it('does not offer to delete the last space', async () => {
+  put('spaces.json', [{ id: 'personal', name: 'Personal' }])
+  await start()
+  ipc('space-menu', 'personal')
+  expect(fake.menus.at(-1)[0].enabled).toBe(false)
+})
+
+it('shows a sleeping tab that a mention loads as awake', async () => {
+  putTabs(saved('a', A), saved('b', B))
+  server.mentions = [
+    { id: 'm', client: 'bot', at: 0, kind: 'pr', label: 'PR', url: B, profile: 'personal', links: [{ label: 'a', url: A }] }
+  ]
+  await start()
+  ipc('mention-open', 'm')
+  expect(state().tabs.map((tab) => tab.sleeping)).toEqual([false, false])
+})
+
+it('ends the glow of an action that ended while the user was on Home', async () => {
+  await start()
+  const id = host().newTab('personal', B, 'bot')!
+  ipc('activate', id)
+  const { emitAgentEvent } = await import('./agent/pointer')
+  const page = viewOn(B).webContents
+  emitAgentEvent(page, { kind: 'busy', on: true })
+  ipc('home', true)
+  emitAgentEvent(page, { kind: 'busy', on: false })
+  ipc('home', false)
+  const overlay = fake.windows.find((window) => window.file.endsWith('overlay.html'))
+  expect(overlay.webContents.sent.at(-1)).toEqual(['agent-event', { kind: 'busy', on: false }])
+})
+
+it('drops the repo label when a tab moves to another port and the lookup fails', async () => {
+  putTabs(saved('a', 'http://localhost:3000/'))
+  await start()
+  ipc('activate', 'a')
+  await settle()
+  expect(state().tabs[0]?.source).toEqual({ repo: 'shop', branch: 'main' })
+  viewOn('http://localhost:3000/').webContents.emit('did-navigate', {}, 'http://localhost:5000/')
+  await settle()
+  expect(state().tabs[0]?.source).toBeNull()
+})
+
+describe('deleted spaces', () => {
+  it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
+    await start()
+    fake.clearStorage = () => new Promise<void>(() => undefined)
+    ipc('space-delete', 'work')
+    await settle()
+    await start()
+    expect(state().profiles.map((profile) => profile.id)).toEqual(['personal'])
+    ipc('space-add', 'Work')
+    expect(state().profiles.at(-1)?.id).toBe('work-2')
+  })
+
+  it('loses its agents and its data, even when the agent access cannot be saved', async () => {
+    await start()
+    const wipe = vi.fn(async () => undefined)
+    fake.clearStorage = wipe
+    server.dropFails = true
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    ipc('space-delete', 'work')
+    await settle()
+    logged.mockRestore()
+    expect(server.dropped).toEqual(['work'])
+    expect(wipe).toHaveBeenCalled()
+  })
+})
+
+describe('web page permissions', () => {
+  const request = (page: any, permission: string, details: object = {}) =>
+    new Promise<boolean>((resolve) => page.session.request(page, permission, resolve, { requestingUrl: A, ...details }))
+
+  async function userPage(): Promise<any> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+
+  it('asks the user once per site and keeps the answer', async () => {
+    const page = await userPage()
+    fake.response = 0
+    expect(await request(page, 'media', { mediaTypes: ['video', 'audio'] })).toBe(false)
+    expect(await request(page, 'media', { mediaTypes: ['video'] })).toBe(false)
+    expect(fake.boxes.map((box) => box.message)).toEqual([`Allow https://a.com to use your camera and use your microphone?`])
+  })
+
+  it('grants what the user allowed, to the request and to the check', async () => {
+    const page = await userPage()
+    expect(page.session.check(page, 'geolocation', A, {})).toBe(false)
+    expect(await request(page, 'geolocation')).toBe(true)
+    expect(page.session.check(page, 'geolocation', A, {})).toBe(true)
+    expect(page.session.check(page, 'geolocation', B, {})).toBe(false)
+  })
+
+  it('allows fullscreen without a question', async () => {
+    const page = await userPage()
+    expect(await request(page, 'fullscreen')).toBe(true)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('refuses a permission it has no words for, without a question', async () => {
+    const page = await userPage()
+    expect(await request(page, 'hid')).toBe(false)
+    expect(await request(page, 'storage-access')).toBe(true)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('gives the tab of an agent nothing that needs a question', async () => {
+    await userPage()
+    host().newTab('personal', B, 'bot')
+    const page = viewOn(B).webContents
+    expect(await request(page, 'media', { mediaTypes: ['video'] })).toBe(false)
+    expect(await request(page, 'openExternal', { externalURL: 'mailto:x@a.com' })).toBe(false)
+    expect(page.session.check(page, 'notifications', B, {})).toBe(false)
+    expect(fake.boxes).toEqual([])
+  })
+})

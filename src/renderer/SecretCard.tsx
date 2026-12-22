@@ -5,6 +5,8 @@ import type { PromptData } from '../shared/types'
 
 type Secret = Extract<PromptData, { kind: 'secret' }>
 
+const MAX_FIELD = 60
+
 export default function SecretCard({ data }: { data: Secret }) {
   const [value, setValue] = useState('')
   const onKeyDown = (e: KeyboardEvent) => {
@@ -14,6 +16,9 @@ export default function SecretCard({ data }: { data: Secret }) {
     e.preventDefault()
     if (value) window.snowyPrompt.submitSecret(value)
   }
+  // The page names the field, so a long name must not push the site out of sight. Cut by character, not code unit.
+  const name = Array.from(data.field)
+  const field = name.length > MAX_FIELD ? `${name.slice(0, MAX_FIELD).join('')}...` : data.field
   return (
     <main className="card" onKeyDown={onKeyDown}>
       <header>
@@ -23,7 +28,7 @@ export default function SecretCard({ data }: { data: Secret }) {
       <dl>
         <dt>For</dt>
         <dd>
-          {data.field} on {data.site}
+          {field} on {data.site}
         </dd>
         <dt>Called</dt>
         <dd>{data.label}</dd>

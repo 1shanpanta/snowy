@@ -2,6 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { AppState, SnowyApi } from '../shared/types'
 import { devicesApi } from './devices'
 
+// The window mounts its notice listener late, so a notice sent at start waits here for it.
+let early: string | undefined
+const keepEarly = (_e: unknown, text: string) => (early = text)
+ipcRenderer.on('notice', keepEarly)
+
 const api: SnowyApi = {
   getState: () => ipcRenderer.invoke('state'),
   onState(cb) {
@@ -67,6 +72,9 @@ const api: SnowyApi = {
   onNotice(cb) {
     const handler = (_e: unknown, text: string) => cb(text)
     ipcRenderer.on('notice', handler)
+    ipcRenderer.off('notice', keepEarly)
+    if (early !== undefined) cb(early)
+    early = undefined
     return () => ipcRenderer.removeListener('notice', handler)
   }
 }

@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react'
 import { Crosshair } from 'lucide-react'
 import type { InspectState } from '../shared/types'
+import { composing } from './ime'
 
 /** The toolbar switch for inspect mode. Cmd+Shift+I does the same. */
 export function InspectButton({ inspect, disabled }: { inspect: InspectState; disabled: boolean }) {
@@ -42,7 +43,7 @@ function NoteForm({ target }: { target: string }) {
         maxLength={500}
         placeholder="Add a note for the agent. Enter sends, Esc cancels."
         onKeyDown={(e) => {
-          if (e.key === 'Escape') window.snowy.toggleInspect()
+          if (e.key === 'Escape' && !composing(e)) window.snowy.toggleInspect()
         }}
       />
     </form>

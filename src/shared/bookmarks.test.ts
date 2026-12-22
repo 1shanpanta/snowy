@@ -45,6 +45,10 @@ describe('changing saved bookmarks', () => {
     expect(editBookmark([home], keyOf(work), 'x', work.url)).toHaveProperty('error')
   })
 
+  it('refuses an address that is too long once it is encoded, so a saved bookmark is never lost on restart', () => {
+    expect(editBookmark(list, keyOf(work), 'x', `https://a.example/?q=${'あ'.repeat(600)}`)).toHaveProperty('error')
+  })
+
   it('keeps a folder with a slash in its name apart from nested folders', () => {
     expect(keyOf({ ...work, folder: ['a/b'] })).not.toBe(keyOf({ ...work, folder: ['a', 'b'] }))
   })
@@ -83,6 +87,11 @@ describe('parseChromiumBookmarks', () => {
 
   it('drops a javascript: bookmarklet', () => {
     expect(parseChromiumBookmarks(CHROMIUM).some((b) => b.url.startsWith('javascript:'))).toBe(false)
+  })
+
+  it('cuts a long title before an emoji and not through it', () => {
+    const file = { roots: { bookmark_bar: { children: [{ type: 'url', name: `${'a'.repeat(199)}😀`, url: 'https://a.example/' }] } } }
+    expect(parseChromiumBookmarks(JSON.stringify(file))[0]?.title).toBe('a'.repeat(199))
   })
 
   it('gives an empty list for bad JSON or a file with no roots', () => {

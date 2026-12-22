@@ -11,6 +11,8 @@ export default function ReviewQueue({ mentions, names }: { mentions: Mention[]; 
   const index = Math.max(0, queue.findIndex((mention) => mention.id === pickedId))
   const current = queue[index]
   if (!current) return null
+  // Pinned as soon as it shows, also before the first Previous or Next.
+  if (current.id !== pickedId) setPickedId(current.id)
   const move = (step: number) => setPickedId(queue[index + step]?.id ?? current.id)
 
   return (

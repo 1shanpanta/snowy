@@ -23,7 +23,9 @@ export const parseCwd = (out: string): string | null => {
 /** `execFile` runs the program directly, with no shell. A non-zero exit is an answer. A missing program or a timeout is an error. */
 export const runProgram: Run = (file, args) =>
   new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: RUN_TIMEOUT_MS, maxBuffer: 1 << 16 }, (error, stdout) => {
+    // An app started from Finder has no locale, and lsof then escapes every non-ASCII folder name.
+    const env = { ...process.env, LC_ALL: 'en_US.UTF-8' }
+    execFile(file, args, { env, timeout: RUN_TIMEOUT_MS, maxBuffer: 1 << 16 }, (error, stdout) => {
       if (!error) return resolve(stdout)
       return typeof error.code === 'number' ? resolve(null) : reject(error)
     })

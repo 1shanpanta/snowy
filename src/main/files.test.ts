@@ -27,6 +27,14 @@ describe('listDir', () => {
     const names = (await listDir(root)).map((entry) => entry.name)
     expect(names).toEqual(['zdir', 'b.txt', 'file2.txt', 'file10.txt'])
   })
+
+  it('keeps folders when a folder has more than 500 files', async () => {
+    for (let i = 0; i < 600; i++) touch(`f${String(i).padStart(3, '0')}.txt`)
+    touch('zfolder', 'a.txt')
+    const entries = await listDir(root)
+    expect(entries).toHaveLength(500)
+    expect(entries[0]?.name).toBe('zfolder')
+  })
 })
 
 describe('searchFiles', () => {
@@ -35,6 +43,19 @@ describe('searchFiles', () => {
     touch('a', 'notes.txt')
     const hits = await searchFiles(root, 'report')
     expect(hits.map((hit) => hit.name)).toEqual(['Quarterly-Report.pdf'])
+  })
+
+  it('finds a name stored decomposed from composed keyboard text, and the other way round', async () => {
+    touch('レポート.pdf'.normalize('NFD'))
+    touch('ガイド.txt'.normalize('NFC'))
+    expect(await searchFiles(root, 'レポート'.normalize('NFC'))).toHaveLength(1)
+    expect(await searchFiles(root, 'ガイド'.normalize('NFD'))).toHaveLength(1)
+  })
+
+  it('returns at most 200 results when a deeper folder is still to be read', async () => {
+    for (let i = 0; i < 1000; i++) touch(`hit${i}.txt`)
+    touch('sub', 'other.txt')
+    expect(await searchFiles(root, 'hit', () => 0)).toHaveLength(200)
   })
 
   it('does not look inside node_modules or dot folders', async () => {
@@ -104,6 +125,10 @@ describe('isInside', () => {
     } finally {
       rmSync(outside, { recursive: true, force: true })
     }
+  })
+
+  it('allows everything below the root folder "/"', async () => {
+    expect(await isInside(['/'], root)).toBe(true)
   })
 
   it('refuses a path that does not exist', async () => {

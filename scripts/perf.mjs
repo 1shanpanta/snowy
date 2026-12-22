@@ -219,6 +219,8 @@ async function main() {
   async function connectAgent(pages) {
     let connected = false
     const connecting = run(process.execPath, [cli, 'connect', CLIENT], { env }).finally(() => (connected = true))
+    // A failure can come while the card is still awaited. The await at the end reports it.
+    connecting.catch(() => undefined)
     // The card closes the moment it is answered, so a failed call on it can mean it is already done.
     await waitFor('the approval card', async () => {
       if (connected) return true

@@ -51,21 +51,30 @@ export function stepTime(current: number, frames: number, fps: number, duration:
 /** What the browser reports for a frame it just showed. */
 export type FrameInfo = { mediaTime: number; presentedFrames: number }
 
+const WHOLE_RATES = [24, 25, 30, 50, 60, 120]
+const ALL_RATES = [24000 / 1001, 30000 / 1001, 60000 / 1001, ...WHOLE_RATES]
+const EXACT_S = 0.00001
+/** WebM keeps frame times in whole milliseconds, so a 30 fps file has gaps of 33 and 34 ms. */
+const ROUNDED_S = 0.0007
+
+const rateNear = (rates: number[], gap: number, slack: number) => rates.find((rate) => Math.abs(1 / rate - gap) < slack)
+
 /**
  * The frame rate from two frames shown one after the other, or null when they were not neighbours
- * (a frame was dropped, or a seek came between) or the rate is not plausible.
+ * (a frame was dropped, or a seek came between) or the rate is not plausible. A gap close to a
+ * common rate gives that rate, so a rounded frame time does not move the frame count.
  */
 export function estimateFps(prev: FrameInfo, next: FrameInfo): number | null {
   const delta = next.mediaTime - prev.mediaTime
   if (next.presentedFrames - prev.presentedFrames !== 1 || delta <= 0) return null
-  const fps = 1 / delta
+  const fps = rateNear(ALL_RATES, delta, EXACT_S) ?? rateNear(WHOLE_RATES, delta, ROUNDED_S) ?? 1 / delta
   return fps >= 5 && fps <= 240 ? fps : null
 }
 
 /** `m:ss.mmm` */
 export function formatClock(seconds: number): string {
-  const total = Math.max(0, seconds)
-  const minutes = Math.floor(total / 60)
-  const rest = total - minutes * 60
-  return `${minutes}:${rest.toFixed(3).padStart(6, '0')}`
+  // A live or unloaded video reports Infinity or NaN. Rounding first carries 59.9996 into the minutes.
+  const ms = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds * 1000)) : 0
+  const minutes = Math.floor(ms / 60_000)
+  return `${minutes}:${((ms - minutes * 60_000) / 1000).toFixed(3).padStart(6, '0')}`
 }
