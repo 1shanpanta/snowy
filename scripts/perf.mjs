@@ -95,6 +95,8 @@ async function cdp(url) {
     if (message.error) call.fail(new Error(message.error.message))
     else call.done(message.result)
   }
+  // The approval card closes while a call to it is open, and that call would wait forever.
+  ws.onclose = () => pending.forEach((call) => call.fail(new Error(`${url} closed`)))
   return {
     send: (method, params = {}) =>
       new Promise((done, fail) => {
