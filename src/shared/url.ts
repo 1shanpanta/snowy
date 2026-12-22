@@ -5,6 +5,8 @@ export const SEARCH = 'https://www.perplexity.ai/search?q='
 const GOOGLE_SEARCH = 'https://www.google.com/search?q='
 const HOSTLIKE = /^(localhost|\[[\da-f:.]+\]|[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+)(:\d+)?([/?#].*)?$/iu
 const IP_ADDRESS = /^(\d{1,3}(\.\d{1,3}){3}|\[.+\])$/
+/** An address snowy does not open. Other words with a colon, such as `std::vector` or `site:a.com`, are a search. */
+const OTHER_SCHEME = /^([a-z][a-z0-9+.-]*:\/\/|(about|blob|facetime|mailto|sms|tel|vbscript|view-source):)\S*$/i
 
 /** Turns address-bar text into a loadable URL. Returns null for blocked schemes. */
 export function toUrl(input: string): string | null {
@@ -14,19 +16,16 @@ export function toUrl(input: string): string | null {
   // A file tab shows its plain path, so a path is a file and never goes to a search site.
   if (/^\/(?!\/)/.test(text)) return new URL(`file://${text.replace(/[%?#]/g, encodeURIComponent)}`).href
   // Before the scheme check, because `host:port` also looks like a scheme.
-  // A decimal number also parses as a short IPv4 address, so it is left out here.
-  const host = /\s/.test(text) || /^\d+\.\d+$/.test(text) ? undefined : HOSTLIKE.exec(text)?.[1]
+  // A decimal or version number also parses as a short IPv4 address, so it is left out here.
+  const host = /\s/.test(text) || /^\d+(\.\d+){1,2}$/.test(text) ? undefined : HOSTLIKE.exec(text)?.[1]
   if (host) {
     const plain = host.toLowerCase() === 'localhost' || IP_ADDRESS.test(host)
     const address = `${plain ? 'http' : 'https'}://${text}`
     if (URL.canParse(address)) return address
-  } else if (/^[a-z][a-z0-9+.-]*:/i.test(text) && (/^(https?|file):/i.test(text) || !/\s/.test(text))) {
-    try {
-      const url = new URL(text)
-      return ['http:', 'https:', 'file:'].includes(url.protocol) ? url.href : null
-    } catch {
-      return null
-    }
+  } else if (/^(https?|file):/i.test(text)) {
+    return URL.canParse(text) ? new URL(text).href : null
+  } else if (OTHER_SCHEME.test(text)) {
+    return null
   }
   return SEARCH + encodeURIComponent(text)
 }
