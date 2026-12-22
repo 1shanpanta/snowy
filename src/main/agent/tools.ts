@@ -163,6 +163,7 @@ export async function callTool(
   const stillAllowed = (tabId: string): void => {
     if (gone.aborted || !session.allows(tabId)) throw new ToolError('The user ended the access. Nothing was done.')
   }
+  const stateOf = (wc: WebContents) => pageState(wc, (outline) => hideSecrets(wc, outline))
   const attached =(name: string): Attachment => {
     const file = attachments.find(name)
     if (!file) throw new ToolError('No attached file has that name. Call attached_files.')
@@ -228,7 +229,7 @@ export async function callTool(
       await pace(site.host, site.guard !== null)
       confirm()
       await clickRef(wc, Number(args['ref']), session.client, confirm)
-      return pageState(wc)
+      return stateOf(wc)
     }
     case 'type': {
       const { id, wc } = tabArg()
@@ -239,7 +240,7 @@ export async function callTool(
       await pace(site.host, site.guard !== null)
       confirm()
       await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client, confirm)
-      return pageState(wc)
+      return stateOf(wc)
     }
     case 'last_download':
       return host.lastDownload(session.client)
@@ -264,7 +265,7 @@ export async function callTool(
       if (outcome === 'gone') throw new ToolError('That element is gone. Call read_page for fresh refs.')
       if (outcome === 'not-a-file-input') throw new ToolError('That element is not a file input.')
       if (outcome === 'not-attached') throw new ToolError('The page did not take the file.')
-      return pageState(wc)
+      return stateOf(wc)
     }
     case 'device_list':
     case 'device_screenshot':
@@ -295,7 +296,9 @@ export async function callTool(
         label: String(args['label'])
       })
       if (value === null) return { filled: false, reason: 'The user did not enter a value.' }
-      if (!(await fillSecret(wc, ref, value, () => stillAllowed(id)))) throw new ToolError('That field takes no focus, so nothing was typed.')
+      if (!(await fillSecret(wc, ref, value, () => stillAllowed(id)))) {
+        throw new ToolError('That field is not an input or takes no focus, so nothing was typed.')
+      }
       return { filled: true }
     }
     case 'wait_for_signin': {

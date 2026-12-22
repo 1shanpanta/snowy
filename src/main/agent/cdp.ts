@@ -143,9 +143,15 @@ async function settle(wc: WebContents): Promise<void> {
   })
 }
 
-/** What an agent needs to confirm an action landed: where the page is and whether its outline changed. */
-export async function pageState(wc: WebContents): Promise<{ url: string; title: string; outlineHash: string }> {
-  const outline = await readOutline(wc)
+/**
+ * What an agent needs to confirm an action landed: where the page is and whether its outline changed.
+ * `hide` takes secrets out first, so the hash cannot be used to guess one.
+ */
+export async function pageState(
+  wc: WebContents,
+  hide: (outline: OutlineEntry[]) => OutlineEntry[]
+): Promise<{ url: string; title: string; outlineHash: string }> {
+  const outline = hide(await readOutline(wc))
   const outlineHash = createHash('sha1').update(JSON.stringify(outline)).digest('hex').slice(0, 8)
   return { url: wc.getURL(), title: wc.getTitle(), outlineHash }
 }
