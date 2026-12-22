@@ -34,7 +34,7 @@ flowchart LR
 | | |
 | --- | --- |
 | **Spaces** | Make your own: work, personal, a side project. Each keeps its own logins and cookies. |
-| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes. Reopen the last 5 closed tabs. |
+| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. |
 | **Command bar** | Cmd+K to search, open a tab, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. |
 | **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |
 | **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, open a folder in Cursor or on GitHub, review a video. |

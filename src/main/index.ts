@@ -1,4 +1,6 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
+import {
+  app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type NavigationEntry, type WebContents
+} from 'electron'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
@@ -121,6 +123,9 @@ let overlay: Overlay
 const palette = new Palette()
 const views = new Map<string, WebContentsView>()
 const lastActive = new Map<string, number>()
+type SleepingHistory = { entries: NavigationEntry[]; index: number }
+/** The history of each sleeping tab, with scroll positions and form text. It stays in memory and never goes to disk. */
+const asleep = new Map<string, SleepingHistory>()
 let shownId: string | null = null
 let quitting = false
 
@@ -350,7 +355,34 @@ function placeOverlay(): void {
 // The overlay hears only about the tab in front, so it can miss the end of an action. Main keeps the state.
 const busyPages = new Set<number>()
 
-function ensureView(id: string): WebContentsView | undefined {
+/**
+ * Gives a new page the history its tab had before it slept, and loads the entry it was on. Chromium
+ * takes that page from its cache, however old it is, and puts back the scroll position and form text.
+ */
+function wake(wc: WebContents, past: SleepingHistory, fresh: boolean): void {
+  const url = past.entries[past.index]?.url ?? ''
+  const restored = wc.navigationHistory.restore(past)
+  // An agent must never read the old copy, so the address loads again at once and the page state is lost.
+  // A reload would stop at the "submit the form again" check on a page that came from a form.
+  if (fresh) {
+    // The load adds an entry after the restored one for the same page, so Back would do nothing once.
+    wc.once('did-navigate', () => {
+      const at = wc.navigationHistory.getActiveIndex()
+      if (at === past.index + 1) wc.navigationHistory.removeEntryAtIndex(past.index)
+    })
+    return void wc.loadURL(url).catch(() => undefined)
+  }
+  restored.then(
+    // A page in development changes while its tab sleeps. A reload after the restore keeps the scroll position.
+    () => {
+      if (localPort(url) !== null && !wc.isDestroyed() && wc.getURL() === url) wc.reload()
+    },
+    () => undefined
+  )
+}
+
+/** `fresh` asks the server again when the tab wakes from sleep. */
+function ensureView(id: string, fresh = false): WebContentsView | undefined {
   const existing = views.get(id)
   if (existing) return existing
   const tab = store.get(id)
@@ -438,7 +470,10 @@ function ensureView(id: string): WebContentsView | undefined {
   views.set(id, view)
   store.update(id, { sleeping: false })
   layout()
-  void wc.loadURL(tab.url).catch(() => undefined)
+  const past = asleep.get(id)
+  asleep.delete(id)
+  if (past) wake(wc, past, fresh)
+  else void wc.loadURL(tab.url).catch(() => undefined)
   return view
 }
 
@@ -503,6 +538,7 @@ function closeTab(id: string, keep = true): void {
   destroyView(id)
   lastActive.delete(id)
   replaced.delete(id)
+  asleep.delete(id)
   if (wasActive) refresh()
   else emit()
 }
@@ -526,6 +562,9 @@ function sleepIdleTabs(): void {
     // A shared tab stays awake while an agent that has it runs a call or waits.
     if (agentServer?.sharedWith(id).some((client) => busy.has(client))) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
+    const history = view.webContents.navigationHistory
+    // A page that never loaded has no history, and wakes with a plain load.
+    if (history.length() > 0) asleep.set(id, { entries: history.getAllEntries(), index: history.getActiveIndex() })
     destroyView(id)
     store.update(id, { sleeping: true })
     changed = true
@@ -709,6 +748,7 @@ async function deleteSpace(id: string): Promise<void> {
   for (const tabId of ids) {
     destroyView(tabId)
     lastActive.delete(tabId)
+    asleep.delete(tabId)
   }
   // Saved before the wipe, so a quit during it cannot bring the space back.
   saveSpaces()
@@ -1167,7 +1207,7 @@ const host: Host = {
     const tab = store.get(id)
     if (!tab) return undefined
     const wasAsleep = tab.sleeping
-    const view = ensureView(id)
+    const view = ensureView(id, true)
     lastActive.set(id, Date.now())
     if (wasAsleep) emit()
     return view?.webContents
