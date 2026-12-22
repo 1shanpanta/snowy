@@ -149,7 +149,8 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 
 `src/main/files.ts` lists and searches folders. A path must stay inside a chosen root. It checks `..` and symlinks.
 
-- A row menu (`file-menu.ts`) gives Attach to agent, Open in Cursor, Open repo on GitHub, Review video and Compare with.
+- A row menu (`file-menu.ts`) gives Attach to agent, Add to Pull Request, Open in Cursor, Open repo on GitHub, Review video and Compare with.
+- Add to Pull Request (`pull-request.ts`) shows for a picture or a video. It is enabled while the active tab is a github.com pull request. It sets the file on the input of the new comment form over CDP, and GitHub uploads it. It never submits the comment.
 - Attach (`agent/attachments.ts`, `agent/attachment-files.ts`) shows a card. The agent then reads the file with `read_attachment` (UTF-8 text, 200 KB) or puts it in a file input with `upload_file`. Attachments stay in memory. They end on revoke, stop and the kill switch.
 - `upload_file` is a write tool. It goes through the write gate and checks the file again before it moves.
 - Drag-out (`file-drag.ts`) starts a native drag, so a page can take the file.
@@ -169,7 +170,7 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 
 ## Recording
 
-Record Tab (Cmd+Option+R) saves the active tab to `Recordings` in the downloads root. Main takes a frame with `capturePage` 8 times a second. A hidden window encodes the frames to WebM with `MediaRecorder`. The limit is 120 seconds and 20 MB. `webm.ts` writes the duration, because `MediaRecorder` leaves it out. The app sets `disable-backgrounding-occluded-windows`, or a covered window gives no frames.
+Record Tab (Cmd+Option+R) saves the active tab to `Recordings` in the downloads root. Main takes a frame with `capturePage` 8 times a second. A hidden window encodes the frames to H.264 with `VideoEncoder`, and `mp4.ts` writes the MP4 file. `MediaRecorder` also writes MP4, but AVFoundation reads a wrong duration from it. The limit is 120 seconds and 20 MB. The app sets `disable-backgrounding-occluded-windows`, or a covered window gives no frames.
 
 ## Devices
 

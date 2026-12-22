@@ -2,10 +2,10 @@ import { BrowserWindow, ipcMain, type WebContents } from 'electron'
 import { existsSync, mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { RECORD_MAX_WIDTH, type Recording } from '../shared/recording'
+import { RECORD_MAX_WIDTH, type Recording, type VideoFormat, type VideoSample } from '../shared/recording'
 import { uniquePath } from './downloads-plan'
+import { mp4 } from './mp4'
 import { delayToNextFrame, hostLabel, limitReached, recordingName, scaledSize } from './recording-plan'
-import { withDuration } from './webm'
 
 const JPEG_QUALITY = 85
 
@@ -23,10 +23,11 @@ type Take = {
   host: string
   startedAt: number
   encoder: BrowserWindow
-  chunks: Buffer[]
+  format: VideoFormat | null
+  samples: VideoSample[]
   bytes: number
   seconds: number
-  /** Resolves when the encoder page has sent every chunk, or when it is gone. */
+  /** Resolves when the encoder page has sent every sample, or when it is gone. */
   finished: Promise<void>
   finish: () => void
 }
@@ -34,8 +35,8 @@ type Take = {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
- * Records one tab to a WebM file with no outside tool. Main takes a frame of the page 8 times a
- * second, shrinks it and sends it to a hidden page that encodes it with MediaRecorder. A frame
+ * Records one tab to an MP4 file with no outside tool. Main takes a frame of the page 8 times a
+ * second, shrinks it and sends it to a hidden page that encodes it with VideoEncoder. A frame
  * comes from `capturePage`, not from a frame subscription: a subscription gives nothing for a
  * hidden tab, and `capturePage` works for one. No debugger attaches, so an agent action on the
  * same tab never collides with it.
@@ -157,7 +158,8 @@ export class Recorder {
       host,
       startedAt: Date.now(),
       encoder,
-      chunks: [],
+      format: null,
+      samples: [],
       bytes: 0,
       seconds: 0,
       finished,
@@ -170,9 +172,17 @@ export class Recorder {
   /** Takes only what the encoder page sends. Another window cannot feed or end a recording. */
   private listen(take: Take): void {
     const mine = (sender: WebContents) => !take.encoder.isDestroyed() && sender === take.encoder.webContents
-    const onChunk = (e: { sender: WebContents }, data: unknown) => {
-      if (!mine(e.sender) || !(data instanceof Uint8Array)) return
-      take.chunks.push(Buffer.from(data))
+    const onFormat = (e: { sender: WebContents }, format: Partial<VideoFormat> | undefined) => {
+      if (!mine(e.sender)) return
+      const { width, height, avcC } = format ?? {}
+      if (typeof width !== 'number' || typeof height !== 'number' || !(avcC instanceof Uint8Array)) return
+      take.format = { width, height, avcC }
+    }
+    const onSample = (e: { sender: WebContents }, sample: Partial<VideoSample> | undefined) => {
+      if (!mine(e.sender)) return
+      const { data, atMs, key } = sample ?? {}
+      if (!(data instanceof Uint8Array) || typeof atMs !== 'number' || typeof key !== 'boolean') return
+      take.samples.push({ data, atMs, key })
       take.bytes += data.byteLength
     }
     let complete = false
@@ -183,7 +193,7 @@ export class Recorder {
     }
     // A broken encoder gives a broken file, so the recording ends and reports a failure.
     const broken = () => {
-      take.chunks = []
+      take.samples = []
       take.finish()
       if (this.take === take) void this.stop()
     }
@@ -196,11 +206,13 @@ export class Recorder {
     const gone = () => {
       if (!complete) broken()
     }
-    ipcMain.on('recorder:chunk', onChunk)
+    ipcMain.on('recorder:format', onFormat)
+    ipcMain.on('recorder:sample', onSample)
     ipcMain.on('recorder:finished', onFinished)
     ipcMain.on('recorder:failed', onFailed)
     void take.finished.then(() => {
-      ipcMain.off('recorder:chunk', onChunk)
+      ipcMain.off('recorder:format', onFormat)
+      ipcMain.off('recorder:sample', onSample)
       ipcMain.off('recorder:finished', onFinished)
       ipcMain.off('recorder:failed', onFailed)
     })
@@ -234,19 +246,19 @@ export class Recorder {
       const { width, height } = image.getSize()
       const target = scaledSize(width, height, RECORD_MAX_WIDTH)
       const small = target.width < width ? image.resize({ width: target.width, height: target.height, quality: 'good' }) : image
-      take.encoder.webContents.send('recorder:frame', small.toJPEG(JPEG_QUALITY), target.width, target.height)
+      take.encoder.webContents.send('recorder:frame', small.toJPEG(JPEG_QUALITY), target.width, target.height, Date.now() - take.startedAt)
     } catch (error) {
       console.error('snowy: recording frame', error)
     }
   }
 
   private async save(take: Take, elapsedMs: number): Promise<string | null> {
-    if (take.chunks.length === 0) return null
+    if (!take.format || take.samples.length === 0) return null
     const dir = this.deps.recordingsDir()
     mkdirSync(dir, { recursive: true })
     const path = uniquePath(dir, recordingName(take.host, new Date(take.startedAt)), existsSync)
     // The flag fails on an existing file, so a recording never overwrites one.
-    await writeFile(path, withDuration(Buffer.concat(take.chunks), elapsedMs), { flag: 'wx' })
+    await writeFile(path, mp4(take.format, take.samples, elapsedMs), { flag: 'wx' })
     return path
   }
 }
