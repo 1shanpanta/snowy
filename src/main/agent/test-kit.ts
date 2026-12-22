@@ -62,6 +62,7 @@ export class FakePage extends EventEmitter {
   writes: { method: string; url: string }[] = []
   calls: { method: string; params: Record<string, unknown> | undefined }[] = []
   scrollY = 0
+  screenScale = 1
   outlineDelay = 0
   isDestroyed = () => false
   isLoading = () => false
@@ -105,7 +106,7 @@ export class FakePage extends EventEmitter {
       if (method === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
       if (method === 'Page.getLayoutMetrics') {
         const cssVisualViewport = { pageX: 0, pageY: this.scrollY, clientWidth: 1280, clientHeight: 800 }
-        return { cssVisualViewport }
+        return { visualViewport: { clientWidth: 1280 * this.screenScale }, cssVisualViewport }
       }
       if (method === 'Page.captureScreenshot') return { data: 'AAAA' }
       if (method === 'Runtime.callFunctionOn') {

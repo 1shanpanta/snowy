@@ -32,4 +32,12 @@ describe('screenshotPage', () => {
     const shot = page.calls.find((call) => call.method === 'Page.captureScreenshot')
     expect(shot?.params?.['clip']).toMatchObject({ x: 0, y: 4000 })
   })
+
+  it('gives a picture of the reported size on a retina screen', async () => {
+    const page = new FakePage()
+    page.screenScale = 2
+    await screenshotPage(page.wc)
+    const shot = page.calls.find((call) => call.method === 'Page.captureScreenshot')
+    expect(shot?.params?.['clip']).toMatchObject({ scale: 0.5 })
+  })
 })

@@ -115,16 +115,19 @@ export const SHOT_STEPS = [
 export async function screenshotPage(wc: WebContents): Promise<{ image: string; width: number; height: number }> {
   return withCdp(wc, async (send) => {
     const metrics = (await send('Page.getLayoutMetrics')) as {
+      visualViewport: { clientWidth: number }
       cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
     }
     // The clip counts from the top of the document, so it starts where the page is scrolled to.
     const { pageX: x, pageY: y, clientWidth: width, clientHeight: height } = metrics.cssVisualViewport
+    // Chromium captures screen pixels, so a retina screen gives a picture twice the reported size.
+    const density = metrics.visualViewport.clientWidth / (width * wc.getZoomFactor())
     for (const { quality, scale } of SHOT_STEPS) {
       const shot = (await send('Page.captureScreenshot', {
         format: 'jpeg',
         quality,
         fromSurface: true,
-        clip: { x, y, width, height, scale }
+        clip: { x, y, width, height, scale: scale / density }
       })) as { data: string }
       if (shot.data.length <= MAX_IMAGE_BASE64) {
         return { image: shot.data, width: Math.round(width * scale), height: Math.round(height * scale) }
