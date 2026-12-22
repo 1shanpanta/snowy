@@ -54,6 +54,14 @@ describe('address bar', () => {
     expect(propsOf(addressInput(page.container)).value).toBe('https://other.example/')
   })
 
+  it('shows the address of the next page once the user left the field', async () => {
+    const page = await openApp(appState({}))
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('https://mybank.example')))
+    await page.act(() => propsOf(addressInput(page.container)).onBlur(event()))
+    await page.act(() => publish(appState({ tabs: [tab({ url: 'https://example.com/next' })] })))
+    expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/next')
+  })
+
   it('Enter on the shown address of a local file loads that file again', async () => {
     const url = 'file:///tmp/notes/plan%20%231.html'
     const page = await openApp(appState({ tabs: [tab({ url })] }))

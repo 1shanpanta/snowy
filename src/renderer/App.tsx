@@ -347,6 +347,8 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
               setTyping(true)
             }}
             onFocus={(e) => e.target.select()}
+            // Once the user leaves the field, the next page must show its own address.
+            onBlur={() => setTyping(false)}
             onKeyDown={(e) => {
               // Enter searches Perplexity. Shift+Enter searches Google.
               if (e.key !== 'Enter' || !e.shiftKey || composing(e)) return
