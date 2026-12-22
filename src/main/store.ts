@@ -150,6 +150,16 @@ export class TabStore {
     return tab
   }
 
+  /** Closes every tab of a group. A group other than Main goes too. Returns the ids of its tabs, or null. */
+  closeGroup(id: string): string[] | null {
+    const group = this.groups.find((g) => g.id === id)
+    if (!group) return null
+    const gone = this.tabs.filter((tab) => tab.groupId === id).map((tab) => tab.id)
+    for (const tabId of gone) this.close(tabId)
+    if (id !== `${group.profileId}-main`) this.groups = this.groups.filter((g) => g.id !== id)
+    return gone
+  }
+
   /** Restores the newest `count` closed tabs of a profile, oldest first. */
   reopen(profileId: string, count: number): Tab[] {
     const stack = this.closed.get(profileId) ?? []

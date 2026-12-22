@@ -19,6 +19,8 @@ const server = vi.hoisted(() => ({
   dropped: [] as string[],
   dropFails: false
 }))
+/** The ports whose server snowy was told to stop. */
+const stopped = vi.hoisted(() => [] as number[])
 
 vi.mock('electron', async () => (await import('./fake-electron')).fakeElectron(fake))
 vi.mock('./devices/ipc', () => ({ startDevices: () => ({ stop: () => undefined }) }))
@@ -26,6 +28,12 @@ vi.mock('./local', () => ({
   lookupLocal: async (port: number) => {
     if (port !== 3000) throw new Error('Command failed: /usr/sbin/lsof')
     return { repo: 'shop', branch: 'main' }
+  },
+  findStoppable: async () => ({ pid: 10, root: '/work/shop' }),
+  runProgram: async () => null,
+  stopServer: async (_run: unknown, server: { port: number }) => {
+    stopped.push(server.port)
+    return false
   }
 }))
 vi.mock('./agent/server', () => ({
@@ -437,6 +445,45 @@ it('drops the repo label when a tab moves to another port and the lookup fails',
   viewOn('http://localhost:3000/').webContents.emit('did-navigate', {}, 'http://localhost:5000/')
   await settle()
   expect(state().tabs[0]?.source).toBeNull()
+})
+
+describe('Close Group', () => {
+  const closeGroup = async () => {
+    ipc('group-menu', 'personal-main')
+    fake.menus.at(-1)[0].click()
+    await settle()
+  }
+  beforeEach(async () => {
+    stopped.length = 0
+    putTabs(saved('a', 'http://localhost:3000/'))
+    await start()
+    ipc('activate', 'a')
+    await settle()
+  })
+
+  it.each([
+    ['Close and Stop Server', 0, [], [3000]],
+    ['Close Only', 1, [], []],
+    ['Cancel', 2, ['a'], []]
+  ])('on %s', async (_name, response, tabs, ports) => {
+    fake.response = response
+    await closeGroup()
+    expect(fake.boxes.at(-1)).toMatchObject({ detail: ':3000 shop main', defaultId: 1, cancelId: 2 })
+    expect(state().tabs.map((tab) => tab.id)).toEqual(tabs)
+    expect(stopped).toEqual(ports)
+  })
+
+  it('says so when the server still runs', async () => {
+    fake.response = 0
+    await closeGroup()
+    expect(notices().at(-1)).toEqual(['notice', 'The server on :3000 still runs'])
+  })
+
+  it('asks nothing when no tab of the group is local', async () => {
+    ipc('close', 'a')
+    await closeGroup()
+    expect(fake.boxes).toEqual([])
+  })
 })
 
 describe('deleted spaces', () => {

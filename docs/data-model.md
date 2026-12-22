@@ -38,6 +38,7 @@ erDiagram
 - `owner` is the name of the agent that opened the tab. It is `null` for a tab the user opened.
 - `audible`, `muted` and `source` are not saved. An agent tab starts muted. `source` is the repo and branch of a localhost server, when snowy can find them.
 - Every space has a group named `Main`. Its id is `<space id>-main`. An agent tab goes in a group named `Agent: <client>`.
+- Close Group closes the tabs of a group. A group other than `Main` is removed with them. A tab reopened from it goes to `Main`.
 - A space id is made from its name: lower case letters, digits and hyphens, at most 30 characters. A repeated name gets `-2`, `-3`.
 - A space name is one line and at most 40 characters.
 - The store keeps the last 5 closed tabs of each space.

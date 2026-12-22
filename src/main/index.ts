@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, W
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Profile } from '../shared/types'
@@ -16,7 +17,7 @@ import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/upd
 import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
 import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
 import { opensInTab } from '../shared/filetype'
-import { localPort, sameSource } from '../shared/local'
+import { groupServers, localPort, sameSource, serverLine } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import {
   startAgentServer,
@@ -38,7 +39,7 @@ import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
 import { wireFileMenu } from './file-menu'
-import { lookupLocal } from './local'
+import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
 import { guardPermissions } from './permissions'
 import { createTabSaver, readTabs, setAside, writeFileAtomic } from './persist'
 import { plain } from './plain'
@@ -501,6 +502,66 @@ function closeTab(id: string, keep = true): void {
   else emit()
 }
 
+const self = { pid: process.pid, uid: process.getuid!() }
+
+/** The local servers of a group that snowy may stop now, each still in the repo its label names. */
+async function stoppableServers(groupId: string) {
+  const found = await Promise.all(
+    groupServers(store.snapshot().tabs, groupId).map(async ({ port, source }) => {
+      try {
+        const now = await findStoppable(runProgram, port, self)
+        return now && basename(now.root) === source.repo ? { port, root: now.root, source } : null
+      } catch (error) {
+        console.error('snowy: local server lookup', error)
+        return null
+      }
+    })
+  )
+  return found.filter((server) => server !== null)
+}
+
+async function stopAndReport(server: { port: number; root: string }): Promise<void> {
+  const stillRuns = () => notify(`The server on :${server.port} still runs`)
+  try {
+    if (!(await stopServer(runProgram, server, self, (pid, signal) => process.kill(pid, signal), sleep))) stillRuns()
+  } catch (error) {
+    console.error('snowy: local server stop', error)
+    stillRuns()
+  }
+}
+
+/** Closes the tabs of a group. A local server that only this group shows is asked about first. */
+async function closeGroup(id: string): Promise<void> {
+  const name = store.snapshot().groups.find((group) => group.id === id)?.name
+  const servers = await stoppableServers(id)
+  let stop = false
+  if (servers.length) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Close the group "${name}"?`,
+      detail: servers.map(({ port, source }) => serverLine(port, source)).join('\n'),
+      buttons: [`Close and Stop Server${servers.length === 1 ? '' : 's'}`, 'Close Only', 'Cancel'],
+      defaultId: 1,
+      cancelId: 2
+    })
+    if (response === 2) return
+    stop = response === 0
+  }
+  // Read again: an agent can open a tab on one of these ports while the box is up.
+  const unused = new Set(groupServers(store.snapshot().tabs, id).map((server) => server.port))
+  const wasActive = store.activeId
+  const gone = store.closeGroup(id)
+  if (!gone) return
+  for (const tabId of gone) {
+    destroyView(tabId)
+    lastActive.delete(tabId)
+    replaced.delete(tabId)
+  }
+  if (wasActive && gone.includes(wasActive)) refresh()
+  else emit()
+  if (stop) await Promise.all(servers.filter((server) => unused.has(server.port)).map(stopAndReport))
+}
+
 function reopen(profileId: string, count: number): void {
   if (store.reopen(profileId, count).length) showActive()
 }
@@ -815,6 +876,10 @@ function wireSpacesIpc(): void {
     if (!fromChrome(e) || !isStr(id)) return
     const enabled = store.snapshot().profiles.length > 1
     Menu.buildFromTemplate([{ label: 'Delete space...', enabled, click: () => void deleteSpace(id) }]).popup({ window: win })
+  })
+  ipcMain.on('group-menu', (e, id) => {
+    if (!fromChrome(e) || !isStr(id)) return
+    Menu.buildFromTemplate([{ label: 'Close Group', click: () => void closeGroup(id) }]).popup({ window: win })
   })
 }
 

@@ -280,3 +280,23 @@ describe('spaces', () => {
     expect(store.retiredIds()).toEqual(['work'])
   })
 })
+
+describe('closeGroup', () => {
+  it('closes the tabs of one group, keeps them for Reopen, and removes the group', () => {
+    const task = store.ensureGroup('work', 'Task')!
+    const kept = store.open('https://a.com', 'work', 'work-main', false)!
+    const gone = ['https://b.com', 'https://c.com'].map((url) => store.open(url, 'work', task.id, false)!.id)
+    expect(store.closeGroup(task.id)).toEqual(gone)
+    const after = store.snapshot()
+    expect(after.tabs.map((tab) => tab.id)).toEqual([kept.id])
+    expect(after.activeTabId).toBe(kept.id)
+    expect(after.groups.map((group) => group.id)).not.toContain(task.id)
+    expect(after.closedCount['work']).toBe(2)
+  })
+  it('keeps the Main group of a space', () => {
+    store.open('https://a.com', 'work', 'work-main', false)
+    store.closeGroup('work-main')
+    expect(store.snapshot().tabs).toEqual([])
+    expect(store.snapshot().groups.map((group) => group.id)).toContain('work-main')
+  })
+})

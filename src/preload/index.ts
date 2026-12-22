@@ -67,6 +67,7 @@ const api: SnowyApi = {
   renameSpace: (id, name) => ipcRenderer.send('space-rename', id, name),
   spaceMenu: (id) => ipcRenderer.send('space-menu', id),
   deleteSpace: (id) => ipcRenderer.send('space-delete', id),
+  groupMenu: (id) => ipcRenderer.send('group-menu', id),
   toggleInspect: () => ipcRenderer.send('inspect-toggle'),
   sendInspect: (note) => ipcRenderer.send('inspect-send', note),
   onNotice(cb) {
