@@ -321,6 +321,13 @@ describe('web page permissions', () => {
     expect(fake.boxes).toEqual([])
   })
 
+  it('refuses a permission it has no words for, without a question', async () => {
+    const page = await userPage()
+    expect(await request(page, 'hid')).toBe(false)
+    expect(await request(page, 'storage-access')).toBe(true)
+    expect(fake.boxes).toEqual([])
+  })
+
   it('gives the tab of an agent nothing that needs a question', async () => {
     await userPage()
     host().newTab('personal', B, 'bot')

@@ -1,15 +1,32 @@
 import { dialog, type BrowserWindow, type Session, type WebContents } from 'electron'
 
-/** Granted without a question: each one ends with Escape or with the page, and reads nothing of the user. */
-const FREE = new Set(['fullscreen', 'pointerLock', 'keyboardLock', 'clipboard-sanitized-write', 'screen-wake-lock'])
+/** Granted without a question. None of them lets a page read anything of the user. */
+const FREE = new Set([
+  'fullscreen',
+  'pointerLock',
+  'keyboardLock',
+  'clipboard-sanitized-write',
+  'screen-wake-lock',
+  // Embedded players and sign-in frames ask for these often, and a question about them means nothing to the user.
+  'storage-access',
+  'top-level-storage-access',
+  'mediaKeySystem'
+])
 
+/** What a question can be about. A permission with no phrase is refused. */
 const PHRASES: Record<string, string> = {
   camera: 'use your camera',
   microphone: 'use your microphone',
   geolocation: 'see your location',
   notifications: 'show notifications',
   'clipboard-read': 'read your clipboard',
-  'display-capture': 'record your screen'
+  'display-capture': 'record your screen',
+  midi: 'use your MIDI devices',
+  midiSysex: 'use and reprogram your MIDI devices',
+  'idle-detection': 'see when you are away',
+  'window-management': 'place windows on your screens',
+  fileSystem: 'read and change files you pick',
+  openExternal: 'open a link in another app'
 }
 const MEDIA: Record<string, string> = { video: 'camera', audio: 'microphone' }
 
@@ -72,7 +89,10 @@ export function guardPermissions(session: Session, deps: PermissionDeps): void {
     if (deps.ownedByAgent(wc)) return callback(false)
     const media = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
     const external = 'externalURL' in details ? details.externalURL : undefined
-    decide(siteOf(details.requestingUrl), namesOf(permission, media, external)).then(callback, (error: unknown) => {
+    const names = namesOf(permission, media, external)
+    // An `open ... links` name is already a phrase.
+    if (!names.every((name) => Object.hasOwn(PHRASES, name) || name.startsWith('open '))) return callback(false)
+    decide(siteOf(details.requestingUrl), names).then(callback, (error: unknown) => {
       console.error('snowy: permission question', error)
       callback(false)
     })
