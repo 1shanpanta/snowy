@@ -18,15 +18,15 @@ export default function DownloadToast({ toast }: { toast: Toast | null }) {
         {headline(toast)}
         {toast.name && <b>{toast.name}</b>}
       </span>
+      <button className="icon" aria-label="Dismiss" onClick={() => window.snowy.dismissToast(toast.id)}>
+        <X size={14} />
+      </button>
       {toast.ok && (
         <button className="toast-show" onClick={() => window.snowy.reveal(toast.path)}>
           <FolderSearch size={14} />
           Show in Finder
         </button>
       )}
-      <button className="icon" aria-label="Dismiss" onClick={() => window.snowy.dismissToast(toast.id)}>
-        <X size={14} />
-      </button>
     </div>
   )
 }

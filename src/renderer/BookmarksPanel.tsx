@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { BookmarkIcon, ChevronDown, ChevronRight, Download, Globe, Pencil, Search, Trash2 } from 'lucide-react'
 import { keyOf, searchBookmarks, type Bookmark } from '../shared/bookmarks'
 import './bookmarks.css'
+import { composing } from './ime'
 
 type Folder = { name: string; path: string[]; folders: Folder[]; items: Bookmark[] }
 
@@ -159,7 +160,7 @@ function EditForm({ bookmark, onDone }: { bookmark: Bookmark; onDone: () => void
     <form
       className="bookmark-edit"
       onKeyDown={(e) => {
-        if (e.key === 'Escape') onDone()
+        if (e.key === 'Escape' && !composing(e)) onDone()
       }}
       onSubmit={(e) => {
         e.preventDefault()

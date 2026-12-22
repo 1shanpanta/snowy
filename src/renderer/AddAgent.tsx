@@ -4,8 +4,7 @@ import { AGENT_KINDS, agentCommand, type AgentStep } from '../shared/agents'
 import './add-agent.css'
 
 /** The two commands that connect an agent. It is always on Home, so the way in is never hidden. */
-export default function AddAgent({ hasAgents }: { hasAgents: boolean }) {
-  const [kind, setKind] = useState(AGENT_KINDS[0]?.id ?? '')
+export default function AddAgent({ hasAgents, kind, onKind }: { hasAgents: boolean; kind: string; onKind: (id: string) => void }) {
   return (
     <section className={`add-agent${hasAgents ? '' : ' first'}`}>
       <h2>
@@ -14,7 +13,7 @@ export default function AddAgent({ hasAgents }: { hasAgents: boolean }) {
       </h2>
       <div className="kinds" role="tablist">
         {AGENT_KINDS.map((k) => (
-          <button key={k.id} role="tab" aria-selected={k.id === kind} className={k.id === kind ? 'on' : ''} onClick={() => setKind(k.id)}>
+          <button key={k.id} role="tab" aria-selected={k.id === kind} className={k.id === kind ? 'on' : ''} onClick={() => onKind(k.id)}>
             {k.label}
           </button>
         ))}

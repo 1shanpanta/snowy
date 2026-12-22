@@ -20,6 +20,9 @@ describe('expandBang', () => {
     expect(expandBang('!gh')).toBeNull()
     expect(expandBang('!gh   ')).toBeNull()
   })
+  it.each(['!constructor x', '!__proto__ x'])('offers a search for "%s", which is not a bang', (text) => {
+    expect(buildResults(text, [], [])[0]).toMatchObject({ id: 'typed', hint: 'Search' })
+  })
 })
 
 describe('availableCommands', () => {
@@ -59,6 +62,10 @@ describe('buildResults', () => {
   it('treats a host as Go and other text as Search', () => {
     expect(buildResults('example.com', [], [])[0]).toMatchObject({ label: 'Open example.com', hint: 'Go' })
     expect(buildResults('how to cook rice', [], [])[0]).toMatchObject({ hint: 'Search' })
+  })
+
+  it('offers a search for text that has a colon after the first word', () => {
+    expect(buildResults('TypeError: x is not a function', [], [])[0]).toMatchObject({ id: 'typed', hint: 'Search' })
   })
 
   it('refuses to offer a blocked scheme as typed text', () => {
