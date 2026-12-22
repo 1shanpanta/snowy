@@ -113,9 +113,10 @@ export class RecipeRuns {
 
   constructor(private onChange: () => void) {}
 
-  /** The step the agent last reported, or 0. */
+  /** The step the agent last reported, or 0. A finished run counts as 0, so the next run meets every stop again. */
   current(client: string, name: string): number {
-    return this.runs.get(client)?.get(name)?.step ?? 0
+    const run = this.runs.get(client)?.get(name)
+    return !run || run.step === run.total ? 0 : run.step
   }
 
   record(client: string, recipe: Recipe, step: number): RecipeRun {

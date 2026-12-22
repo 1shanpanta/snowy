@@ -141,6 +141,21 @@ it.each([
   expect(sessions).toEqual([expected])
 }, 30_000)
 
+it.each([[['--profile', 'work']], [['--profiles']], [['--profiles=']]])(
+  'asks for no access when connect gets %j',
+  async (flags) => {
+    const { code } = await runCli(['connect', 'bot', ...flags])
+    expect(code).toBe(2)
+    expect(opened).toBe(0)
+  },
+  30_000
+)
+
+it('takes a flag written with an equals sign', async () => {
+  await runCli(['list_tabs', '--session=joined'])
+  expect(sessions).toEqual(['joined'])
+}, 30_000)
+
 it.each([[['--session']], [['--session', '--client', 'bot']], [['--session', '']]])(
   'refuses %j with no session id',
   async (flags) => {

@@ -59,7 +59,7 @@ A page view covers the window UI below it. When the user hides the sidebar, main
 
 ## Sleeping tabs
 
-A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.
+A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. A tab with sound counts as in use, and a page with unsaved work stays awake. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.
 
 ## Agent door
 

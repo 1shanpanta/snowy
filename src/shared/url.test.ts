@@ -42,7 +42,7 @@ describe('toUrl', () => {
   it.each(['example.com:8080', 'mymac.local:3000/app', 'dev.internal:8443'])('opens the host and port %s', (text) => {
     expect(toUrl(text)).toBe(`https://${text}`)
   })
-  it.each(['TypeError: x is not a function', 'site:github.com electron', 'note: buy milk'])('searches for "%s"', (text) => {
+  it.each(['3.14', '19.2.0', 'std::vector', 'site:github.com', 'TypeError: x is not a function', 'site:github.com electron', 'note: buy milk'])('searches for "%s"', (text) => {
     expect(toUrl(text)).toBe(`https://www.perplexity.ai/search?q=${encodeURIComponent(text)}`)
   })
   it.each([
@@ -51,7 +51,9 @@ describe('toUrl', () => {
     'data:text/html,hi',
     'data:text/html,<p>a b</p>',
     'mailto:someone@example.com',
-    'tel:12345'
+    'tel:12345',
+    'about:blank',
+    'chrome://gpu'
   ])('blocks %s', (text) => {
     expect(toUrl(text)).toBeNull()
   })

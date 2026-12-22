@@ -9,7 +9,7 @@ importers:
   .:
     dependencies:
       astro:
-        specifier: ^7.5.2
+        specifier: 7.5.2
         version: 7.5.2(yaml@2.9.1)
 
 packages:

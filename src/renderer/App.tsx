@@ -31,7 +31,7 @@ import DeviceScreen from './DeviceScreen'
 import DevicesPanel from './DevicesPanel'
 import DownloadToast from './DownloadToast'
 import FilesPanel from './FilesPanel'
-import Home from './Home'
+import Home, { type Drafts } from './Home'
 import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
 import RecordButton from './RecordButton'
@@ -46,6 +46,8 @@ export default function App() {
 function Shell({ state }: { state: AppState }) {
   const active = state.tabs.find((tab) => tab.id === state.activeTabId)
   const sidebar = useRef<HTMLElement>(null)
+  // Held here, because Home goes away when the user looks at a tab before the answer is sent.
+  const [drafts, setDrafts] = useState<Drafts>({})
   // Before the browser drops the focus of the hidden field, which it does at the next frame.
   useLayoutEffect(() => {
     if (!state.sidebar && sidebar.current?.contains(document.activeElement)) window.snowy.focusPage()
@@ -55,7 +57,7 @@ function Shell({ state }: { state: AppState }) {
       {/* Hidden with CSS, so open folders and collapsed spaces are still there when it shows again. */}
       <Sidebar state={state} ref={sidebar} />
       <Toolbar state={state} active={active} profileId={state.activeProfileId} />
-      {state.home && <Home state={state} />}
+      {state.home && <Home state={state} drafts={drafts} onDrafts={setDrafts} />}
       {state.devices && <DeviceScreen />}
       <Toast />
       <DownloadToast toast={state.toast} />
@@ -313,12 +315,13 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   const [draftKey, setDraftKey] = useState(key)
   // True from the first keystroke until the text is used, so a page that moves does not erase it.
   const [typing, setTyping] = useState(false)
-  if (draftKey !== key) {
+  // Point at Element takes the field away, and a field that goes sends no blur.
+  if (typing && state.inspect.phase !== 'off') setTyping(false)
+  // While the user types on the same tab the old key stays, so a page that moved shows its address later.
+  if (draftKey !== key && (!typing || !draftKey.startsWith(`${active?.id}|`))) {
     setDraftKey(key)
-    if (!typing || !draftKey.startsWith(`${active?.id}|`)) {
-      setDraft(shownAddress(active))
-      setTyping(false)
-    }
+    setDraft(shownAddress(active))
+    setTyping(false)
   }
   const closedCount = state.closedCount[profileId] ?? 0
   const filePath = active ? localPath(active.url) : null

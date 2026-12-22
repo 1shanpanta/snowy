@@ -251,6 +251,12 @@ describe('what counts as read', () => {
     expect(await from()).toEqual(['mail.test'])
   })
 
+  it('counts a local file in a shared tab', async () => {
+    share('file', 'file:///tmp/taxes.html')
+    await live.send('find', { tabId: 'file', query: 'x' })
+    expect((await from())?.[0]).toBe('a local file')
+  })
+
   it('counts an attached file', async () => {
     const path = join(realpathSync(rig.dir), 'notes.txt')
     writeFileSync(path, 'notes')

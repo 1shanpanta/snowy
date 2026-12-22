@@ -141,6 +141,8 @@ const lastActive = new Map<string, number>()
 type SleepingHistory = { entries: NavigationEntry[]; index: number }
 /** The history of each sleeping tab, with scroll positions and form text. It stays in memory and never goes to disk. */
 const asleep = new Map<string, SleepingHistory>()
+/** The tabs whose page was asked to close for sleep, until it closes or refuses. */
+const fallingAsleep = new Map<string, SleepingHistory | null>()
 let shownId: string | null = null
 let quitting = false
 
@@ -333,6 +335,12 @@ const covered = (): boolean => homeOpen || devicesOpen
 const frontPage = (): WebContents | undefined =>
   covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
 
+/** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
+function zoomPage(by: number | null): void {
+  const wc = frontPage() ?? win.webContents
+  wc.setZoomLevel(by === null ? 0 : wc.getZoomLevel() + by)
+}
+
 function pageArea(): Rectangle {
   const { width, height } = win.getContentBounds()
   const left = sidebarWidth()
@@ -464,6 +472,7 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
   })
   // A page with unsaved work asks to stay. Without this, Electron cancels the load and says nothing.
   wc.on('will-prevent-unload', (event) => {
+    if (fallingAsleep.delete(id)) return void lastActive.set(id, Date.now())
     const leave =
       store.get(id)?.owner !== null ||
       dialog.showMessageBoxSync(win, {
@@ -484,7 +493,8 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
   })
   wc.setWindowOpenHandler(({ url }) => {
     const current = store.get(id)
-    const target = toUrl(url)
+    // Only a page address. The address bar would search for anything else.
+    const target = /^(https?|file):/i.test(url) ? toUrl(url) : null
     // A popup from an agent tab is dropped, so an agent never opens a tab in front of the user.
     if (!current || current.owner !== null || !target) return { action: 'deny' }
     // Only an agent can click in a shared tab that is not on screen, so its popup stays behind.
@@ -505,7 +515,8 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
     if (views.get(id) !== view || quitting || win.isDestroyed()) return
     views.delete(id)
     win.contentView.removeChildView(view)
-    closeTab(id)
+    if (fallingAsleep.has(id)) fellAsleep(id)
+    else closeTab(id, true, store.get(id)?.owner === null)
   })
   // Before the view is added: later, a view that is hidden or parked gives its page no size.
   view.setBounds(parked(tab.owner === null ? pageArea() : AGENT_VIEWPORT))
@@ -553,9 +564,11 @@ function forgetTab(id: string): void {
   lastActive.delete(id)
   replaced.delete(id)
   asleep.delete(id)
+  fallingAsleep.delete(id)
 }
 
-function showActive(): void {
+/** `focus` is false when an agent caused the change, so the keyboard stays where the user types. */
+function showActive(focus = true): void {
   homeOpen = false
   devicesOpen = false
   const id = store.activeId
@@ -564,7 +577,7 @@ function showActive(): void {
   if (id) {
     const view = ensureView(id)
     layout()
-    view?.webContents.focus()
+    if (focus) view?.webContents.focus()
     lastActive.set(id, Date.now())
     refreshSource(id)
   } else {
@@ -574,8 +587,8 @@ function showActive(): void {
 }
 
 /** Shows the active tab, unless Home or Devices covers the page area. Then the tab stays behind it. */
-function refresh(): void {
-  if (!covered()) return showActive()
+function refresh(focus = true): void {
+  if (!covered()) return showActive(focus)
   layout()
   emit()
 }
@@ -584,11 +597,11 @@ function openTab(url: string, profileId: string, groupId: string, reuse: boolean
   if (store.open(url, profileId, groupId, reuse)) showActive()
 }
 
-function closeTab(id: string, keep = true): void {
+function closeTab(id: string, keep = true, focus = true): void {
   const wasActive = id === store.activeId
   if (!store.close(id, keep)) return
   forgetTab(id)
-  if (wasActive) refresh()
+  if (wasActive) refresh(focus)
   else emit()
 }
 
@@ -670,24 +683,32 @@ function openUrlTab(url: string, reuse = true): void {
 const newTab = () => openUrlTab(NEW_TAB_URL, false)
 
 function sleepIdleTabs(): void {
-  let changed = false
   const busy = new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
   for (const [id, view] of views) {
-    if (id === store.activeId || view.webContents.isCurrentlyAudible()) continue
-    if (store.get(id)?.owner !== null) continue
+    if (id === store.activeId || store.get(id)?.owner !== null || fallingAsleep.has(id)) continue
+    // A tab with sound counts as in use, so a call that is quiet for a moment does not end.
     // A shared tab stays awake while an agent that has it runs a call or waits.
-    if (agentServer?.sharedWith(id).some((client) => busy.has(client))) lastActive.set(id, Date.now())
+    const inUse = view.webContents.isCurrentlyAudible() || agentServer?.sharedWith(id).some((client) => busy.has(client))
+    if (inUse) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
     const history = view.webContents.navigationHistory
     // A page that never loaded has no history, and wakes with a plain load.
-    if (history.length() > 0) asleep.set(id, { entries: history.getAllEntries(), index: history.getActiveIndex() })
-    destroyView(id)
-    store.update(id, { sleeping: true })
-    changed = true
+    fallingAsleep.set(id, history.length() > 0 ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : null)
+    // A page with unsaved work refuses, and stays awake. See will-prevent-unload.
+    view.webContents.close({ waitForBeforeUnload: true })
   }
   // An expired grant fires no event.
   syncThrottling()
-  if (changed) emit()
+}
+
+/** The page of a tab closed to sleep. The user can come back to the tab just before that. */
+function fellAsleep(id: string): void {
+  const past = fallingAsleep.get(id)
+  fallingAsleep.delete(id)
+  if (past) asleep.set(id, past)
+  store.update(id, { sleeping: true })
+  if (id === store.activeId) refresh()
+  else emit()
 }
 
 /** The agents that no stop holds back. */
@@ -1246,13 +1267,14 @@ function buildMenu(): void {
             click: () => setSidebar(!sidebarShown)
           },
           { type: 'separator' },
-          { role: 'reload' },
-          { role: 'forceReload' },
+          // Not the roles for these: a role acts on snowy's own window when the keyboard is in the toolbar.
+          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
+          { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
           { role: 'toggleDevTools' },
           { type: 'separator' },
-          { role: 'resetZoom' },
-          { role: 'zoomIn' },
-          { role: 'zoomOut' },
+          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoomPage(null) },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomPage(0.5) },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomPage(-0.5) },
           { type: 'separator' },
           { role: 'togglefullscreen' }
         ]
@@ -1454,7 +1476,7 @@ const host: Host = {
   },
   closeTab(id) {
     if (!store.get(id) || store.get(id)?.owner === null) return false
-    closeTab(id)
+    closeTab(id, true, false)
     return true
   },
   devices,

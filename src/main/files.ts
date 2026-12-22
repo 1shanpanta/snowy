@@ -1,9 +1,9 @@
 import { realpathSync } from 'node:fs'
 import { readdir, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
+import { LIST_LIMIT } from '../shared/files'
 import type { FileEntry } from '../shared/types'
 
-const LIST_LIMIT = 500
 const SEARCH_LIMIT = 200
 const SEARCH_DEPTH = 6
 const SEARCH_BUDGET_MS = 1500

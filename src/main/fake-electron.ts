@@ -118,7 +118,12 @@ export function fakeElectron(fake: FakeElectron) {
     reload = () => void this.reloads++
     capturePage = async () => ({ isEmpty: () => true })
     send = (channel: string, value: unknown) => void this.sent.push([channel, value])
-    close = () => {
+    /** The page has work that is not saved, so it objects to a close that asks. */
+    unsaved = false
+    close = (options?: { waitForBeforeUnload: boolean }) => {
+      let leave = !options?.waitForBeforeUnload || !this.unsaved
+      if (!leave) this.emit('will-prevent-unload', { preventDefault: () => (leave = true) })
+      if (!leave) return
       this.destroyed = true
       this.emit('destroyed')
     }

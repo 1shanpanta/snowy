@@ -31,30 +31,37 @@ function parentName(): string {
   }
 }
 
+/** A command line that is typed wrong. It ends with exit code 2 before anything is sent. */
+class UsageError extends Error {}
+
+/** Takes `--flag value` or `--flag=value` out of the words. */
 function takeFlag(words: string[], flag: string): string | undefined {
-  const at = words.indexOf(flag)
+  const at = words.findIndex((word) => word === flag || word.startsWith(`${flag}=`))
   if (at < 0) return undefined
-  const value = words[at + 1]
-  words.splice(at, value === undefined ? 1 : 2)
+  const joined = words[at] !== flag
+  const value = joined ? words[at]!.slice(flag.length + 1) : words[at + 1]
+  if (!value || (!joined && value.startsWith('--'))) throw new UsageError(`${flag} needs a value. Run: snowy help`)
+  words.splice(at, joined ? 1 : 2)
   return value
+}
+
+/** A flag nobody took is a typing error, and to go on without it could ask for more access than the user meant. */
+function refuseFlags(words: string[]): void {
+  const flag = words.find((word) => word.startsWith('--'))
+  if (flag) throw new UsageError(`Unknown flag ${flag}. Run: snowy help`)
 }
 
 async function main(argv: string[]): Promise<number> {
   const words = [...argv]
   const command = words.shift()
-  // Before --client, which would otherwise leave --session next to a word that is not its value.
-  const at = words.indexOf('--session')
-  if (at >= 0 && (!words[at + 1] || words[at + 1]?.startsWith('--'))) {
-    console.error('Usage: --session <id>')
-    return 2
-  }
-  const session = takeFlag(words, '--session') || process.env['SNOWY_SESSION'] || undefined
-  const client = takeFlag(words, '--client') ?? process.env['SNOWY_CLIENT'] ?? 'cli'
-
-  if (!command || command === 'help' || command === '--help') {
+  if (!command || command === 'help' || command === '--help' || words.includes('--help')) {
     console.log(USAGE)
     return 0
   }
+  const session = takeFlag(words, '--session') || process.env['SNOWY_SESSION'] || undefined
+  const client = takeFlag(words, '--client') ?? process.env['SNOWY_CLIENT'] ?? 'cli'
+  const profiles = command === 'connect' ? takeFlag(words, '--profiles') : undefined
+  refuseFlags(words)
 
   if (command === 'tools') {
     for (const [name, def] of Object.entries(TOOLS)) console.log(`${name.padEnd(18)}${def.description}`)
@@ -62,7 +69,6 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (command === 'connect') {
-    const profiles = takeFlag(words, '--profiles')
     const name = words[0]
     if (!name) {
       console.error('Usage: snowy connect <client> [--profiles work,personal]')
@@ -149,6 +155,6 @@ main(process.argv.slice(2)).then(
   },
   (error: Error) => {
     console.error(error.message)
-    process.exitCode = 1
+    process.exitCode = error instanceof UsageError ? 2 : 1
   }
 )

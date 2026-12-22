@@ -185,6 +185,23 @@ describe('Home and Devices', () => {
     expect(state().inspect.phase).toBe('off')
   })
 
+  it('shows no error when Escape ends inspect mode while it starts', async () => {
+    server.agents = [{ client: 'bot', profiles: ['personal'], stopped: false }]
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A)!.webContents
+    let fail!: (error: Error) => void
+    page.debugger.sendCommand = () => new Promise((_resolve, reject) => (fail = reject))
+    ipc('inspect-toggle')
+    await settle()
+    page.emit('before-input-event', { preventDefault: () => undefined }, { type: 'keyDown', key: 'Escape' })
+    fail(new Error('target closed'))
+    await settle()
+    expect(state().inspect.phase).toBe('off')
+    expect(notices()).toEqual([])
+  })
+
   it('neither sends nor points at a tab that Devices covers', async () => {
     putTabs(saved('a', A))
     await start()
@@ -342,6 +359,58 @@ describe('a tab of the user that an agent works in', () => {
     vi.advanceTimersByTime(20 * 60_000)
     expect(page.isDestroyed()).toBe(false)
   })
+})
+
+describe('a background tab that is still in use', () => {
+  it('does not sleep in a short silence of its sound', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    page.isCurrentlyAudible = () => true
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(20 * 60_000)
+    page.isCurrentlyAudible = () => false
+    vi.advanceTimersByTime(60_000)
+    expect(page.destroyed).toBe(false)
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(page.destroyed).toBe(true)
+  })
+
+  it('stays awake with unsaved work, and asks the user nothing', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    page.unsaved = true
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(30 * 60_000)
+    expect(page.destroyed).toBe(false)
+    expect(fake.boxes).toEqual([])
+    page.unsaved = false
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(state().tabs[0]).toMatchObject({ id: 'a', sleeping: true })
+  })
+})
+
+it('leaves the keyboard alone when an agent closes the tab on screen', async () => {
+  putTabs(saved('a', A))
+  await start()
+  ipc('activate', 'a')
+  const id = host().newTab('personal', B, 'bot')!
+  ipc('activate', id)
+  const before = viewOn(A).webContents.focused
+  host().closeTab(id)
+  expect(state().activeTabId).toBe('a')
+  expect(viewOn(A).webContents.focused).toBe(before)
+})
+
+it('reloads the page from the menu, and not the window of snowy', async () => {
+  putTabs(saved('a', A))
+  await start()
+  ipc('activate', 'a')
+  menuItem('View', 'Reload').click()
+  expect(viewOn(A).webContents.reloads).toBe(1)
 })
 
 it('opens a popup of a background tab behind the page the user reads', async () => {
