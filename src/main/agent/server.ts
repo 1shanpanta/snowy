@@ -9,7 +9,7 @@ import type { RecipeRun } from '../../shared/recipes'
 import { lineSplitter } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
 import { type Attachment, type AttachResult, AttachmentStore } from './attachments'
-import { WRITE_WINDOW_MS, WriteGate } from './gate'
+import { Unanswered, WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
 import { Inbox, type InboxItem } from './inbox'
 import { MentionBoard } from './mentions'
@@ -221,6 +221,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     }
     if (confirming) throw new ToolError('Another connection request is waiting for the user.')
     if (Date.now() - lastDenied < CONNECT_COOLDOWN_MS) throw new ToolError('Denied a moment ago. Try again later.')
+    if (gone.aborted) throw new Unanswered()
     confirming = true
     const names = known.map((id) => all.find((profile) => profile.id === id)?.name ?? id)
     const allowed = await deps
@@ -228,7 +229,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       .finally(() => {
         confirming = false
       })
-    if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
+    if (gone.aborted) throw new Unanswered()
     if (!allowed) {
       lastDenied = Date.now()
       throw new ToolError('The user denied the connection.')
@@ -340,6 +341,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       if (!args.success) return fail(`Bad arguments: ${args.error.issues.map((i) => i.message).join('; ')}`)
       const actionId = randomUUID()
       const state = stateFor(current.client)
+      /** A card for an agent that has gone would wait for nobody, so none opens. */
+      const approve = async (request: Pick<WriteRequest, 'what' | 'sites' | 'guard' | 'device'>): Promise<boolean> => {
+        if (gone.aborted) throw new Unanswered()
+        const full = { client: current.client, minutes: WRITE_WINDOW_MS / 60_000, ...request }
+        const allowed = await deps.confirmWrite(full, gone)
+        if (gone.aborted) throw new Unanswered()
+        return allowed
+      }
       const requireWrite: RequireWrite = (describe, guard) => {
         let gate = state.gate
         if (guard) {
@@ -349,28 +358,17 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         return gate.require(async () => {
           const what = await describe()
           const sites = guard ? [guard] : tabSites(deps.host.tabs(current.scope))
-          const allowed = await deps.confirmWrite(
-            { client: current.client, what, sites, minutes: WRITE_WINDOW_MS / 60_000, guard, device: null },
-            gone
-          )
-          if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
-          return allowed
+          return approve({ what, sites, guard, device: null })
         })
       }
       const requireDevice: RequireDevice = (what, device) => {
         const gate = state.devices.get(device.id) ?? new WriteGate()
         state.devices.set(device.id, gate)
-        return gate.require(async () => {
-          const allowed = await deps.confirmWrite(
-            { client: current.client, what, sites: [], minutes: WRITE_WINDOW_MS / 60_000, guard: null, device: device.name },
-            gone
-          )
-          if (gone.aborted) throw new ToolError('The connection closed before the user answered.')
-          return allowed
-        })
+        return gate.require(() => approve({ what, sites: [], guard: null, device: device.name }))
       }
       const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
       const askSecret = async (field: SecretField): Promise<string | null> => {
+        if (gone.aborted) return null
         if (state.secretOpen) throw new ToolError('A secret request is already open. Wait for the user.')
         if (Date.now() - state.secretCancelledAt < SECRET_COOLDOWN_MS) {
           throw new ToolError('The user cancelled a moment ago. Try again later.')
