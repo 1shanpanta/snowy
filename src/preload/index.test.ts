@@ -2,7 +2,7 @@ import type { EventEmitter } from 'node:events'
 import { expect, it, vi } from 'vitest'
 import type { SnowyApi } from '../shared/types'
 
-const fake = vi.hoisted(() => ({ api: {} as Record<string, unknown>, emit: (_text: string) => {} }))
+const fake = vi.hoisted(() => ({ api: {} as Record<string, unknown>, emit: (() => {}) as (text: string) => void }))
 
 vi.mock('electron', async () => {
   const { EventEmitter: Emitter } = await import('node:events')
