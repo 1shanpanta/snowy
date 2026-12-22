@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { byText, event, findAll, mount, propsOf } from './test-dom'
 import type { AgentInfo, AppState } from '../shared/types'
 import Home from './Home'
@@ -10,6 +10,8 @@ const state = (agents: AgentInfo[]) =>
   ({ profiles: [{ id: 'personal', name: 'Personal' }], questions: [], mentions: [], recipeRuns: [], agents }) as unknown as AppState
 
 describe('Home', () => {
+  beforeEach(() => void Object.assign(window, { snowy: { commandState: async () => ({ kind: 'ready' }) } }))
+
   it('counts the sessions of an agent only above one', async () => {
     const page = await mount(<Home state={state([{ ...agent('codex'), sessions: 1 }])} />)
     expect(page.container.textContent).not.toContain('session')

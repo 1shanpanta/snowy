@@ -29,7 +29,7 @@ import {
   type WriteRequest
 } from './agent/server'
 import type { Host } from './agent/tools'
-import { runInstallCommand } from './command-menu'
+import { commandState, installCommand, runInstallCommand, userPathCommand } from './command-menu'
 import { startDevices } from './devices/ipc'
 import { Downloads } from './downloads'
 import { downloadsRoot } from './downloads-plan'
@@ -978,8 +978,12 @@ function wireIpc(): void {
   ipcMain.on('update-open', (e) => {
     if (fromChrome(e) && update) void shell.openExternal(update.url)
   })
-  ipcMain.on('install-command', (e) => {
-    if (fromChrome(e)) void runInstallCommand(win)
+  ipcMain.handle('command-state', (e) => (fromChrome(e) ? commandState() : null))
+  ipcMain.handle('command-install', (e) => (fromChrome(e) ? installCommand() : null))
+  ipcMain.handle('command-path-copy', (e) => {
+    if (!fromChrome(e)) return false
+    clipboard.writeText(userPathCommand())
+    return true
   })
   ipcMain.on('inspect-toggle', (e) => {
     if (fromChrome(e)) void toggleInspect()

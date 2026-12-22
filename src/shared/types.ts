@@ -101,6 +101,9 @@ export type AppState = TabState & {
   recording: Recording | null
 }
 
+/** `path` means installed, but the terminal does not look in that folder until the user runs `line`. */
+export type CommandState = { kind: 'missing' } | { kind: 'ready' } | { kind: 'path'; line: string } | { kind: 'failed'; message: string }
+
 export type SnowyApi = {
   getState(): Promise<AppState>
   onState(cb: (state: AppState) => void): () => void
@@ -122,8 +125,12 @@ export type SnowyApi = {
   copyQuestion(id: string): Promise<boolean>
   /** Opens the page of the newer release in the default browser. */
   openUpdate(): void
-  /** Installs the snowy command in ~/.local/bin. The same as File, Install snowy Command. */
-  installCommand(): void
+  /** Whether the user's terminal finds the snowy command of this app. */
+  commandState(): Promise<CommandState>
+  /** Installs the snowy command in ~/.local/bin and tells how it went. */
+  installCommand(): Promise<CommandState>
+  /** Copies the command of the `path` state. */
+  copyPathCommand(): Promise<boolean>
   /** Copies the connect or MCP command of an agent kind. False when the kind or step is unknown. */
   copyAgentCommand(kind: string, step: 'connect' | 'mcp'): Promise<boolean>
   /** Opens a mention and its links as tabs in its space, and shows the first. */
