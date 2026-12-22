@@ -1,0 +1,257 @@
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import net from 'node:net'
+import { join } from 'node:path'
+import type { WebContents } from 'electron'
+import { lineSplitter } from '../../shared/socket'
+import type { WireResponse } from '../../shared/tools'
+import { GrantStore } from './grants'
+import { startAgentServer, type AgentServer, type ServerDeps } from './server'
+import type { Host } from './tools'
+
+/** Shared fakes for the agent server tests: a page behind the debugger, a socket peer and a running server. */
+export const tick = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms))
+
+class FakeInput {}
+Object.assign(globalThis, { HTMLInputElement: FakeInput, HTMLTextAreaElement: class {} })
+
+/** One field of the page. It runs the real functions that snowy sends, with itself as `this`. */
+export class FakeField extends FakeInput {
+  text = ''
+  selected = false
+  css: Record<string, string> = {}
+  disabled = false
+  isContentEditable = false
+  localName = 'input'
+  tagName = 'INPUT'
+  select?: () => void
+  style = { setProperty: (name: string, value: string) => void (this.css[name] = value) }
+
+  constructor(
+    private page: FakePage,
+    readonly ref: number,
+    public type = 'text'
+  ) {
+    super()
+    this.select = () => (this.selected = true)
+  }
+
+  focus() {
+    if (!this.disabled) this.page.focused = this
+  }
+  matches(selector: string) {
+    if (selector === ':focus') return this.page.focused === this
+    return selector.includes('contenteditable') ? this.isContentEditable : selector.includes(this.localName)
+  }
+  /** As Chromium does: a selection is replaced, and with none the caret of a fresh focus is at the start. */
+  insert(text: string) {
+    this.text = this.selected ? text : text + this.text
+    this.selected = false
+  }
+}
+
+export class FakePage extends EventEmitter {
+  id = 1
+  url = 'https://a.test/form'
+  /** Chromium gives each loaded document its own loader id. */
+  loaderId = 1
+  title = 'Test page'
+  fields = new Map<number, FakeField>()
+  focused: FakeField | null = null
+  /** Every call that changes the page, with the address it landed on. */
+  writes: { method: string; url: string }[] = []
+  calls: { method: string; params: Record<string, unknown> | undefined }[] = []
+  scrollY = 0
+  outlineDelay = 0
+  isDestroyed = () => false
+  isLoading = () => false
+  getURL = () => this.url
+  getTitle = () => this.title
+  getZoomFactor = () => 1
+  executeJavaScript = async () => false
+  loadURL = async (url: string) => {
+    this.url = url
+    this.loaderId++
+    this.emit('did-stop-loading')
+  }
+
+  constructor() {
+    super()
+    this.add(7)
+  }
+
+  add(ref: number, type = 'text'): FakeField {
+    const field = new FakeField(this, ref, type)
+    this.fields.set(ref, field)
+    return field
+  }
+
+  debugger = {
+    attach: () => undefined,
+    detach: () => undefined,
+    isAttached: () => true,
+    sendCommand: async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+      this.calls.push({ method, params })
+      if (['Input.insertText', 'DOM.setFileInputFiles'].includes(method) || params?.['type'] === 'mousePressed') {
+        this.writes.push({ method, url: this.url })
+      }
+      if (method === 'Runtime.evaluate') {
+        const editable = [...this.fields.values()].filter((f) => f.isContentEditable).map((f) => f.text)
+        const wantsText = String(params?.['expression']).includes('innerText')
+        return { result: { value: wantsText ? ['Page text', ...editable].join('\n') : 1280 } }
+      }
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: String(this.loaderId) } } }
+      if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }
+      if (method === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
+      if (method === 'Page.getLayoutMetrics') {
+        const cssVisualViewport = { pageX: 0, pageY: this.scrollY, clientWidth: 1280, clientHeight: 800 }
+        return { cssVisualViewport }
+      }
+      if (method === 'Page.captureScreenshot') return { data: 'AAAA' }
+      if (method === 'Runtime.callFunctionOn') {
+        const field = this.fields.get(Number(params?.['objectId']))!
+        const selectAll = () => (field.selected = true)
+        const selection = { selectAllChildren: selectAll, removeAllRanges: () => undefined, addRange: selectAll }
+        const doc = {
+          get activeElement() {
+            return field.matches(':focus') ? field : null
+          },
+          execCommand: selectAll,
+          createRange: () => ({ selectNodeContents: () => undefined }),
+          getSelection: () => selection
+        }
+        const fn = new Function('document', 'getSelection', `return (${String(params?.['functionDeclaration'])})`)
+        return { result: { value: fn(doc, () => selection).call(field) as unknown } }
+      }
+      if (method === 'Input.insertText') this.focused?.insert(String(params?.['text']))
+      if (method === 'Accessibility.getFullAXTree') {
+        if (this.outlineDelay) await tick(this.outlineDelay)
+        return {
+          nodes: [...this.fields.values()].map((field) => ({
+            role: { value: 'textbox' },
+            name: { value: `Field ${field.ref}` },
+            backendDOMNodeId: field.ref,
+            value: { value: field.text }
+          }))
+        }
+      }
+      return {}
+    }
+  }
+
+  get wc(): WebContents {
+    return this as unknown as WebContents
+  }
+}
+
+export class Peer {
+  closed = false
+  private pending = new Map<number, (r: WireResponse) => void>()
+  private nextId = 1
+
+  private constructor(private conn: net.Socket) {
+    conn.on(
+      'data',
+      lineSplitter((line) => {
+        const response = JSON.parse(line) as WireResponse
+        this.pending.get(response.id)?.(response)
+      })
+    )
+    conn.on('close', () => (this.closed = true))
+    conn.on('error', () => undefined)
+  }
+
+  static open(path: string): Promise<Peer> {
+    return new Promise((resolve) => {
+      const conn = net.connect(path, () => resolve(new Peer(conn)))
+    })
+  }
+
+  send(tool: string, args: unknown = {}): Promise<WireResponse> {
+    const id = this.nextId++
+    return new Promise((resolve) => {
+      this.pending.set(id, resolve)
+      this.conn.write(JSON.stringify({ id, tool, args }) + '\n')
+    })
+  }
+
+  close(): void {
+    this.conn.destroy()
+  }
+}
+
+export type FakeTab = { id: string; profile: string; owner: string | null }
+
+export class Rig {
+  page = new FakePage()
+  spaces = [{ id: 'a', name: 'A' }]
+  tabs: FakeTab[] = [{ id: 'tab', profile: 'a', owner: null }]
+  grants = new GrantStore()
+  agents!: AgentServer
+  dir = mkdtempSync('/tmp/snowy-test-')
+  path = join(this.dir, 'agent.sock')
+
+  async start(deps: Partial<ServerDeps> = {}): Promise<this> {
+    const host = {
+      wc: () => this.page.wc,
+      profiles: () => this.spaces,
+      tabs: (ids: Iterable<string>) => {
+        const wanted = new Set(ids)
+        return this.tabs
+          .filter((tab) => wanted.has(tab.id))
+          .map((tab) => ({ ...tab, title: tab.id, url: this.page.url, sleeping: false }))
+      },
+      // The same rule as the real host in src/main/index.ts.
+      closeTab: (id: string) => {
+        const tab = this.tabs.find((t) => t.id === id)
+        if (!tab || tab.owner === null) return false
+        this.tabs = this.tabs.filter((t) => t !== tab)
+        return true
+      }
+    } as unknown as Host
+    this.agents = await startAgentServer(
+      {
+        host,
+        grants: this.grants,
+        saveGrants: () => undefined,
+        stops: { paused: false, clients: [] },
+        saveStops: () => undefined,
+        confirmConnect: async () => true,
+        confirmWrite: async () => true,
+        askSecret: async () => 'hunter2',
+        recipes: () => ({ recipes: [], skipped: [] }),
+        onChange: () => undefined,
+        ...deps
+      },
+      this.path
+    )
+    return this
+  }
+
+  async connect(client: string, profiles?: string[]): Promise<string> {
+    const asker = await Peer.open(this.path)
+    const granted = await asker.send('connect', { client, ...(profiles ? { profiles } : {}) })
+    asker.close()
+    if (!granted.ok) throw new Error(granted.error)
+    return (granted.result as { key: string }).key
+  }
+
+  async hello(client: string, key: string): Promise<Peer> {
+    const live = await Peer.open(this.path)
+    const response = await live.send('hello', { client, key })
+    if (!response.ok) throw new Error(response.error)
+    return live
+  }
+
+  /** A connected agent that may use the tab `tab`. */
+  async agent(client = 'bot'): Promise<Peer> {
+    const live = await this.hello(client, await this.connect(client))
+    this.agents.setShared(client, 'tab', true)
+    return live
+  }
+
+  stop(): void {
+    this.agents.stop()
+    rmSync(this.dir, { recursive: true, force: true })
+  }
+}

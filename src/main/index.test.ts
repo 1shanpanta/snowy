@@ -14,7 +14,10 @@ const server = vi.hoisted(() => ({
   agents: [] as any[],
   mentions: [] as any[],
   /** Tab id to the agents that may use it. */
-  shared: new Map<string, string[]>()
+  shared: new Map<string, string[]>(),
+  /** Spaces whose agent access was cut. */
+  dropped: [] as string[],
+  dropFails: false
 }))
 
 vi.mock('electron', async () => (await import('./fake-electron')).fakeElectron(fake))
@@ -34,6 +37,11 @@ vi.mock('./agent/server', () => ({
       mentions: () => server.mentions,
       recipeRuns: () => [],
       sharedWith: (tabId: string) => server.shared.get(tabId) ?? [],
+      setPaused: () => undefined,
+      dropProfile: (id: string) => {
+        server.dropped.push(id)
+        if (server.dropFails) throw new Error('disk full')
+      },
       stop: () => undefined
     }
   }
@@ -82,7 +90,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] })
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'snowy-main-')))
   resetFake(fake, dir)
-  Object.assign(server, { deps: null, agents: [], mentions: [], shared: new Map() })
+  Object.assign(server, { deps: null, agents: [], mentions: [], shared: new Map(), dropped: [], dropFails: false })
   put('spaces.json', [
     { id: 'personal', name: 'Personal' },
     { id: 'work', name: 'Work' }
@@ -441,6 +449,19 @@ describe('deleted spaces', () => {
     expect(state().profiles.map((profile) => profile.id)).toEqual(['personal'])
     ipc('space-add', 'Work')
     expect(state().profiles.at(-1)?.id).toBe('work-2')
+  })
+
+  it('loses its agents and its data, even when the agent access cannot be saved', async () => {
+    await start()
+    const wipe = vi.fn(async () => undefined)
+    fake.clearStorage = wipe
+    server.dropFails = true
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    ipc('space-delete', 'work')
+    await settle()
+    logged.mockRestore()
+    expect(server.dropped).toEqual(['work'])
+    expect(wipe).toHaveBeenCalled()
   })
 })
 

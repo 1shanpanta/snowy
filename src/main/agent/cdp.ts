@@ -1,12 +1,21 @@
 import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import type { WebContents } from 'electron'
+import { clip } from '../../shared/clip'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
+import { siteFacts } from './sites'
 
 type Send = (method: string, params?: object) => Promise<any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/**
+ * Every write takes a `confirm` that runs right before the input, inside the CDP slot, and throws when the
+ * write must not happen any more. A write can wait behind a card, a pause and other work on the tab.
+ */
+export type Confirm = (send: Send) => Promise<void>
+
 const AGENT_VIEWPORT = { width: 1280, height: 800 }
+const TEXT_MAX = 20_000
 const chains = new Map<number, Promise<unknown>>()
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -46,6 +55,12 @@ export function withCdp<T>(wc: WebContents, fn: (send: Send) => Promise<T>): Pro
   return next
 }
 
+/** Which document the tab shows, and on which site. A load or a move to another site changes it. */
+export async function readDocument(send: Send, wc: WebContents): Promise<string> {
+  const { frameTree } = (await send('Page.getFrameTree')) as { frameTree: { frame: { loaderId: string } } }
+  return `${frameTree.frame.loaderId} ${siteFacts(wc.getURL()).host}`
+}
+
 export async function readOutline(wc: WebContents): Promise<OutlineEntry[]> {
   return withCdp(wc, async (send) => {
     const tree = (await send('Accessibility.getFullAXTree')) as { nodes: AxNode[] }
@@ -56,10 +71,11 @@ export async function readOutline(wc: WebContents): Promise<OutlineEntry[]> {
 export async function pageText(wc: WebContents): Promise<string> {
   return withCdp(wc, async (send) => {
     const out = await send('Runtime.evaluate', {
-      expression: '(document.body ? document.body.innerText : "").slice(0, 20000)',
+      // One unit more than the limit, so the cut here can see a split emoji.
+      expression: `(document.body ? document.body.innerText : "").slice(0, ${TEXT_MAX + 1})`,
       returnByValue: true
     })
-    return String(out.result?.value ?? '')
+    return clip(String(out.result?.value ?? ''), TEXT_MAX)
   })
 }
 
@@ -98,14 +114,17 @@ export const SHOT_STEPS = [
 /** A JPEG of the page as the agent's viewport sees it, shrunk until it fits one socket line. */
 export async function screenshotPage(wc: WebContents): Promise<{ image: string; width: number; height: number }> {
   return withCdp(wc, async (send) => {
-    const metrics = (await send('Page.getLayoutMetrics')) as { cssVisualViewport: { clientWidth: number; clientHeight: number } }
-    const { clientWidth: width, clientHeight: height } = metrics.cssVisualViewport
+    const metrics = (await send('Page.getLayoutMetrics')) as {
+      cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
+    }
+    // The clip counts from the top of the document, so it starts where the page is scrolled to.
+    const { pageX: x, pageY: y, clientWidth: width, clientHeight: height } = metrics.cssVisualViewport
     for (const { quality, scale } of SHOT_STEPS) {
       const shot = (await send('Page.captureScreenshot', {
         format: 'jpeg',
         quality,
         fromSurface: true,
-        clip: { x: 0, y: 0, width, height, scale }
+        clip: { x, y, width, height, scale }
       })) as { data: string }
       if (shot.data.length <= MAX_IMAGE_BASE64) {
         return { image: shot.data, width: Math.round(width * scale), height: Math.round(height * scale) }
@@ -143,9 +162,15 @@ async function settle(wc: WebContents): Promise<void> {
   })
 }
 
-/** What an agent needs to confirm an action landed: where the page is and whether its outline changed. */
-export async function pageState(wc: WebContents): Promise<{ url: string; title: string; outlineHash: string }> {
-  const outline = await readOutline(wc)
+/**
+ * What an agent needs to confirm an action landed: where the page is and whether its outline changed.
+ * `hide` takes secrets out first, so the hash cannot be used to guess one.
+ */
+export async function pageState(
+  wc: WebContents,
+  hide: (outline: OutlineEntry[]) => OutlineEntry[]
+): Promise<{ url: string; title: string; outlineHash: string }> {
+  const outline = hide(await readOutline(wc))
   const outlineHash = createHash('sha1').update(JSON.stringify(outline)).digest('hex').slice(0, 8)
   return { url: wc.getURL(), title: wc.getTitle(), outlineHash }
 }
@@ -166,7 +191,7 @@ async function showPointer(wc: WebContents, at: { x: number; y: number }, who: s
   if (isWatched(wc)) await sleep(CURSOR_GLIDE_MS)
 }
 
-export async function clickRef(wc: WebContents, ref: number, who: string): Promise<void> {
+export async function clickRef(wc: WebContents, ref: number, who: string, confirm: Confirm): Promise<void> {
   await withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -175,6 +200,7 @@ export async function clickRef(wc: WebContents, ref: number, who: string): Promi
     if (!point) throw new Error('That element has no visible box')
     const { x, y } = point
     await showPointer(wc, point, who)
+    await confirm(send)
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
     emitAgentEvent(wc, { kind: 'click' })
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
@@ -190,7 +216,13 @@ export type UploadOutcome = 'attached' | 'gone' | 'not-a-file-input' | 'not-atta
  * Sets a file on a file input by ref, with no picker. The debugger sets it on the node itself, so an
  * input the page hides works too. The input is read back, so a page that dropped the file is noticed.
  */
-export async function uploadFile(wc: WebContents, ref: number, path: string, who: string): Promise<UploadOutcome> {
+export async function uploadFile(
+  wc: WebContents,
+  ref: number,
+  path: string,
+  who: string,
+  confirm: Confirm
+): Promise<UploadOutcome> {
   const outcome = await withCdp(wc, async (send): Promise<UploadOutcome> => {
     await send('DOM.enable')
     let objectId: string
@@ -210,6 +242,7 @@ export async function uploadFile(wc: WebContents, ref: number, path: string, who
     // A hidden input has no box, and the pointer only decorates the action.
     const point = await boxCenter(send, ref).catch(() => null)
     if (point) await showPointer(wc, point, who)
+    await confirm(send)
     await send('DOM.setFileInputFiles', { files: [path], backendNodeId: ref })
     const held = await send('Runtime.callFunctionOn', {
       objectId,
@@ -223,8 +256,25 @@ export async function uploadFile(wc: WebContents, ref: number, path: string, who
   return outcome
 }
 
-export async function typeRef(wc: WebContents, ref: number, text: string, submit: boolean, who: string): Promise<void> {
-  await withCdp(wc, async (send) => {
+/** Selects what the field holds, so the new text replaces it. False when the element takes no focus. */
+const FOCUS_AND_SELECT = `function () {
+  this.focus()
+  if (!this.matches(':focus')) return false
+  if (typeof this.select === 'function') this.select()
+  else if (this.isContentEditable) getSelection().selectAllChildren(this)
+  return true
+}`
+
+/** False, with nothing typed, when the element takes no focus: the text would land in another field. */
+export async function typeRef(
+  wc: WebContents,
+  ref: number,
+  text: string,
+  submit: boolean,
+  who: string,
+  confirm: Confirm
+): Promise<boolean> {
+  const typed = await withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
     // Only the pointer needs the box, so a field without one still gets its text.
@@ -232,10 +282,13 @@ export async function typeRef(wc: WebContents, ref: number, text: string, submit
     const point = await boxCenter(send, ref).catch(() => null)
     if (point) await showPointer(wc, point, who)
     const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
-    await send('Runtime.callFunctionOn', {
+    await confirm(send)
+    const focused = await send('Runtime.callFunctionOn', {
       objectId: object.objectId,
-      functionDeclaration: 'function(){this.focus(); if (typeof this.select === "function") this.select()}'
+      functionDeclaration: FOCUS_AND_SELECT,
+      returnByValue: true
     })
+    if (focused.result?.value !== true) return false
     emitAgentEvent(wc, { kind: 'type' })
     await send('Input.insertText', { text })
     if (submit) {
@@ -243,6 +296,8 @@ export async function typeRef(wc: WebContents, ref: number, text: string, submit
       await send('Input.dispatchKeyEvent', { type: 'keyDown', ...key })
       await send('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
     }
+    return true
   })
   await settle(wc)
+  return typed
 }

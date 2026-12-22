@@ -1,5 +1,5 @@
 import type { WebContents } from 'electron'
-import { withCdp } from './cdp'
+import { withCdp, type Confirm } from './cdp'
 import type { OutlineEntry } from './outline'
 
 const TEXT_ROLES = new Set(['textbox', 'searchbox', 'spinbutton'])
@@ -16,20 +16,24 @@ export function hideSecrets(wc: WebContents, entries: OutlineEntry[]): OutlineEn
   return entries.map((entry) => (refs.has(entry.ref) ? { ref: entry.ref, role: entry.role, name: entry.name } : entry))
 }
 
-/** Focuses the field. A field that shows plain text gets masked, so a screenshot cannot read it. */
+/**
+ * Focuses and masks the field. Only an input or a textarea keeps the value out of the page text. A password
+ * field is masked too, because a "Show password" button turns it into plain text.
+ */
 const FOCUS_AND_MASK = `function () {
+  if (!(this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement)) return false
   this.focus()
   if (!this.matches(':focus')) return false
-  if (typeof this.select === 'function') this.select()
-  if (this.type !== 'password') this.style.setProperty('-webkit-text-security', 'disc')
+  this.select()
+  this.style.setProperty('-webkit-text-security', 'disc')
   return true
 }`
 
 /**
  * Puts the value in the field through the debugger. Returns false, with nothing typed, when the
- * field takes no focus. The value is never logged and goes nowhere but into the page.
+ * element is not an input or takes no focus. The value is never logged and goes nowhere but into the page.
  */
-export async function fillSecret(wc: WebContents, ref: number, value: string): Promise<boolean> {
+export async function fillSecret(wc: WebContents, ref: number, value: string, confirm: Confirm): Promise<boolean> {
   const refs = filled.get(wc) ?? new Set<number>()
   filled.set(wc, refs)
   // Marked first, so the value stays hidden even if a later step fails after the text landed.
@@ -38,6 +42,7 @@ export async function fillSecret(wc: WebContents, ref: number, value: string): P
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
     const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
+    await confirm(send)
     const focused = (await send('Runtime.callFunctionOn', {
       objectId: object.objectId,
       functionDeclaration: FOCUS_AND_MASK,

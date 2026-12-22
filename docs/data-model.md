@@ -51,6 +51,7 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 | `spaces.json` | List of `{id, name}`. After a bad file, the spaces come from the saved tabs. | 0600 |
 | `retired-spaces.json` | The ids of deleted spaces. No new space gets one of them. | 0600 |
 | `grants.json` | For each client: name, SHA-256 hash of its key, spaces, expiry time. | 0600 |
+| `stops.json` | Whether all agents are stopped, and the names of the stopped agents. A bad file stops all agents. | 0600 |
 | `files-roots.json` | Folders shown in the files panel. The default is Downloads. | default |
 | `bookmarks.json` | The imported bookmarks: `title`, `url` and `folder` (a list of names). Only http and https. At most 20000. | 0600 |
 | `tabs.json` | The user's tabs and the active tab. A bad file gives an empty restore. | 0600 |

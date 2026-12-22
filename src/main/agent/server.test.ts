@@ -36,6 +36,7 @@ class FakePage extends EventEmitter {
     isAttached: () => true,
     sendCommand: async (method: string, params?: { text?: string }): Promise<unknown> => {
       if (method === 'Runtime.evaluate') return { result: { value: 1280 } }
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: '1' } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: 'field' } }
       if (method === 'Runtime.callFunctionOn') return { result: { value: this.fieldFocusable } }
       if (method === 'Input.insertText') this.fieldValue = params?.text ?? ''
@@ -120,6 +121,8 @@ beforeEach(async () => {
       host,
       grants: new GrantStore(),
       saveGrants: () => saves++,
+      stops: { paused: false, clients: [] },
+      saveStops: () => undefined,
       confirmConnect: async () => true,
       confirmWrite: async () => true,
       askSecret: (request, gone) => {
@@ -562,6 +565,13 @@ describe('recipes', () => {
       { text: 'Check status', stop: false }
     ]
   }
+
+  it('answers with an error, and keeps the connection, when a reply is over the line limit', async () => {
+    library = { recipes: [], skipped: ['x'.repeat(1_100_000)] }
+    const { live } = await pair('claude-code')
+    expect(await live.send('recipe_list', {})).toMatchObject({ ok: false, error: expect.stringContaining('too big') })
+    expect((await live.send('list_profiles', {})).ok).toBe(true)
+  })
 
   it('lists name, site and step count, and the files that were skipped', async () => {
     library = { recipes: [release], skipped: ['bad.json'] }

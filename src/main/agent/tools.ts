@@ -1,4 +1,5 @@
 import type { WebContents } from 'electron'
+import { clip } from '../../shared/clip'
 import type { ToolName } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
@@ -7,7 +8,19 @@ import { httpUrl } from '../../shared/url'
 import { DeviceError } from '../devices/types'
 import { AttachError, readAttachmentText, verifyAttached } from './attachment-files'
 import type { Attachment } from './attachments'
-import { clickRef, navigateAndWait, pageState, pageText, readOutline, screenshotPage, typeRef, uploadFile } from './cdp'
+import {
+  clickRef,
+  navigateAndWait,
+  pageState,
+  pageText,
+  readDocument,
+  readOutline,
+  screenshotPage,
+  typeRef,
+  uploadFile,
+  withCdp,
+  type Confirm
+} from './cdp'
 import { callDeviceTool, type DeviceAccess, type RequireDevice } from './device-tools'
 import type { InboxItem } from './inbox'
 import { prepareMention, type MentionDraft, type MentionInput } from './mentions'
@@ -127,8 +140,6 @@ async function refusal<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
-
 /** One line for the approval card, for example: Click "Learn more" on example.com */
 async function describeWrite(tool: ToolName, wc: WebContents, args: Record<string, unknown>): Promise<string> {
   const name = (await readOutline(wc)).find((entry) => entry.ref === Number(args['ref']))?.name || 'an element'
@@ -138,8 +149,8 @@ async function describeWrite(tool: ToolName, wc: WebContents, args: Record<strin
   } catch {
     // keeps the generic wording
   }
-  const verb = tool === 'type' ? `Type "${clip(String(args['text']), 60)}" in` : 'Click'
-  return `${verb} "${clip(name, 60)}" on ${site}`
+  const verb = tool === 'type' ? `Type "${clip(String(args['text']), 60, '...')}" in` : 'Click'
+  return `${verb} "${clip(name, 60, '...')}" on ${site}`
 }
 
 export async function callTool(
@@ -159,6 +170,23 @@ export async function callTool(
     if (!wc) throw new ToolError('That tab no longer exists.')
     return { id, wc }
   }
+  /** An action can wait a long time, and the user can stop, revoke or unshare in that time. */
+  const stillAllowed = (tabId: string): void => {
+    if (gone.aborted || !session.allows(tabId)) throw new ToolError('The user ended the access. Nothing was done.')
+  }
+  /**
+   * Holds the document and site of the tab as the call starts. The write reads both again in its CDP slot, so
+   * an approval or a secret never lands on another page. A new call asks for the guard of the new site.
+   */
+  const confirmFor = async (tabId: string, wc: WebContents): Promise<Confirm> => {
+    const seen = await withCdp(wc, (send) => readDocument(send, wc))
+    return async (send) => {
+      const now = await readDocument(send, wc)
+      stillAllowed(tabId)
+      if (now !== seen) throw new ToolError('The page changed. Call read_page again.')
+    }
+  }
+  const stateOf = (wc: WebContents) => pageState(wc, (outline) => hideSecrets(wc, outline))
   const attached = (name: string): Attachment => {
     const file = attachments.find(name)
     if (!file) throw new ToolError('No attached file has that name. Call attached_files.')
@@ -191,8 +219,12 @@ export async function callTool(
     }
     case 'close_tab': {
       const { id } = tabArg()
+      // The scope also holds tabs the user shared. An agent closes only what it opened.
+      if (host.tabs([id])[0]?.owner !== session.client || !host.closeTab(id)) {
+        return { closed: false, reason: 'This agent did not open that tab, so it stays open and shared.' }
+      }
       session.scope.delete(id)
-      return { closed: host.closeTab(id) }
+      return { closed: true }
     }
     case 'navigate': {
       const { wc } = tabArg()
@@ -216,20 +248,29 @@ export async function callTool(
       return { matches: findInOutline(hideSecrets(wc, await readOutline(wc)), String(args['query'])) }
     }
     case 'click': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
+      const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
       await requireWrite(() => describeWrite(tool, wc, args), site.guard)
+      stillAllowed(id)
       await pace(site.host, site.guard !== null)
-      await clickRef(wc, Number(args['ref']), session.client)
-      return pageState(wc)
+      stillAllowed(id)
+      await clickRef(wc, Number(args['ref']), session.client, confirm)
+      return stateOf(wc)
     }
     case 'type': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
+      const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
       await requireWrite(() => describeWrite(tool, wc, args), site.guard)
+      stillAllowed(id)
       await pace(site.host, site.guard !== null)
-      await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client)
-      return pageState(wc)
+      stillAllowed(id)
+      const submit = args['submit'] === true
+      if (!(await typeRef(wc, Number(args['ref']), String(args['text']), submit, session.client, confirm))) {
+        throw new ToolError('That element takes no focus, so nothing was typed. Call read_page for the refs.')
+      }
+      return stateOf(wc)
     }
     case 'last_download':
       return host.lastDownload(session.client)
@@ -240,18 +281,21 @@ export async function callTool(
       return { name: file.name, text: await refusal(() => readAttachmentText(file)) }
     }
     case 'upload_file': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
       const file = attached(String(args['name']))
+      const confirm = await confirmFor(id, wc)
       const site = siteFacts(wc.getURL())
-      await requireWrite(async () => `Upload "${clip(file.name, 60)}" to ${site.host || 'this page'}`, site.guard)
+      await requireWrite(async () => `Upload "${clip(file.name, 60, '...')}" to ${site.host || 'this page'}`, site.guard)
+      stillAllowed(id)
       await pace(site.host, site.guard !== null)
+      stillAllowed(id)
       // The user may have taken a while to answer, so the file is checked again right before it moves.
       await refusal(() => verifyAttached(file))
-      const outcome = await uploadFile(wc, Number(args['ref']), file.path, session.client)
+      const outcome = await uploadFile(wc, Number(args['ref']), file.path, session.client, confirm)
       if (outcome === 'gone') throw new ToolError('That element is gone. Call read_page for fresh refs.')
       if (outcome === 'not-a-file-input') throw new ToolError('That element is not a file input.')
       if (outcome === 'not-attached') throw new ToolError('The page did not take the file.')
-      return pageState(wc)
+      return stateOf(wc)
     }
     case 'device_list':
     case 'device_screenshot':
@@ -260,7 +304,7 @@ export async function callTool(
     case 'device_type':
     case 'device_key':
       try {
-        return await callDeviceTool(host.devices, tool, args, { requireDevice, pace })
+        return await callDeviceTool(host.devices, tool, args, { requireDevice, pace, gone })
       } catch (error) {
         throw error instanceof DeviceError ? new ToolError(error.message) : error
       }
@@ -269,8 +313,9 @@ export async function callTool(
       return askUser(String(args['question']), options)
     }
     case 'request_secret': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
       const ref = Number(args['ref'])
+      const confirm = await confirmFor(id, wc)
       const field = (await readOutline(wc)).find((entry) => entry.ref === ref)
       if (!field || !isTextField(field.role)) {
         throw new ToolError('That ref is not a text field. Call read_page for the refs.')
@@ -282,7 +327,9 @@ export async function callTool(
         label: String(args['label'])
       })
       if (value === null) return { filled: false, reason: 'The user did not enter a value.' }
-      if (!(await fillSecret(wc, ref, value))) throw new ToolError('That field takes no focus, so nothing was typed.')
+      if (!(await fillSecret(wc, ref, value, confirm))) {
+        throw new ToolError('That field is not an input or takes no focus, so nothing was typed.')
+      }
       return { filled: true }
     }
     case 'wait_for_signin': {
@@ -307,7 +354,9 @@ export async function callTool(
       return { items: takeInbox() }
     case 'mention': {
       // The server checked the shape against the tool schema.
-      const prepared = prepareMention(args as MentionInput, session.profiles)
+      // A space the user deleted is never the default.
+      const granted = host.profiles().filter((profile) => session.profiles.has(profile.id))
+      const prepared = prepareMention(args as MentionInput, new Set(granted.map((profile) => profile.id)))
       if (!prepared.ok) throw new ToolError(prepared.error)
       const { id, profile } = mention(prepared.draft)
       return { id, profile }

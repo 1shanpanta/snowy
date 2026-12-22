@@ -10,6 +10,7 @@ import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { eligibleAgents } from './agent/inbox'
 import { loadRecipes } from './agent/recipes'
+import { loadStops } from './agent/stops'
 import { agentCommand } from '../shared/agents'
 import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
 import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
@@ -706,6 +707,12 @@ async function deleteSpace(id: string): Promise<void> {
   // Saved before the wipe, so a quit during it cannot bring the space back.
   saveSpaces()
   refresh()
+  try {
+    agentServer?.dropProfile(id)
+  } catch (error) {
+    // The access is cut, and the id is never used again. Only the save failed, and the wipe must still run.
+    console.error('snowy: grants file', error)
+  }
   await session.fromPartition(`persist:${id}`).clearStorageData()
 }
 
@@ -1018,9 +1025,10 @@ function buildMenu(): void {
 /** The kill switch. Stopping cuts every agent at once. Only the user resumes, from inside snowy. */
 function setAgentsStopped(stopped: boolean): void {
   agentsStopped = stopped
-  agentServer?.setPaused(stopped)
   buildMenu()
   emit()
+  // Last, because it throws when the stop cannot be saved, after it has cut the agents.
+  agentServer?.setPaused(stopped)
 }
 
 const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000
@@ -1210,11 +1218,17 @@ function askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | 
 async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
   const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
+  const stopsFile = join(app.getPath('userData'), 'stops.json')
+  const stops = loadStops(stopsFile)
+  // Before the server starts, so the window shows the stop even when the server cannot start.
+  agentsStopped ||= stops.paused
   agentServer = await startAgentServer(
     {
       host,
       grants,
       saveGrants,
+      stops,
+      saveStops: (next) => writeFileSync(stopsFile, JSON.stringify(next), { mode: 0o600 }),
       confirmConnect,
       confirmWrite,
       askSecret,
@@ -1223,6 +1237,8 @@ async function startAgent(): Promise<void> {
     },
     socketPath()
   )
+  // The menu and the sidebar take the loaded state, and a stop or resume pressed meanwhile reaches the server.
+  setAgentsStopped(agentsStopped)
 }
 
 if (!app.requestSingleInstanceLock()) {

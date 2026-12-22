@@ -33,22 +33,28 @@ class Socket {
   private pending = new Map<number, (response: WireResponse) => void>()
   private nextId = 1
   onClose: () => void = () => undefined
+  private failure = 'Connection to snowy closed'
 
   constructor(private conn: net.Socket) {
-    conn.on(
-      'data',
-      lineSplitter((line) => {
-        try {
-          const response = JSON.parse(line) as WireResponse
-          this.pending.get(response.id)?.(response)
-          this.pending.delete(response.id)
-        } catch {
-          // ignore a line that is not JSON
-        }
-      })
-    )
+    const feed = lineSplitter((line) => {
+      try {
+        const response = JSON.parse(line) as WireResponse
+        this.pending.get(response.id)?.(response)
+        this.pending.delete(response.id)
+      } catch {
+        // ignore a line that is not JSON
+      }
+    })
+    conn.on('data', (chunk) => {
+      try {
+        feed(chunk)
+      } catch {
+        this.failure = 'The reply from snowy is too big.'
+        conn.destroy()
+      }
+    })
     conn.on('close', () => {
-      for (const [id, resolve] of this.pending) resolve({ id, ok: false, error: 'Connection to snowy closed' })
+      for (const [id, resolve] of this.pending) resolve({ id, ok: false, error: this.failure })
       this.pending.clear()
       this.onClose()
     })
@@ -70,22 +76,31 @@ class Socket {
 
 /** A signed-in connection. It dials again after a drop, so a long MCP session survives a snowy restart. */
 export class SnowyClient {
-  private socket: Socket | null = null
+  /** The promise and not the socket, so calls that start together share one connection. */
+  private opening: Promise<Socket> | null = null
 
   constructor(private client: string) {}
 
-  private async open(): Promise<Socket> {
-    if (this.socket) return this.socket
+  private open(): Promise<Socket> {
+    this.opening ??= this.signIn().catch((error: unknown) => {
+      this.opening = null
+      throw error
+    })
+    return this.opening
+  }
+
+  private async signIn(): Promise<Socket> {
+    // Read before the dial, so a missing key leaves no connection behind.
+    const key = readKey(this.client)
     const socket = new Socket(await dial())
-    const hello = await socket.send('hello', { client: this.client, key: readKey(this.client) })
+    const hello = await socket.send('hello', { client: this.client, key })
     if (!hello.ok) {
       socket.close()
       throw new Error(hello.error)
     }
     socket.onClose = () => {
-      if (this.socket === socket) this.socket = null
+      this.opening = null
     }
-    this.socket = socket
     return socket
   }
 
@@ -94,6 +109,9 @@ export class SnowyClient {
   }
 
   close(): void {
-    this.socket?.close()
+    void this.opening?.then(
+      (socket) => socket.close(),
+      () => undefined
+    )
   }
 }

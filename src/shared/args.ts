@@ -20,7 +20,9 @@ export function parseToolArgs(tool: ToolName, words: string[]): Record<string, u
     const key = word.slice(0, at)
     const raw = word.slice(at + 1)
     const field = shape[key]
-    const candidates: unknown[] = [raw, Number(raw), raw === 'true' ? true : raw === 'false' ? false : raw, asJson(raw)]
+    // Number('') is 0, so an empty value stays text and the server refuses it for a number field.
+    const number = raw.trim() ? Number(raw) : raw
+    const candidates: unknown[] = [raw, number, raw === 'true' ? true : raw === 'false' ? false : raw, asJson(raw)]
     args[key] = field ? (candidates.find((value) => z.safeParse(field, value).success) ?? raw) : raw
   }
   return args
