@@ -67,9 +67,9 @@ export function webUrl(input: string): string {
 
 /**
  * Called before a click or type. It resolves when the user allows, and throws when not.
- * `guard` names a guarded site such as Instagram, where the approval covers that site only.
+ * The approval covers the site of `site` only.
  */
-export type RequireWrite = (describe: () => Promise<string>, guard: string | null) => Promise<void>
+export type RequireWrite = (describe: () => Promise<string>, site: SiteFacts) => Promise<void>
 
 /** The files the user attached to the calling agent. */
 export type Attached = { list(): Attachment[]; find(name: string): Attachment | undefined }
@@ -146,16 +146,10 @@ async function refusal<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** One line for the approval card, for example: Click "Learn more" on example.com */
-async function describeWrite(tool: ToolName, wc: WebContents, args: Record<string, unknown>): Promise<string> {
+async function describeWrite(tool: ToolName, wc: WebContents, args: Record<string, unknown>, host: string): Promise<string> {
   const name = (await readOutline(wc)).find((entry) => entry.ref === Number(args['ref']))?.name || 'an element'
-  let site = 'this page'
-  try {
-    site = new URL(wc.getURL()).hostname
-  } catch {
-    // keeps the generic wording
-  }
   const verb = tool === 'type' ? `Type "${clip(String(args['text']), 60, '...')}" in` : 'Click'
-  return `${verb} "${clip(name, 60, '...')}" on ${site}`
+  return `${verb} "${clip(name, 60, '...')}" on ${host || 'this page'}`
 }
 
 export async function callTool(
@@ -203,7 +197,7 @@ export async function callTool(
   ): Promise<Confirm> => {
     const confirm = await confirmFor(tabId, wc)
     const site = siteFacts(wc.getURL())
-    await requireWrite(() => describe(site), site.guard)
+    await requireWrite(() => describe(site), site)
     stillAllowed(tabId)
     await pace(site.host, site.guard !== null)
     stillAllowed(tabId)
@@ -290,13 +284,13 @@ export async function callTool(
     }
     case 'click': {
       const { id, wc } = tabArg()
-      const confirm = await approveWrite(id, wc, () => describeWrite(tool, wc, args))
+      const confirm = await approveWrite(id, wc, (site) => describeWrite(tool, wc, args, site.host))
       await clickRef(wc, Number(args['ref']), session.client, confirm)
       return stateOf(wc)
     }
     case 'type': {
       const { id, wc } = tabArg()
-      const confirm = await approveWrite(id, wc, () => describeWrite(tool, wc, args))
+      const confirm = await approveWrite(id, wc, (site) => describeWrite(tool, wc, args, site.host))
       const submit = args['submit'] === true
       if (!(await typeRef(wc, Number(args['ref']), String(args['text']), submit, session.client, confirm))) {
         throw new ToolError('That element takes no focus, so nothing was typed. Call read_page for the refs.')

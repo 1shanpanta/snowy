@@ -136,14 +136,29 @@ describe('an approval', () => {
   })
 })
 
-it('is not needed for an ordinary site in an open write window, but is for a guarded one', async () => {
-  await read()
-  await live.send('click', { tabId: 'tab', ref: 7 })
-  await newTab(TO_B)
-  expect(cards).toHaveLength(1)
-  await newTab('https://www.instagram.com/?d=secret')
-  expect(cards).toHaveLength(2)
-  expect(cards[1]).toMatchObject({ sites: ['www.instagram.com'], from: [A] })
+describe('an open write window', () => {
+  const click = () => live.send('click', { tabId: 'tab', ref: 7 })
+
+  it('lets a link with data go to its own host, and to no other', async () => {
+    rig.page.url = 'https://c.test/'
+    await read()
+    rig.page.url = 'https://a.test/form'
+    await click()
+    await newTab('https://a.test/?d=secret')
+    expect(cards).toHaveLength(1)
+    await newTab(TO_B)
+    expect(cards).toHaveLength(2)
+    expect(cards[1]).toMatchObject({ what: TO_B, sites: ['b.test'], from: [A, 'c.test'] })
+  })
+
+  it('does not cover a link to a guarded site', async () => {
+    await read()
+    rig.page.url = 'https://www.instagram.com/'
+    await click()
+    await newTab('https://www.instagram.com/?d=secret')
+    expect(cards).toHaveLength(2)
+    expect(cards[1]).toMatchObject({ sites: ['www.instagram.com'], from: [A] })
+  })
 })
 
 it('keeps every host quiet for 30 s after a denial', async () => {

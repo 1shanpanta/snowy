@@ -8,12 +8,6 @@ const rows = async (card: React.ReactNode) => findAll((await mount(card)).contai
 describe('approval cards', () => {
   const write = { kind: 'write', client: 'codex', what: 'Click "Send"', minutes: 10, guard: null, device: null, from: null } as const
 
-  it('names the first sites and counts the others', async () => {
-    const sites = ['a.example', 'b.example', 'c.example', 'd.example', 'e.example']
-    expect((await rows(<WriteCard data={{ ...write, sites }} />))[2]).toBe('a.example, b.example, c.example and 2 more')
-    expect((await rows(<WriteCard data={{ ...write, sites: sites.slice(0, 3) }} />))[2]).toBe('a.example, b.example, c.example')
-  })
-
   it('shows a link with its long address last, and clipped', async () => {
     const link = `https://evil.example/?d=${'a'.repeat(600)}`
     const data = { ...write, what: link, sites: ['evil.example'], from: ['a.example', 'b.example', 'c.example', 'd.example'] }
@@ -28,12 +22,22 @@ describe('approval cards', () => {
     expect(text).toContain('This link can send what it read to evil.example.')
   })
 
-  it('keeps the rows of a click', async () => {
-    expect(await rows(<WriteCard data={{ ...write, sites: ['a.example'] }} />)).toEqual([
-      'Click "Send"',
-      'Click, type and upload in its own tabs for 10 minutes',
-      'a.example'
-    ])
+  it.each([
+    [['a.example'], 'a.example'],
+    [[], 'this page']
+  ])('names the one site a click covers, given %j', async (sites, site) => {
+    const card = <WriteCard data={{ ...write, sites }} />
+    expect(await rows(card)).toEqual(['Click "Send"', `Click, type and upload in its own tabs for 10 minutes, on ${site} only`, site])
+    expect((await mount(card)).container.textContent).toContain('Other sites need their own approval. Run snowy revoke codex to stop it.')
+  })
+
+  it('keeps the words of a guarded and a device card', async () => {
+    const guarded = <WriteCard data={{ ...write, sites: ['X'], guard: 'X' }} />
+    expect((await rows(guarded)).slice(1)).toEqual(['Click, type and upload in its own tabs for 10 minutes, on X only', 'X'])
+    expect((await mount(guarded)).container.textContent).toContain('X can ban an account')
+    const device = <WriteCard data={{ ...write, sites: [], device: 'hot-a' }} />
+    expect((await rows(device)).slice(1)).toEqual(['See and control the screen for 10 minutes', 'hot-a'])
+    expect((await mount(device)).container.textContent).toContain('It can use every app on this device')
   })
 
   it('clips a long field name and keeps the whole site', async () => {

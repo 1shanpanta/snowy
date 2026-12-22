@@ -117,6 +117,7 @@ describe('what one call leaves', () => {
     const open = (url: string) => live.send('new_tab', { profile: 'a', url })
     await open('https://b.test/?d=1')
     await open('https://b.test/?d=2')
+    rig.page.url = 'https://c.test/'
     await click(live)
     await open('https://c.test/?d=1')
     expect(log().slice(1).map((entry) => entry.approval)).toEqual(['card', 'window', 'card', 'window'])
