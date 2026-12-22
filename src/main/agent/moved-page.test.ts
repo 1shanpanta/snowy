@@ -29,6 +29,28 @@ async function atCard(tool: string, args: Record<string, unknown>) {
   return { live, call, shown, answer: () => answer() }
 }
 
+describe('a ref from the page before', () => {
+  it.each([
+    ['another site', 'https://b.test/'],
+    ['a reload', 'https://a.test/form']
+  ])('does nothing after %s, even when the new page was read', async (_what, url) => {
+    rig = await new Rig().start()
+    const live = await rig.agent()
+    const refOf = async () => {
+      const read = await live.send('read_page', { tabId: 'tab' })
+      return (read as unknown as { result: { outline: { ref: number }[] } }).result.outline[0]!.ref
+    }
+    const old = await refOf()
+    await live.send('navigate', { tabId: 'tab', url })
+    const fresh = await refOf()
+    for (const [tool, args] of [['click', {}], ['type', { text: 'hello' }], ['request_secret', { label: 'Token' }]] as const) {
+      expect(await live.send(tool, { tabId: 'tab', ref: old, ...args })).toMatchObject(changed)
+    }
+    expect(rig.page.writes).toEqual([])
+    expect(await live.send('click', { tabId: 'tab', ref: fresh })).toMatchObject({ ok: true })
+  })
+})
+
 describe('a page that changes while a call waits', () => {
   it.each([
     ['click', {}],

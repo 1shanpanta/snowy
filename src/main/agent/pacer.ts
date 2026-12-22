@@ -1,4 +1,4 @@
-import { ToolError } from './tools'
+import { ToolError } from './tool-error'
 
 const MINUTE_MS = 60_000
 

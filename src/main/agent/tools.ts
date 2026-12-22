@@ -1,3 +1,5 @@
+import { basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { WebContents } from 'electron'
 import { clip } from '../../shared/clip'
 import type { ToolName } from '../../shared/tools'
@@ -26,11 +28,15 @@ import type { InboxItem } from './inbox'
 import { prepareMention, type MentionDraft, type MentionInput } from './mentions'
 import type { LogKind, LogResult } from './page-log'
 import { checkStep, type Recipe, type RecipeLibrary } from './recipes'
-import { findInOutline } from './outline'
+import { findInOutline, type OutlineEntry } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { fillSecret, hideSecrets, isTextField } from './secret'
 import { looksLikeSignin, PASSWORD_FIELD_PROBE, waitForSignin, withoutQuery } from './signin'
-import { siteFacts, type SiteFacts } from './sites'
+import { siteFacts } from './sites'
+import { ToolError } from './tool-error'
+
+/** The element a write is for, and the check that runs right before the input. */
+type Target = { node: number; confirm: Confirm }
 
 export type TabInfo = {
   id: string
@@ -55,9 +61,6 @@ export type Host = {
   /** The simulators and emulators the user opened in the Devices panel. */
   devices: DeviceAccess
 }
-
-/** An error the agent can read and act on. Anything else is hidden behind a generic message. */
-export class ToolError extends Error {}
 
 export function webUrl(input: string): string {
   const url = httpUrl(input)
@@ -145,17 +148,18 @@ async function refusal<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** What a card calls the page: its site, or the name of a local file. */
+function pageName(wc: WebContents): string {
+  const url = wc.getURL()
+  const { host } = siteFacts(url)
+  return host || (url.startsWith('file:') ? clip(basename(fileURLToPath(url)), 60, '...') : '') || 'this page'
+}
+
 /** One line for the approval card, for example: Click "Learn more" on example.com */
-async function describeWrite(tool: ToolName, wc: WebContents, args: Record<string, unknown>): Promise<string> {
-  const name = (await readOutline(wc)).find((entry) => entry.ref === Number(args['ref']))?.name || 'an element'
-  let site = 'this page'
-  try {
-    site = new URL(wc.getURL()).hostname
-  } catch {
-    // keeps the generic wording
-  }
+async function describeWrite(tool: ToolName, wc: WebContents, node: number, args: Record<string, unknown>): Promise<string> {
+  const name = (await readOutline(wc)).entries.find((entry) => entry.ref === node)?.name || 'an element'
   const verb = tool === 'type' ? `Type "${clip(String(args['text']), 60, '...')}" in` : 'Click'
-  return `${verb} "${clip(name, 60, '...')}" on ${site}`
+  return `${verb} "${clip(name, 60, '...')}" on ${pageName(wc)}`
 }
 
 export async function callTool(
@@ -184,30 +188,40 @@ export async function callTool(
     if (gone.aborted || !session.allows(tabId)) throw new ToolError('The user ended the access. Nothing was done.')
   }
   /**
-   * Holds the document and site of the tab as the call starts. The write reads both again in its CDP slot, so
-   * an approval or a secret never lands on another page. A new call asks for the guard of the new site.
+   * Finds the element of the ref, and holds the document and site of the tab as the call starts. The write
+   * reads both again in its CDP slot, so an approval or a secret never lands on another page. A new call asks
+   * for the guard of the new site.
    */
-  const confirmFor = async (tabId: string, wc: WebContents): Promise<Confirm> => {
+  const targetOf = async (tabId: string, wc: WebContents): Promise<Target> => {
+    const pageChanged = () => new ToolError('The page changed. Call read_page again.')
     const seen = await withCdp(wc, (send) => readDocument(send, wc))
-    return async (send) => {
+    const node = session.refs.node(tabId, seen, Number(args['ref']))
+    if (node === null) throw pageChanged()
+    const confirm: Confirm = async (send) => {
       const now = await readDocument(send, wc)
       stillAllowed(tabId)
-      if (now !== seen) throw new ToolError('The page changed. Call read_page again.')
+      if (now !== seen) throw pageChanged()
     }
+    return { node, confirm }
+  }
+  /** The outline an agent may see: no secrets, and a ref in place of each node id. */
+  const outlineFor = async (tabId: string, wc: WebContents): Promise<OutlineEntry[]> => {
+    const { doc, entries } = await readOutline(wc)
+    return session.refs.give(tabId, doc, hideSecrets(wc, entries))
   }
   /** The approval, then the pause, before a write. The access is checked again after each wait. */
   const approveWrite = async (
     tabId: string,
     wc: WebContents,
-    describe: (site: SiteFacts) => Promise<string>
-  ): Promise<Confirm> => {
-    const confirm = await confirmFor(tabId, wc)
+    describe: (node: number) => Promise<string>
+  ): Promise<Target> => {
+    const target = await targetOf(tabId, wc)
     const site = siteFacts(wc.getURL())
-    await requireWrite(() => describe(site), site.guard)
+    await requireWrite(() => describe(target.node), site.guard)
     stillAllowed(tabId)
     await pace(site.host, site.guard !== null)
     stillAllowed(tabId)
-    return confirm
+    return target
   }
   const stateOf = (wc: WebContents) => pageState(wc, (outline) => hideSecrets(wc, outline))
   const attached = (name: string): Attachment => {
@@ -264,9 +278,9 @@ export async function callTool(
       return { url: wc.getURL(), title: wc.getTitle() }
     }
     case 'read_page': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
       // The read waits for a page that loads, so the address and title are taken after it.
-      const outline = hideSecrets(wc, await readOutline(wc))
+      const outline = await outlineFor(id, wc)
       return { url: wc.getURL(), title: wc.getTitle(), outline }
     }
     case 'get_page_text': {
@@ -280,8 +294,8 @@ export async function callTool(
       return { url: wc.getURL(), title: wc.getTitle(), ...shot }
     }
     case 'find': {
-      const { wc } = tabArg()
-      return { matches: findInOutline(hideSecrets(wc, await readOutline(wc)), String(args['query'])) }
+      const { id, wc } = tabArg()
+      return { matches: findInOutline(await outlineFor(id, wc), String(args['query'])) }
     }
     case 'console_log':
     case 'network_log': {
@@ -290,15 +304,15 @@ export async function callTool(
     }
     case 'click': {
       const { id, wc } = tabArg()
-      const confirm = await approveWrite(id, wc, () => describeWrite(tool, wc, args))
-      await clickRef(wc, Number(args['ref']), session.client, confirm)
+      const { node, confirm } = await approveWrite(id, wc, (target) => describeWrite(tool, wc, target, args))
+      await clickRef(wc, node, session.client, confirm)
       return stateOf(wc)
     }
     case 'type': {
       const { id, wc } = tabArg()
-      const confirm = await approveWrite(id, wc, () => describeWrite(tool, wc, args))
+      const { node, confirm } = await approveWrite(id, wc, (target) => describeWrite(tool, wc, target, args))
       const submit = args['submit'] === true
-      if (!(await typeRef(wc, Number(args['ref']), String(args['text']), submit, session.client, confirm))) {
+      if (!(await typeRef(wc, node, String(args['text']), submit, session.client, confirm))) {
         throw new ToolError('That element takes no focus, so nothing was typed. Call read_page for the refs.')
       }
       return stateOf(wc)
@@ -314,15 +328,14 @@ export async function callTool(
     case 'upload_file': {
       const { id, wc } = tabArg()
       const file = attached(String(args['name']))
-      const confirm = await approveWrite(
+      const { node, confirm } = await approveWrite(
         id,
         wc,
-        async ({ host }) => `Upload "${clip(file.name, 60, '...')}" to ${host || 'this page'}`
+        async () => `Upload "${clip(file.name, 60, '...')}" to ${pageName(wc)}`
       )
       // The user may have taken a while to answer, so the file is checked again right before it moves.
       await refusal(() => verifyAttached(file))
-      const outcome = await uploadFile(wc, Number(args['ref']), file.path, session.client, confirm)
-      if (outcome === 'gone') throw new ToolError('That element is gone. Call read_page for fresh refs.')
+      const outcome = await uploadFile(wc, node, file.path, session.client, confirm)
       if (outcome === 'not-a-file-input') throw new ToolError('That element is not a file input.')
       if (outcome === 'not-attached') throw new ToolError('The page did not take the file.')
       return stateOf(wc)
@@ -336,7 +349,8 @@ export async function callTool(
       try {
         return await callDeviceTool(host.devices, tool, args, { requireDevice, pace, gone })
       } catch (error) {
-        throw error instanceof DeviceError ? new ToolError(error.message) : error
+        // With the cause, because a tap can land before the command fails.
+        throw error instanceof DeviceError ? new ToolError(error.message, { cause: error }) : error
       }
     case 'ask_user': {
       const options = Array.isArray(args['options']) ? args['options'].map(String) : []
@@ -344,20 +358,19 @@ export async function callTool(
     }
     case 'request_secret': {
       const { id, wc } = tabArg()
-      const ref = Number(args['ref'])
-      const confirm = await confirmFor(id, wc)
-      const field = (await readOutline(wc)).find((entry) => entry.ref === ref)
+      const { node, confirm } = await targetOf(id, wc)
+      const field = (await readOutline(wc)).entries.find((entry) => entry.ref === node)
       if (!field || !isTextField(field.role)) {
         throw new ToolError('That ref is not a text field. Call read_page for the refs.')
       }
       // The card is the approval: the user types the value, so no press and hold is asked.
       const value = await askSecret({
-        site: siteFacts(wc.getURL()).host || 'this page',
+        site: pageName(wc),
         field: field.name || 'a field',
         label: String(args['label'])
       })
       if (value === null) return { filled: false, reason: 'The user did not enter a value.' }
-      if (!(await fillSecret(wc, ref, value, confirm))) {
+      if (!(await fillSecret(wc, node, value, confirm))) {
         throw new ToolError('That field is not an input or takes no focus, so nothing was typed.')
       }
       return { filled: true }
@@ -409,6 +422,6 @@ export async function callTool(
       return { step, total, text, stop, nextStop, ...instruction }
     }
     case 'action_status':
-      return results.get(String(args['actionId']))
+      return args['actionId'] === undefined ? session.writes.latest() : results.get(String(args['actionId']))
   }
 }

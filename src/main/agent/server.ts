@@ -20,11 +20,13 @@ import { MentionBoard } from './mentions'
 import { RecipeRuns, type RecipeLibrary } from './recipes'
 import { Pacer } from './pacer'
 import { QuestionBoard } from './questions'
-import { AgentSession, ResultLog } from './session'
+import { TabRefs } from './refs'
+import { AgentSession, isWrite, ResultLog, WriteLog } from './session'
 import { carriesData, siteFacts } from './sites'
 import type { Stops } from './stops'
 import type { RequireDevice } from './device-tools'
-import { callTool, ToolError, type Host, type RequireWrite, type SecretField } from './tools'
+import { ToolError } from './tool-error'
+import { callTool, type Host, type RequireWrite, type SecretField } from './tools'
 import { WaitBoard } from './waits'
 
 const GRANT_TTL_MS = 12 * 3_600_000
@@ -82,6 +84,8 @@ function stepText(tool: string, args: Record<string, unknown>): string {
 
 export type ServerDeps = {
   host: Host
+  /** Where refs start. A different number on each run, so a ref from before a restart fits no element. */
+  firstRef: number
   grants: GrantStore
   saveGrants(): void
   /** What was stopped when the app last ran. */
@@ -132,6 +136,7 @@ type SessionState = {
   scope: Set<string>
   /** One for tabs, one per guarded site and one per device, so an approval never reaches another. */
   gates: Map<string, WriteGate>
+  writes: WriteLog
 }
 
 type ClientState = {
@@ -163,7 +168,7 @@ function closeWindows(state: ClientState): void {
 
 /** Gets or makes a session, and moves it to the newest end. */
 function useSession(state: ClientState, id: string): SessionState {
-  const session = state.sessions.get(id) ?? { scope: new Set<string>(), gates: new Map<string, WriteGate>() }
+  const session = state.sessions.get(id) ?? { scope: new Set<string>(), gates: new Map<string, WriteGate>(), writes: new WriteLog() }
   state.sessions.delete(id)
   state.sessions.set(id, session)
   return session
@@ -256,6 +261,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const stopped = new Set(deps.stops.clients.filter((client) => known.has(client)))
   const saveStops = () => deps.saveStops({ paused, clients: [...stopped] })
   const inbox = new Inbox()
+  const refs = new TabRefs(deps.firstRef)
   const attachments = new AttachmentStore()
 
   /** Marks the client as active now, and returns its running steps. */
@@ -426,8 +432,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         if (!makeRoom(state, grant.client, id ?? '')) {
           return fail(`${MAX_SESSIONS} sessions of this agent are connected. Close one, then try again.`)
         }
-        const { scope } = useSession(state, id ?? '')
-        link.current = new AgentSession(id ?? '', grant.client, new Set(grant.profiles), scope, state.shared)
+        const { scope, writes } = useSession(state, id ?? '')
+        link.current = new AgentSession(id ?? '', grant.client, new Set(grant.profiles), scope, state.shared, writes, refs)
         note(grant.client)
         return { id: request.id, ok: true, result: { client: grant.client, profiles: grant.profiles } }
       }
@@ -509,6 +515,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           state.secretOpen = false
         }
       }
+      const write = isWrite(request.tool) ? current.writes.begin(actionId, request.tool, args.data) : null
       const record = actions.begin(current, request.tool, args.data, deps.host)
       const step = stepText(request.tool, args.data)
       const steps = note(current.client)
@@ -546,8 +553,12 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         })
         // Both, because the page can move or close while the call runs.
         noteRead(state.read, request.tool, tabUrl(), result)
+        if (write) Object.assign(write, { state: 'done', result })
       } catch (error) {
         failure = error instanceof ToolError ? error.message : 'Internal error'
+        // A refusal with no cause came before any input. After any other error the input may have landed.
+        const refused = error instanceof ToolError && error.cause === undefined
+        if (write) Object.assign(write, { state: refused ? 'failed' : 'unknown', error: failure })
         throw error
       } finally {
         record({ approval, error: failure, result })
@@ -561,7 +572,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     } catch (error) {
       if (error instanceof ToolError) return fail(error.message)
       console.error('agent tool failed', error)
-      return fail('Internal error')
+      return fail(isWrite(request.tool) ? 'Internal error. The action may have run, so read the page before you repeat it.' : 'Internal error')
     }
   }
 

@@ -69,7 +69,7 @@ When `spaces.json`, `tabs.json` or `bookmarks.json` cannot be read, snowy rename
 For each client the server keeps:
 
 - the tab scope: the tabs the agent may use
-- the last results, for `action_status`
+- the last results, and the last 10 writes of each session, for `action_status`
 - the write gate, and one gate for each guarded site
 - the pacer with the times of recent writes
 - the attached files, at most 20 files of 25 MB each, never saved

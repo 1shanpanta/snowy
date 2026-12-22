@@ -246,7 +246,33 @@ describe('what the user controls reaches every session', () => {
   })
 })
 
+describe('a call cut after the click', () => {
+  it('is told to a new connection of its session, and to no other session', async () => {
+    const { a, b, tabA } = await pair()
+    // The click lands, and the reply waits for the outline after it.
+    void click(a, tabA)
+    await vi.waitFor(() => expect(rig.page.writes).toHaveLength(1), 2000)
+    a.close()
+    const again = await join('a')
+    const writes = { writes: [{ tool: 'click', tabId: tabA, state: 'started' }], note: expect.stringContaining('Read the page') }
+    expect(await again.send('action_status')).toMatchObject({ result: writes })
+    expect(await b.send('action_status')).toMatchObject({ result: { writes: [] } })
+    await vi.waitFor(
+      async () => expect(await again.send('action_status')).toMatchObject({ result: { writes: [{ state: 'done' }] } }),
+      2000
+    )
+  })
+})
+
 describe('session ids', () => {
+  it('stay with their connection: a second hello is refused', async () => {
+    const peer = await join('a')
+    expect(await peer.send('hello', { client: 'bot', key, session: 'b' })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('signed in already')
+    })
+  })
+
   it('refuses a bad one with its own error', async () => {
     for (const session of ['', 'a b', 'x'.repeat(101)]) {
       const peer = await Peer.open(rig.path)
