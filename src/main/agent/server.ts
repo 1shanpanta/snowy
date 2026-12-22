@@ -412,6 +412,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       if (request.tool === 'connect') return { id: request.id, ok: true, result: await connect(request.args, gone) }
       if (request.tool === 'revoke') return { id: request.id, ok: true, result: revoke(request.args) }
       if (request.tool === 'hello') {
+        // A stop cuts the client a connection has now, so a connection never changes its client.
+        if (link.current) return fail('This connection is signed in already. Open a new one.')
         const hello = helloShape.safeParse(request.args)
         const grant = hello.success ? deps.grants.verify(hello.data.client, hello.data.key) : null
         if (!hello.success || !grant) return fail('Not allowed. Run: snowy connect <client-name>')
