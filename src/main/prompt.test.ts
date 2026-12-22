@@ -98,6 +98,13 @@ describe('allow card', () => {
     expect(await asked).toBe(true)
   })
 
+  it('opens no card for an agent that already left', async () => {
+    const gone = new AbortController()
+    gone.abort()
+    expect(await askUser(writeData, gone.signal)).toBe(false)
+    expect(mocks.windows).toEqual([])
+  })
+
   it('resolves false on a deny and on a close', async () => {
     const denied = askUser(writeData, new AbortController().signal)
     mocks.handlers['prompt:answer']!(from(1), false)

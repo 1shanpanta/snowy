@@ -42,17 +42,12 @@ export default function App() {
   return state ? <Shell state={state} /> : null
 }
 
-/** The space of the tab in front. With no tab, the space main reports, which is the one last used. */
-const currentSpace = (state: AppState, active: Tab | undefined): string =>
-  active?.profileId ?? (state as AppState & { activeProfileId?: string }).activeProfileId ?? state.profiles[0]?.id ?? ''
-
 function Shell({ state }: { state: AppState }) {
   const active = state.tabs.find((tab) => tab.id === state.activeTabId)
-  const profileId = currentSpace(state, active)
   return (
     <div className="app">
       <Sidebar state={state} />
-      <Toolbar state={state} active={active} profileId={profileId} />
+      <Toolbar state={state} active={active} profileId={state.activeProfileId} />
       {state.home && <Home state={state} />}
       {state.devices && <DeviceScreen />}
       <DownloadToast toast={state.toast} />
@@ -104,7 +99,7 @@ function Sidebar({ state }: { state: AppState }) {
   }
   // A bookmark opens in the current space.
   const activeTab = state.tabs.find((tab) => tab.id === state.activeTabId)
-  const bookmarkProfile = currentSpace(state, activeTab)
+  const bookmarkProfile = state.activeProfileId
   const bookmarkGroup = activeTab?.groupId ?? `${bookmarkProfile}-main`
   return (
     <aside className="sidebar">

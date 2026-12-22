@@ -8,7 +8,7 @@ const tab = (patch: Partial<Tab>): Tab => ({
 })
 const appState = (patch: Partial<AppState>): AppState => ({
   profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
-  tabs: [tab({})], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, inspect: { phase: 'off' },
+  tabs: [tab({})], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' },
   devices: false, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], recording: null, ...patch
 })
 
@@ -74,8 +74,8 @@ describe('address bar', () => {
 describe('the current space', () => {
   it('with no tab open, is the one main reports and not the first', async () => {
     const reopen = vi.fn()
-    const state = appState({ tabs: [], activeTabId: null, closedCount: { work: 2 }, profiles: [{ id: 'personal', name: 'Personal' }, { id: 'work', name: 'Work' }] })
-    const page = await openApp({ ...state, activeProfileId: 'work' } as AppState)
+    const profiles = [{ id: 'personal', name: 'Personal' }, { id: 'work', name: 'Work' }]
+    const page = await openApp(appState({ tabs: [], activeTabId: null, activeProfileId: 'work', closedCount: { work: 2 }, profiles }))
     Object.assign(window.snowy, { reopen })
     await page.act(() => propsOf(byText(page.container, 'button', 'Reopen')).onClick(event()))
     expect(reopen).toHaveBeenCalledWith('work', 5)

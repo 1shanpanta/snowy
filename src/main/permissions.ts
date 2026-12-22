@@ -1,0 +1,108 @@
+import { dialog, type BrowserWindow, type Session, type WebContents } from 'electron'
+
+/** Granted without a question. None of them lets a page read anything of the user. */
+const FREE = new Set([
+  'fullscreen',
+  'pointerLock',
+  'keyboardLock',
+  'clipboard-sanitized-write',
+  'screen-wake-lock',
+  // Embedded players and sign-in frames ask for these often, and a question about them means nothing to the user.
+  'storage-access',
+  'top-level-storage-access',
+  'mediaKeySystem'
+])
+
+/** What a question can be about. A permission with no phrase is refused. */
+const PHRASES: Record<string, string> = {
+  camera: 'use your camera',
+  microphone: 'use your microphone',
+  geolocation: 'see your location',
+  notifications: 'show notifications',
+  'clipboard-read': 'read your clipboard',
+  'display-capture': 'record your screen',
+  midi: 'use your MIDI devices',
+  midiSysex: 'use and reprogram your MIDI devices',
+  'idle-detection': 'see when you are away',
+  'window-management': 'place windows on your screens',
+  fileSystem: 'read and change files you pick',
+  openExternal: 'open a link in another app'
+}
+const MEDIA: Record<string, string> = { video: 'camera', audio: 'microphone' }
+
+export type PermissionDeps = {
+  window(): BrowserWindow
+  /** True for a page in a tab an agent owns. */
+  ownedByAgent(wc: WebContents): boolean
+}
+
+const siteOf = (address: string): string => {
+  try {
+    const url = new URL(address)
+    return url.origin === 'null' ? url.protocol : url.origin
+  } catch {
+    return address
+  }
+}
+
+function namesOf(permission: string, media: readonly string[], external?: string): string[] {
+  if (permission === 'media' && media.length) return media.map((kind) => MEDIA[kind] ?? permission)
+  if (permission === 'openExternal' && external) return [`open ${external.split(':')[0]} links in another app`]
+  return [permission]
+}
+
+/**
+ * Electron grants every permission to a session with no handler. A tab of the user asks once per site
+ * and keeps the answer until quit. A tab of an agent gets only the free ones.
+ */
+export function guardPermissions(session: Session, deps: PermissionDeps): void {
+  const answers = new Map<string, boolean>()
+  const asking = new Map<string, Promise<boolean>>()
+
+  function decide(site: string, names: string[]): Promise<boolean> {
+    if (names.some((name) => answers.get(`${site} ${name}`) === false)) return Promise.resolve(false)
+    const open = names.filter((name) => !answers.has(`${site} ${name}`))
+    if (open.length === 0) return Promise.resolve(true)
+    const id = `${site} ${open.join()}`
+    let running = asking.get(id)
+    if (!running) {
+      running = dialog
+        .showMessageBox(deps.window(), {
+          type: 'question',
+          message: `Allow ${site} to ${open.map((name) => PHRASES[name] ?? name).join(' and ')}?`,
+          buttons: ['Deny', 'Allow'],
+          defaultId: 0,
+          cancelId: 0
+        })
+        .then(({ response }) => {
+          for (const name of open) answers.set(`${site} ${name}`, response === 1)
+          return response === 1
+        })
+        .finally(() => asking.delete(id))
+      asking.set(id, running)
+    }
+    return running
+  }
+
+  session.setPermissionRequestHandler((wc, permission, callback, details) => {
+    if (FREE.has(permission)) return callback(true)
+    if (deps.ownedByAgent(wc)) return callback(false)
+    const media = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
+    const external = 'externalURL' in details ? details.externalURL : undefined
+    const names = namesOf(permission, media, external)
+    // An `open ... links` name is already a phrase.
+    if (!names.every((name) => Object.hasOwn(PHRASES, name) || name.startsWith('open '))) return callback(false)
+    decide(siteOf(details.requestingUrl), names).then(callback, (error: unknown) => {
+      console.error('snowy: permission question', error)
+      callback(false)
+    })
+  })
+
+  // `wc` is null for some checks, such as notifications. Then only a site the user allowed passes.
+  session.setPermissionCheckHandler((wc, permission, origin, details) => {
+    if (FREE.has(permission)) return true
+    if (wc && deps.ownedByAgent(wc)) return false
+    const names = namesOf(permission, details.mediaType ? [details.mediaType] : [])
+    return names.every((name) => answers.get(`${siteOf(origin)} ${name}`) === true)
+  })
+}
