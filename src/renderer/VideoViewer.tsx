@@ -16,12 +16,15 @@ export default function VideoViewer({ sources }: { sources: string[] }) {
   const [fps, setFps] = useState(DEFAULT_FPS)
   const [failed, setFailed] = useState<boolean[]>(() => sources.map(() => false))
 
-  const videos = () => refs.current.filter((video): video is HTMLVideoElement => video !== null)
+  // A video that failed stays paused for ever, so it neither leads nor follows.
+  const videos = () => refs.current.filter((video): video is HTMLVideoElement => video !== null && !video.error)
+  /** The index of the video that leads, or -1 when none can play. */
+  const leadAt = failed.indexOf(false)
 
   // Frame callbacks belong to the video element, so this syncs React with it: the clock and the
   // frame rate the file reports.
   useEffect(() => {
-    const lead = refs.current[0]
+    const lead = refs.current[leadAt]
     if (!lead) return
     let last: FrameInfo | null = null
     let handle = 0
@@ -35,7 +38,7 @@ export default function VideoViewer({ sources }: { sources: string[] }) {
     }
     handle = lead.requestVideoFrameCallback(onFrame)
     return () => lead.cancelVideoFrameCallback(handle)
-  }, [])
+  }, [leadAt])
 
   /** While playing, a follower that strays from the first video is pulled back, and one that stopped is restarted. */
   const keepInStep = () => {
@@ -107,10 +110,10 @@ export default function VideoViewer({ sources }: { sources: string[] }) {
               onClick={togglePlay}
               // A video that did not load has no duration, which must not erase the other one's.
               onLoadedMetadata={() => setDuration(Math.max(0, ...videos().map((video) => video.duration).filter(Number.isFinite)))}
-              onTimeUpdate={() => i === 0 && keepInStep()}
-              onPlay={() => i === 0 && setPlaying(true)}
-              onPause={() => i === 0 && setPlaying(false)}
-              onEnded={() => i === 0 && videos().forEach((video) => video.pause())}
+              onTimeUpdate={() => i === leadAt && keepInStep()}
+              onPlay={() => i === leadAt && setPlaying(true)}
+              onPause={() => i === leadAt && setPlaying(false)}
+              onEnded={() => i === leadAt && videos().forEach((video) => video.pause())}
               onError={() => setFailed((current) => current.map((was, j) => was || j === i))}
             />
             {failed[i] && <p className="failed">This file cannot be played here.</p>}
