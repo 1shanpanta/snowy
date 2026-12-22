@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { isTool, TOOLS, type WireRequest, type WireResponse } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
-import { lineSplitter } from '../../shared/socket'
+import { lineSplitter, MAX_LINE } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
 import { type Attachment, type AttachResult, AttachmentStore } from './attachments'
 import { Unanswered, WRITE_WINDOW_MS, WriteGate } from './gate'
@@ -122,7 +122,14 @@ function closeWindows(state: ClientState): void {
   state.devices.clear()
 }
 
-const requestShape = z.object({ id: z.number().int(), tool: z.string(), args: z.unknown().optional() })
+/** A reply over the line limit would end the connection at the other side, so it becomes an error. */
+function replyLine(response: WireResponse): string {
+  const line = JSON.stringify(response)
+  if (line.length <= MAX_LINE) return line
+  return JSON.stringify({ id: response.id, ok: false, error: 'The reply is too big to send.' })
+}
+
+const requestShape =z.object({ id: z.number().int(), tool: z.string(), args: z.unknown().optional() })
 const connectShape = z.object({
   client: z.string(),
   profiles: z.array(z.string()).optional(),
@@ -433,7 +440,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     const feed = lineSplitter((line) => {
       void handle(line, link).then((response) => {
         if (!response || conn.destroyed) return
-        conn.write(JSON.stringify(response) + '\n')
+        conn.write(replyLine(response) + '\n')
         if (link.gone.signal.aborted) conn.end()
       })
     })

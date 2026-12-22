@@ -566,6 +566,13 @@ describe('recipes', () => {
     ]
   }
 
+  it('answers with an error, and keeps the connection, when a reply is over the line limit', async () => {
+    library = { recipes: [], skipped: ['x'.repeat(1_100_000)] }
+    const { live } = await pair('claude-code')
+    expect(await live.send('recipe_list', {})).toMatchObject({ ok: false, error: expect.stringContaining('too big') })
+    expect((await live.send('list_profiles', {})).ok).toBe(true)
+  })
+
   it('lists name, site and step count, and the files that were skipped', async () => {
     library = { recipes: [release], skipped: ['bad.json'] }
     const { live } = await pair('claude-code')

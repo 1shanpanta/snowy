@@ -131,12 +131,13 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
+// The exit code is set and not forced, so a long answer on a pipe is written out in full.
 main(process.argv.slice(2)).then(
   (code) => {
-    if (code >= 0) process.exit(code)
+    if (code >= 0) process.exitCode = code
   },
   (error: Error) => {
     console.error(error.message)
-    process.exit(1)
+    process.exitCode = 1
   }
 )
