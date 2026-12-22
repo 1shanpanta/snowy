@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { MENTION_KINDS, MENTION_LABEL_MAX, MENTION_LINKS_MAX } from './mentions'
 
+export const OUTLINE_MAX = 400
+export const FIND_DEFAULT = 100
+export const TEXT_MAX = 20_000
+
 export type ToolDef = {
   description: string
   input: z.ZodRawShape
@@ -10,6 +14,8 @@ const tabId = z.string().min(1).describe('Tab ID from list_tabs or new_tab')
 const ref = z.number().int().describe('Element ref from read_page or find')
 const deviceId = z.string().min(1).describe('Device ID from device_list')
 const devicePixel = z.number().int().min(0).describe('Device pixels from the top left')
+const offset = z.number().int().min(0).optional()
+const entryLimit = z.number().int().min(1).max(OUTLINE_MAX).optional()
 
 export const TOOLS = {
   list_profiles: {
@@ -36,16 +42,22 @@ export const TOOLS = {
     input: { tabId, url: z.string().min(1).describe('http or https URL') }
   },
   read_page: {
-    description: 'Outline of the page: links, buttons, fields and headings, each with a ref. A ref works until the tab loads another page.',
-    input: { tabId }
+    description:
+      'Outline of the page: links, buttons, fields and headings, one line each as "ref role name", with a tab before the value of a field. Outer elements come first, so the order is not the one on the page. A ref works until the tab loads another page. next is the offset of the rest and comes only when there is more.',
+    input: { tabId, offset, limit: entryLimit.describe(`Default and at most ${OUTLINE_MAX}`) }
   },
   get_page_text: {
-    description: 'The visible text of the page, cut at 20000 characters.',
-    input: { tabId }
+    description: `The visible text of the page, at most ${TEXT_MAX} characters. next is the offset of the rest and comes only when there is more.`,
+    input: {
+      tabId,
+      offset,
+      // At least 2, or an emoji at the cut gives an empty text and the same next for ever.
+      limit: z.number().int().min(2).max(TEXT_MAX).optional()
+    }
   },
   find: {
-    description: 'Find outline entries whose role or name contains the query.',
-    input: { tabId, query: z.string().min(1) }
+    description: 'Find outline entries whose role or name contains the query. Lines and next are as in read_page.',
+    input: { tabId, query: z.string().min(1), offset, limit: entryLimit.describe(`Default ${FIND_DEFAULT}, at most ${OUTLINE_MAX}`) }
   },
   screenshot: {
     description: 'A JPEG of the tab as the agent sees it. Costs more than read_page, so use it to check layout or images.',

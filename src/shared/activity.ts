@@ -15,4 +15,6 @@ export type ActivityEntry = {
   /** `card`: the user allowed this call on a card. `window`: an earlier approval was still open. */
   approval?: 'card' | 'window'
   error?: string
+  /** The size of the result as JSON. Not set for a failed call. */
+  bytes?: number
 }

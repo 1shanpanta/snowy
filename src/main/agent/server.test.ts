@@ -186,7 +186,7 @@ describe('request_secret', () => {
 
     const filled = await live.send('request_secret', ask)
     const outline = await live.send('read_page', { tabId: 'login-tab' })
-    expect(outline).toMatchObject({ ok: true, result: { outline: [{ ref: 7, role: 'textbox', name: 'Field 7' }] } })
+    expect(outline).toMatchObject({ ok: true, result: { outline: ['7 textbox Field 7'] } })
     const found = await live.send('find', { tabId: 'login-tab', query: 'field' })
     const status = await live.send('action_status', { actionId: (filled as { actionId: string }).actionId })
     for (const seen of [outline, found, status]) expect(JSON.stringify(seen)).not.toContain('hunter2')

@@ -60,6 +60,13 @@ describe('Activity', () => {
     expect(second).toContain('You allowed it earlier')
   })
 
+  it('ends a line with the size of the result', async () => {
+    entries = [entry({ url: 'https://a.test/in', bytes: 1536 })]
+    const page = await mount(<Activity total={1} />)
+    await page.act(() => propsOf(byText(page.container, 'button', 'Show')).onClick(event()))
+    expect(rows(page.container)[0]).toMatch(/a\.test · 1\.5 KB$/)
+  })
+
   it('saves', async () => {
     const page = await mount(<Activity total={1} />)
     await page.act(() => propsOf(byText(page.container, 'button', 'Save as JSON')).onClick(event()))

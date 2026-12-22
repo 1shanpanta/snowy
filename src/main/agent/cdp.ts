@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { clip } from '../../shared/clip'
+import { TEXT_MAX } from '../../shared/tools'
 import { plain } from '../plain'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
@@ -16,7 +17,6 @@ type Send = (method: string, params?: object) => Promise<any> // eslint-disable-
  */
 export type Confirm = (send: Send) => Promise<void>
 
-const TEXT_MAX = 20_000
 const chains = new Map<number, Promise<unknown>>()
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -61,14 +61,24 @@ export async function readOutline(wc: WebContents): Promise<{ doc: string; entri
   })
 }
 
-export async function pageText(wc: WebContents): Promise<string> {
+export async function pageText(
+  wc: WebContents,
+  offset = 0,
+  limit = TEXT_MAX
+): Promise<{ total?: number; next?: number; text: string }> {
   return withCdp(wc, async (send) => {
     const out = await send('Runtime.evaluate', {
       // One unit more than the limit, so the cut here can see a split emoji.
-      expression: `(document.body ? document.body.innerText : "").slice(0, ${TEXT_MAX + 1})`,
+      expression: `(() => {
+        const text = document.body ? document.body.innerText : ""
+        return { text: text.slice(${offset}, ${offset + limit + 1}), total: text.length }
+      })()`,
       returnByValue: true
     })
-    return clip(String(out.result?.value ?? ''), TEXT_MAX)
+    const { text, total } = (out.result?.value ?? { text: '', total: 0 }) as { text: string; total: number }
+    const page = clip(text, limit)
+    const next = offset + page.length
+    return { ...(next < total ? { total, next } : {}), text: page }
   })
 }
 
