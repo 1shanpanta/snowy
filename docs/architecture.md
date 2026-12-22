@@ -65,8 +65,9 @@ agent --(MCP stdio or shell)--> snowy command --(Unix socket)--> agent server in
 - Messages are one JSON object per line. A line over 1 MB is refused.
 - `snowy connect <client>` shows a card. After Allow, the client gets a 32-byte key. snowy stores only the SHA-256 hash. The key file is in `clients/<client>.key` with mode 0600. The grant lasts 12 hours. When the grant ends, its open connections close.
 - A stop, for one agent or for all, is saved. It holds after a restart until the user presses Resume.
-- A later connection sends `hello {client, key}`.
-- An agent sees only tabs it opened in its granted spaces, and tabs the user shared with it.
+- A later connection sends `hello {client, key, session}`. The session id is optional.
+- A session sees only tabs it opened in its granted spaces, and tabs the user shared with its client.
+- The tabs a session opened and its write windows are its own. The grant, stop, revoke, shared tabs, site limits and denial cooldown belong to the client. The sessions of a client show one write card at a time for the same thing.
 - The tools are in `src/shared/tools.ts`. Each call goes through `callTool` in `src/main/agent/tools.ts`.
 
 ### Pairing
@@ -85,7 +86,7 @@ sequenceDiagram
   App-->>CLI: 32 byte key (hash stored, 12 hours)
   CLI-->>CLI: write clients/claude-code.key
   Agent->>CLI: snowy mcp --client claude-code
-  CLI->>App: hello with client and key
+  CLI->>App: hello with client, key and session
   App-->>CLI: connected
 ```
 

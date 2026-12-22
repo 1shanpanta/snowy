@@ -10,7 +10,7 @@ import { clip } from '../../shared/clip'
 import { CWD_MAX, lineSplitter, MAX_LINE } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
 import { type Attachment, type AttachResult, AttachmentStore } from './attachments'
-import { Unanswered, WRITE_WINDOW_MS, WriteGate } from './gate'
+import { newTurns, type Turns, Unanswered, WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
 import { Inbox, type InboxItem } from './inbox'
 import { MentionBoard } from './mentions'
@@ -26,6 +26,9 @@ import { WaitBoard } from './waits'
 const GRANT_TTL_MS = 12 * 3_600_000
 const CONNECT_COOLDOWN_MS = 10_000
 const SECRET_COOLDOWN_MS = 30_000
+const MAX_SESSIONS = 32
+// Refuses '', which stands for a hello with no session id.
+const SESSION_ID = /^[A-Za-z0-9._-]{1,100}$/
 
 /** The sites the agent's tabs are on, so the card shows where a write window would reach. */
 function tabSites(tabs: { url: string }[]): string[] {
@@ -98,14 +101,22 @@ export type WriteRequest = {
 /** What the program says about itself. snowy cannot check it, so the box labels it as a claim. */
 export type ConnectOrigin = { cwd: string; parent: string }
 
-type ClientState = {
+/** What one session of a client holds alone. */
+type SessionState = {
+  /** The tabs it opened. */
   scope: Set<string>
+  /** One for tabs, one per guarded site and one per device, so an approval never reaches another. */
+  gates: Map<string, WriteGate>
+}
+
+type ClientState = {
+  /** The tabs the user shared with the client. */
+  shared: Set<string>
+  /** By session id, the least recently used first. */
+  sessions: Map<string, SessionState>
+  /** By the same keys as the gates. */
+  turns: Map<string, Turns>
   results: ResultLog
-  gate: WriteGate
-  /** One gate per guarded site, so a window on one site never reaches another. */
-  guards: Map<string, WriteGate>
-  /** One gate per device, so an approval on tabs or on one device never reaches another. */
-  devices: Map<string, WriteGate>
   pacer: Pacer
   /** True while a secret card is open for this client, so an agent cannot stack cards. */
   secretOpen: boolean
@@ -116,11 +127,24 @@ type ClientState = {
 /** One socket connection. `gone` aborts when the connection closes or the user takes its access away. */
 type Link = { current: AgentSession | null; gone: AbortController }
 
-/** Ends every write window the client holds. */
+/** Ends every write window the client holds, and every denial cooldown. */
 function closeWindows(state: ClientState): void {
-  state.gate = new WriteGate()
-  state.guards.clear()
-  state.devices.clear()
+  for (const session of state.sessions.values()) session.gates.clear()
+  // The queues stay, so a card that is open now still holds the next one back.
+  for (const turns of state.turns.values()) turns.deniedAt = -Infinity
+}
+
+/** Gets or makes a session, and moves it to the newest end. */
+function useSession(state: ClientState, id: string): SessionState {
+  const session = state.sessions.get(id) ?? { scope: new Set<string>(), gates: new Map<string, WriteGate>() }
+  state.sessions.delete(id)
+  state.sessions.set(id, session)
+  return session
+}
+
+/** The shared tabs of a client and the tabs of each of its sessions. */
+function tabSets(state: ClientState): Set<string>[] {
+  return [state.shared, ...[...state.sessions.values()].map((session) => session.scope)]
 }
 
 /** A reply over the line limit would end the connection at the other side, so it becomes an error. */
@@ -137,7 +161,7 @@ const connectShape = z.object({
   // A deep folder keeps its end, which holds the name the card shows.
   from: z.object({ cwd: z.string().transform((cwd) => cwd.slice(-CWD_MAX)), parent: z.string().max(100) }).optional()
 })
-const helloShape = z.object({ client: z.string(), key: z.string() })
+const helloShape = z.object({ client: z.string(), key: z.string(), session: z.string().optional() })
 const revokeShape = z.object({ client: z.string() })
 
 export type AgentServer = {
@@ -207,11 +231,10 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
     let state = clients.get(client)
     if (!state) {
       state = {
-        scope: new Set(),
+        shared: new Set(),
+        sessions: new Map(),
+        turns: new Map(),
         results: new ResultLog(),
-        gate: new WriteGate(),
-        guards: new Map(),
-        devices: new Map(),
         pacer: new Pacer(),
         secretOpen: false,
         secretCancelledAt: 0
@@ -260,6 +283,20 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
 
   const open = new Map<net.Socket, Link>()
 
+  /** The ids of the sessions of a client that have a connection now. */
+  const connectedSessions = (client: string): Set<string> =>
+    new Set([...open.values()].flatMap(({ current }) => (current?.client === client ? [current.id] : [])))
+
+  /** False when the client is at its cap and every session is connected. */
+  function makeRoom(state: ClientState, client: string, id: string): boolean {
+    if (state.sessions.has(id) || state.sessions.size < MAX_SESSIONS) return true
+    const connected = connectedSessions(client)
+    const idle = [...state.sessions.keys()].find((key) => !connected.has(key))
+    if (idle === undefined) return false
+    state.sessions.delete(idle)
+    return true
+  }
+
   /** Cuts one client, or all. It aborts first, so a call that waits stops now and not when the socket has closed. */
   function cut(client?: string): void {
     for (const [conn, link] of open) {
@@ -272,9 +309,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   /** Puts what a client holds now inside the spaces of its grant: its live connections and its tabs. */
   function narrow(client: string, profiles: string[]): void {
     for (const link of open.values()) if (link.current?.client === client) link.current.setProfiles(profiles)
-    const scope = clients.get(client)?.scope
-    if (!scope) return
-    for (const tab of deps.host.tabs(scope)) if (!profiles.includes(tab.profile)) scope.delete(tab.id)
+    const state = clients.get(client)
+    if (!state) return
+    for (const set of tabSets(state)) {
+      for (const tab of deps.host.tabs(set)) if (!profiles.includes(tab.profile)) set.delete(tab.id)
+    }
   }
 
   /** Cuts the client's live connections and forgets its tabs and everything it left behind. */
@@ -337,8 +376,16 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         const grant = hello.success ? deps.grants.verify(hello.data.client, hello.data.key) : null
         if (!hello.success || !grant) return fail('Not allowed. Run: snowy connect <client-name>')
         if (stopped.has(grant.client)) return fail('This agent was stopped by the user. The user can resume it in snowy.')
+        const id = hello.data.session
+        if (id !== undefined && !SESSION_ID.test(id)) {
+          return fail('Session id must be 1 to 100 characters: letters, digits, dots, underscores and hyphens.')
+        }
         const state = stateFor(grant.client)
-        link.current = new AgentSession(randomUUID(), grant.client, new Set(grant.profiles), state.scope)
+        if (!makeRoom(state, grant.client, id ?? '')) {
+          return fail(`${MAX_SESSIONS} sessions of this agent are connected. Close one, then try again.`)
+        }
+        const { scope } = useSession(state, id ?? '')
+        link.current = new AgentSession(id ?? '', grant.client, new Set(grant.profiles), scope, state.shared)
         note(grant.client)
         return { id: request.id, ok: true, result: { client: grant.client, profiles: grant.profiles } }
       }
@@ -356,6 +403,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       if (!args.success) return fail(`Bad arguments: ${args.error.issues.map((i) => i.message).join('; ')}`)
       const actionId = randomUUID()
       const state = stateFor(current.client)
+      const session = useSession(state, current.id)
+      const gateFor = (key: string): WriteGate => {
+        const turns = state.turns.get(key) ?? newTurns()
+        state.turns.set(key, turns)
+        const gate = session.gates.get(key) ?? new WriteGate(Date.now, turns)
+        session.gates.set(key, gate)
+        return gate
+      }
       /** A card for an agent that has gone would wait for nobody, so none opens. */
       const approve = async (request: Pick<WriteRequest, 'what' | 'sites' | 'guard' | 'device'>): Promise<boolean> => {
         if (gone.aborted) throw new Unanswered()
@@ -364,23 +419,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         if (gone.aborted) throw new Unanswered()
         return allowed
       }
-      const requireWrite: RequireWrite = (describe, guard) => {
-        let gate = state.gate
-        if (guard) {
-          gate = state.guards.get(guard) ?? new WriteGate()
-          state.guards.set(guard, gate)
-        }
-        return gate.require(async () => {
+      const requireWrite: RequireWrite = (describe, guard) =>
+        gateFor(guard ? `site ${guard}` : 'tabs').require(async () => {
           const what = await describe()
-          const sites = guard ? [guard] : tabSites(deps.host.tabs(current.scope))
+          const sites = guard ? [guard] : tabSites(deps.host.tabs(current.tabs))
           return approve({ what, sites, guard, device: null })
         })
-      }
-      const requireDevice: RequireDevice = (what, device) => {
-        const gate = state.devices.get(device.id) ?? new WriteGate()
-        state.devices.set(device.id, gate)
-        return gate.require(() => approve({ what, sites: [], guard: null, device: device.name }))
-      }
+      const requireDevice: RequireDevice = (what, device) =>
+        gateFor(`device ${device.id}`).require(() => approve({ what, sites: [], guard: null, device: device.name }))
       const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
       const askSecret = async (field: SecretField): Promise<string | null> => {
         if (gone.aborted) return null
@@ -521,22 +567,27 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           saveCut()
         },
         agents() {
-          const live = new Set([...open.values()].map((session) => session.current?.client))
           return deps.grants
             .list()
             // A stopped agent stays listed past its expiry, so the user can still resume or revoke it.
             .filter((grant) => grant.expiresAt > Date.now() || stopped.has(grant.client))
-            .map((grant) => ({
-              client: grant.client,
-              profiles: grant.profiles,
-              connected: live.has(grant.client),
-              step: activity.get(grant.client)?.steps.at(-1) ?? null,
-              tabs: deps.host.tabs(clients.get(grant.client)?.scope ?? []).length,
-              lastAt: activity.get(grant.client)?.lastAt ?? 0,
-              stopped: stopped.has(grant.client),
-              waiting: waits.kindOf(grant.client),
-              inbox: inbox.count(grant.client)
-            }))
+            .map((grant) => {
+              const sessions = connectedSessions(grant.client).size
+              const state = clients.get(grant.client)
+              const tabs = new Set(state ? tabSets(state).flatMap((set) => [...set]) : [])
+              return {
+                client: grant.client,
+                profiles: grant.profiles,
+                connected: sessions > 0,
+                sessions,
+                step: activity.get(grant.client)?.steps.at(-1) ?? null,
+                tabs: deps.host.tabs(tabs).length,
+                lastAt: activity.get(grant.client)?.lastAt ?? 0,
+                stopped: stopped.has(grant.client),
+                waiting: waits.kindOf(grant.client),
+                inbox: inbox.count(grant.client)
+              }
+            })
         },
         releaseWait: (client) => waits.release(client),
         send(client, profileId, item) {
@@ -550,13 +601,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
           const tab = deps.host.tabs([tabId])[0]
           if (!grant || !tab || !grant.profiles.includes(tab.profile)) return false
-          const scope = stateFor(client).scope
-          if (shared) scope.add(tabId)
-          else scope.delete(tabId)
+          const state = stateFor(client)
+          if (shared) state.shared.add(tabId)
+          else for (const set of tabSets(state)) set.delete(tabId)
           deps.onChange()
           return true
         },
-        sharedWith: (tabId) => [...clients].filter(([, state]) => state.scope.has(tabId)).map(([client]) => client),
+        sharedWith: (tabId) =>
+          [...clients].filter(([, state]) => tabSets(state).some((set) => set.has(tabId))).map(([client]) => client),
         attach(client, file) {
           const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
           if (!grant || paused || stopped.has(client)) return { ok: false, error: `${client} cannot receive files now.` }

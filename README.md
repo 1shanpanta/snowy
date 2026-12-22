@@ -85,6 +85,8 @@ snowy list_tabs --client claude-code
 snowy new_tab profile=personal url=https://example.com --client claude-code
 ```
 
+Each session of an agent has its own tabs and approvals. Set the session with `--session <id>` or `SNOWY_SESSION`. Without them, each `snowy mcp` process is one session. A shell call uses `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, and calls with neither share one session.
+
 Run `snowy tools` for the full list. To remove access, run `snowy revoke <client>` or press Revoke on Home.
 
 To start snowy without taking your focus, add `--background` to the launch arguments.
@@ -95,7 +97,7 @@ The installed app asks GitHub for the latest release every 6 hours. The request 
 
 ## Safety
 
-- An agent sees only the tabs it opened, and the tabs you share with it. Right-click a tab to share it.
+- An agent session sees only the tabs it opened, and the tabs you share with that agent. Right-click a tab to share it.
 - The first click or type needs a press and hold. It then lasts 10 minutes. Stop All Agents (Cmd+Shift+.) ends it at once.
 - Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID need their own approval. One approval covers that site for up to 10 minutes.
 - Clicks and typing get a random pause and a limit per minute for each site.

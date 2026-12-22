@@ -17,6 +17,8 @@ const USAGE = `snowy: drive the snowy browser from a terminal or an agent.
   snowy mcp --client <client>                          serve the tools over stdio MCP
   snowy tools                                          list the tools
   snowy <tool> key=value ... [--client <client>]       call a tool, print JSON
+
+mcp and tool calls take --session <id> (or SNOWY_SESSION). Each session has its own tabs and approvals.
 `
 
 /** The program that started this command, for the approval box. */
@@ -40,6 +42,13 @@ function takeFlag(words: string[], flag: string): string | undefined {
 async function main(argv: string[]): Promise<number> {
   const words = [...argv]
   const command = words.shift()
+  // Before --client, which would otherwise leave --session next to a word that is not its value.
+  const at = words.indexOf('--session')
+  if (at >= 0 && (!words[at + 1] || words[at + 1]?.startsWith('--'))) {
+    console.error('Usage: --session <id>')
+    return 2
+  }
+  const session = takeFlag(words, '--session') || process.env['SNOWY_SESSION'] || undefined
   const client = takeFlag(words, '--client') ?? process.env['SNOWY_CLIENT'] ?? 'cli'
 
   if (!command || command === 'help' || command === '--help') {
@@ -100,7 +109,7 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (command === 'mcp') {
-    await runMcp(client)
+    await runMcp(client, session)
     return -1
   }
 
@@ -108,7 +117,9 @@ async function main(argv: string[]): Promise<number> {
     console.error(`Unknown command "${command}". Run: snowy help`)
     return 2
   }
-  const snowy = new SnowyClient(client)
+  // The ids an agent puts in its shell. Both are set when one agent started the other.
+  const agentIds = [process.env['CLAUDE_CODE_SESSION_ID'], process.env['CODEX_THREAD_ID']].filter(Boolean).join('.')
+  const snowy = new SnowyClient(client, session ?? (agentIds || undefined))
   try {
     const response = await snowy.call(command, parseToolArgs(command, words))
     if (!response.ok) {
