@@ -41,8 +41,8 @@ export function parseDensity(json: string): number {
   return density
 }
 
-/** One decimal is finer than a point on every simulator, and keeps the argument short. */
-const points = (pixels: number, density: number) => String(Math.round((pixels / density) * 10) / 10)
+/** `idb ui tap` and `swipe` read whole numbers only. Rounding down keeps the last pixel on the screen. */
+const points = (pixels: number, density: number) => String(Math.floor(pixels / density))
 
 class IosDevice implements Device {
   readonly platform = 'ios'

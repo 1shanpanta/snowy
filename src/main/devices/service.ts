@@ -38,8 +38,16 @@ export class DeviceService {
   }
 
   async shutdown(id: string): Promise<void> {
-    if (this.watched?.id === id) this.stopStream()
-    await (await this.find(id)).shutdown()
+    // The capture pauses, so a device on its way down reports no failure.
+    const stream = this.watched?.id === id ? this.stream : null
+    stream?.stop()
+    try {
+      await (await this.find(id)).shutdown()
+    } catch (error) {
+      if (this.stream === stream) stream?.start()
+      throw error
+    }
+    if (this.stream === stream) this.stopStream()
   }
 
   /**

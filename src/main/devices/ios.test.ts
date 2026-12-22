@@ -133,6 +133,16 @@ describe('iOS device', () => {
     expect(idb[2]?.args.slice(2, 4)).toEqual(['100', '300'])
   })
 
+  it('sends whole points to idb for a pixel that falls between two points', async () => {
+    const { run, calls } = fakeRun(machine)
+    const device = await first(run)
+    await device.tap(100, 200)
+    await device.swipe(100, 200, 1205, 2621, 300)
+    const [tap, swipe] = calls.filter((call) => call.args[0] === 'ui')
+    expect(tap?.args.slice(2, 4)).toEqual(['33', '66'])
+    expect(swipe?.args.slice(4, 8)).toEqual(['33', '66', '401', '873'])
+  })
+
   it('swipes in points with the duration in seconds', async () => {
     const { run, calls } = fakeRun(machine)
     await (await first(run)).swipe(300, 1200, 300, 600, 250)
