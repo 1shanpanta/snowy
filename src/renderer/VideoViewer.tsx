@@ -105,7 +105,7 @@ export default function VideoViewer({ sources }: { sources: string[] }) {
                 refs.current[i] = el
               }}
               src={src}
-              muted={i > 0}
+              muted={i !== leadAt}
               preload="auto"
               onClick={togglePlay}
               // A video that did not load has no duration, which must not erase the other one's.
