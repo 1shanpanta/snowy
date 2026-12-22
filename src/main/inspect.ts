@@ -77,12 +77,15 @@ export class Inspector {
       wc.off('did-navigate', onGone)
       if (dbg.isAttached()) dbg.detach()
     }
-    this.mode = { phase: 'picking', wc, tabId, release }
+    const session: Session = { phase: 'picking', wc, tabId, release }
+    this.mode = session
     try {
       await dbg.sendCommand('DOM.enable')
       await dbg.sendCommand('Overlay.enable')
       await dbg.sendCommand('Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig: HIGHLIGHT })
     } catch (error) {
+      // The user may have ended inspect mode while this ran. Then the failed call is expected.
+      if (this.mode !== session) return
       this.end()
       throw error
     }

@@ -182,6 +182,23 @@ describe('Home and Devices', () => {
     expect(state().inspect.phase).toBe('off')
   })
 
+  it('shows no error when Escape ends inspect mode while it starts', async () => {
+    server.agents = [{ client: 'bot', profiles: ['personal'], stopped: false }]
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A)!.webContents
+    let fail!: (error: Error) => void
+    page.debugger.sendCommand = () => new Promise((_resolve, reject) => (fail = reject))
+    ipc('inspect-toggle')
+    await settle()
+    page.emit('before-input-event', { preventDefault: () => undefined }, { type: 'keyDown', key: 'Escape' })
+    fail(new Error('target closed'))
+    await settle()
+    expect(state().inspect.phase).toBe('off')
+    expect(notices()).toEqual([])
+  })
+
   it('neither sends nor points at a tab that Devices covers', async () => {
     putTabs(saved('a', A))
     await start()
