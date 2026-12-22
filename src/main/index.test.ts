@@ -406,6 +406,20 @@ it('shows a sleeping tab that a mention loads as awake', async () => {
   expect(state().tabs.map((tab) => tab.sleeping)).toEqual([false, false])
 })
 
+it('ends the glow of an action that ended while the user was on Home', async () => {
+  await start()
+  const id = host().newTab('personal', B, 'bot')!
+  ipc('activate', id)
+  const { emitAgentEvent } = await import('./agent/pointer')
+  const page = viewOn(B).webContents
+  emitAgentEvent(page, { kind: 'busy', on: true })
+  ipc('home', true)
+  emitAgentEvent(page, { kind: 'busy', on: false })
+  ipc('home', false)
+  const overlay = fake.windows.find((window) => window.file.endsWith('overlay.html'))
+  expect(overlay.webContents.sent.at(-1)).toEqual(['agent-event', { kind: 'busy', on: false }])
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()

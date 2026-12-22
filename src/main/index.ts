@@ -333,10 +333,15 @@ function onAgentsChanged(): void {
 /** The pointer overlay covers the page area while the user looks at an agent's tab. */
 function placeOverlay(): void {
   if (!overlay) return
-  if (!watchedAgentTab() || win.isMinimized()) return overlay.place(null)
+  const wc = watchedAgentTab()?.webContents
+  if (!wc || win.isMinimized()) return overlay.place(null)
   const c = win.getContentBounds()
   overlay.place({ x: c.x + SIDEBAR_W, y: c.y + TOOLBAR_H, width: c.width - SIDEBAR_W, height: c.height - TOOLBAR_H })
+  overlay.send({ kind: 'busy', on: busyPages.has(wc.id) })
 }
+
+// The overlay hears only about the tab in front, so it can miss the end of an action. Main keeps the state.
+const busyPages = new Set<number>()
 
 function ensureView(id: string): WebContentsView | undefined {
   const existing = views.get(id)
@@ -1074,6 +1079,10 @@ function createWindow(): void {
   win.on('move', placeOverlay)
   setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
   onAgentEvent((wcId, event) => {
+    if (event.kind === 'busy') {
+      if (event.on) busyPages.add(wcId)
+      else busyPages.delete(wcId)
+    }
     if (watchedAgentTab()?.webContents.id === wcId) overlay.send(event)
   })
   const devUrl = process.env['ELECTRON_RENDERER_URL']
