@@ -313,12 +313,11 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   const [draftKey, setDraftKey] = useState(key)
   // True from the first keystroke until the text is used, so a page that moves does not erase it.
   const [typing, setTyping] = useState(false)
-  if (draftKey !== key) {
+  // While the user types on the same tab the old key stays, so a page that moved shows its address later.
+  if (draftKey !== key && (!typing || !draftKey.startsWith(`${active?.id}|`))) {
     setDraftKey(key)
-    if (!typing || !draftKey.startsWith(`${active?.id}|`)) {
-      setDraft(shownAddress(active))
-      setTyping(false)
-    }
+    setDraft(shownAddress(active))
+    setTyping(false)
   }
   const closedCount = state.closedCount[profileId] ?? 0
   const filePath = active ? localPath(active.url) : null
