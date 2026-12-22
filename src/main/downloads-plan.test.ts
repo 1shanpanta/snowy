@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AgentDownloads, downloadFolder, downloadsRoot, mediaMenuTemplate, safeFileName, sidecarPath, ToastSlot, uniquePath } from './downloads-plan'
+import { AgentDownloads, downloadFolder, downloadsRoot, mediaMenuTemplate, safeFileName, sidecarPath, uniquePath } from './downloads-plan'
 
 describe('safeFileName', () => {
   it('keeps a plain name', () => {
@@ -106,26 +106,5 @@ describe('AgentDownloads', () => {
     log.finish('a', '/two')
     log.finish('a', null)
     expect(log.last('a')).toEqual({ path: '/two', pending: 0 })
-  })
-})
-
-describe('ToastSlot', () => {
-  const note = (name: string) => ({ name, path: `/d/${name}`, ok: true, by: null })
-
-  it('shows the newest download and replaces the older one', () => {
-    const slot = new ToastSlot()
-    slot.show(note('a'))
-    slot.show(note('b'))
-    expect(slot.current()?.name).toBe('b')
-  })
-
-  it('dismisses by id and ignores a stale id', () => {
-    const slot = new ToastSlot()
-    const first = slot.show(note('a'))
-    const second = slot.show(note('b'))
-    expect(slot.dismiss(first.id)).toBe(false)
-    expect(slot.current()?.name).toBe('b')
-    expect(slot.dismiss(second.id)).toBe(true)
-    expect(slot.current()).toBeNull()
   })
 })

@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
 import { MAX_SECRET_LENGTH } from '../shared/secret'
 import type { PromptData } from '../shared/types'
+import { chromePrefs, loadPage } from './window-page'
 
 /** Open cards by the id of their page. An answer counts only from the card it belongs to. */
 type Registry<T> = Map<number, (answer: T) => void>
@@ -40,11 +40,7 @@ function showCard<T>(registry: Registry<T>, data: PromptData, gone: AbortSignal,
       alwaysOnTop: true,
       acceptFirstMouse: true,
       backgroundColor: '#0f1a2e',
-      webPreferences: {
-        preload: join(__dirname, '../preload/prompt.js'),
-        sandbox: true,
-        contextIsolation: true
-      }
+      webPreferences: chromePrefs('prompt')
     })
     const id = win.webContents.id
     const settle = (answer: T) => {
@@ -61,10 +57,7 @@ function showCard<T>(registry: Registry<T>, data: PromptData, gone: AbortSignal,
     })
     gone.addEventListener('abort', () => settle(none), { once: true })
 
-    const query = { data: JSON.stringify(data) }
-    const devUrl = process.env['ELECTRON_RENDERER_URL']
-    if (devUrl) void win.loadURL(`${devUrl}/prompt.html?${new URLSearchParams(query)}`)
-    else void win.loadFile(join(__dirname, '../renderer/prompt.html'), { query })
+    void loadPage(win, 'prompt', { data: JSON.stringify(data) })
   })
 }
 

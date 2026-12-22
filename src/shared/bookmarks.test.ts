@@ -160,9 +160,8 @@ describe('searchBookmarks', () => {
 })
 
 describe('parseSavedBookmarks', () => {
-  it('skips a bad entry and survives bad JSON', () => {
-    const text = JSON.stringify({ bookmarks: [{ title: 'ok', url: 'https://ok.example/', folder: ['F'] }, { url: 'file:///etc/passwd' }, 5] })
-    expect(parseSavedBookmarks(text)).toEqual([{ title: 'ok', url: 'https://ok.example/', folder: ['F'] }])
-    expect(parseSavedBookmarks('{{')).toEqual([])
+  it('skips a bad entry', () => {
+    const root = { bookmarks: [{ title: 'ok', url: 'https://ok.example/', folder: ['F'] }, { url: 'file:///etc/passwd' }, 5] }
+    expect(parseSavedBookmarks(root)).toEqual([{ title: 'ok', url: 'https://ok.example/', folder: ['F'] }])
   })
 })

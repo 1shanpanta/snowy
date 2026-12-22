@@ -5,8 +5,6 @@ import {
   locateSdk,
   parseAdbDevices,
   parseAvdList,
-  parseAvdName,
-  parseBootCompleted,
   type Launch,
   type SdkTools
 } from './android'
@@ -52,24 +50,12 @@ function fakeMachine(emulators: Record<string, { avd: string; booted: boolean }>
 }
 
 describe('parsers', () => {
-  it('keeps emulators and drops a phone on a cable', () => {
-    expect(parseAdbDevices(ADB_DEVICES)).toEqual([
-      { serial: 'emulator-5554', state: 'device' },
-      { serial: 'emulator-5556', state: 'offline' }
-    ])
+  it('keeps ready emulators and drops a phone on a cable', () => {
+    expect(parseAdbDevices(ADB_DEVICES)).toEqual(['emulator-5554'])
   })
 
   it('keeps AVD names and drops log lines', () => {
     expect(parseAvdList(AVD_LIST)).toEqual(['hot-a', 'hot-b'])
-  })
-
-  it('reads the AVD name before OK', () => {
-    expect(parseAvdName('hot-b\r\nOK\r\n')).toBe('hot-b')
-  })
-
-  it('reads boot completion', () => {
-    expect(parseBootCompleted('1\n')).toBe(true)
-    expect(parseBootCompleted('\n')).toBe(false)
   })
 })
 

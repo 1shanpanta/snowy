@@ -9,26 +9,19 @@ export class DeviceHub {
   constructor(private drivers: DeviceDriver[]) {}
 
   async list(): Promise<{ devices: Device[]; problems: string[] }> {
-    const read = await Promise.all(
-      this.drivers.map(async (driver): Promise<{ driver: DeviceDriver; found: Device[] } | { driver: DeviceDriver; error: unknown }> => {
-        try {
-          return { driver, found: await driver.list() }
-        } catch (error) {
-          return { driver, error }
-        }
-      })
-    )
+    const read = await Promise.allSettled(this.drivers.map((driver) => driver.list()))
     const devices: Device[] = []
     const problems: string[] = []
-    for (const entry of read) {
-      if ('found' in entry) {
-        devices.push(...entry.found)
+    for (const [at, driver] of this.drivers.entries()) {
+      const result = read[at]!
+      if (result.status === 'fulfilled') {
+        devices.push(...result.value)
         continue
       }
-      const platform = PLATFORM_NAME[entry.driver.platform]
-      if (entry.error instanceof DeviceError) problems.push(`${platform}: ${entry.error.message}`)
+      const platform = PLATFORM_NAME[driver.platform]
+      if (result.reason instanceof DeviceError) problems.push(`${platform}: ${result.reason.message}`)
       else {
-        console.error(`${platform} device list failed`, entry.error)
+        console.error(`${platform} device list failed`, result.reason)
         problems.push(`${platform}: could not read the device list.`)
       }
     }

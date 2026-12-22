@@ -1,5 +1,4 @@
 import { extname, isAbsolute, join } from 'node:path'
-import type { DownloadToast } from '../shared/types'
 
 /** A server picks the file name, so it is cut down to one plain path segment. */
 export function safeFileName(raw: string): string {
@@ -68,27 +67,5 @@ export class AgentDownloads {
 
   last(client: string): { path: string | null; pending: number } {
     return { path: this.newest.get(client) ?? null, pending: this.running.get(client) ?? 0 }
-  }
-}
-
-/** The one toast the window shows. A newer download replaces the older toast. */
-export class ToastSlot {
-  private seq = 0
-  private shown: DownloadToast | null = null
-
-  show(note: Omit<DownloadToast, 'id'>): DownloadToast {
-    this.shown = { ...note, id: ++this.seq }
-    return this.shown
-  }
-
-  /** Dismisses only the toast with this id, so a late timer never hides a newer toast. */
-  dismiss(id: number): boolean {
-    if (this.shown?.id !== id) return false
-    this.shown = null
-    return true
-  }
-
-  current(): DownloadToast | null {
-    return this.shown
   }
 }

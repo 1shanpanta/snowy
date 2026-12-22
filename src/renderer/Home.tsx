@@ -4,8 +4,9 @@ import { AGENT_KINDS } from '../shared/agents'
 import type { AgentInfo, AppState, Profile, Question } from '../shared/types'
 import Activity from './Activity'
 import AddAgent from './AddAgent'
+import { CopyButton } from './CommandLine'
 import './home.css'
-import QuestionText, { CopyButton } from './QuestionText'
+import QuestionText from './QuestionText'
 import RecipeRuns from './RecipeRuns'
 import ReviewQueue from './ReviewQueue'
 
@@ -53,7 +54,7 @@ function QuestionCard({ question }: { question: Question }) {
     <div className="question">
       <div className="who">
         {question.client} asks
-        <CopyButton id={question.id} label="Copy question" />
+        <CopyButton label="Copy question" title="Copy question" copy={() => window.snowy.copyQuestion(question.id)} />
       </div>
       <QuestionText question={question} />
       {question.options.length > 0 && (

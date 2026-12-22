@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createLocalLookup, findStoppable, lineage, parseCwd, parsePid, runProgram, stopServer, type Run } from './local'
+import { createLocalLookup, findStoppable, lineage, parseCwd, parseId, runProgram, stopServer, type Run } from './local'
 
-describe('parsePid and parseCwd', () => {
+describe('parseId and parseCwd', () => {
   it('reads the first pid from lsof output', () => {
-    expect(parsePid('p4242\nf12\n')).toBe(4242)
-    expect(parsePid('p4242\np99\n')).toBe(4242)
+    expect(parseId('p4242\nf12\n', 'p')).toBe(4242)
+    expect(parseId('p4242\np99\n', 'p')).toBe(4242)
   })
   it('gives null when there is no pid', () => {
-    expect(parsePid('')).toBeNull()
-    expect(parsePid('pabc\nf1\n')).toBeNull()
+    expect(parseId('', 'p')).toBeNull()
+    expect(parseId('pabc\nf1\n', 'p')).toBeNull()
   })
   it('reads the working folder, spaces included', () => {
     expect(parseCwd('p4242\nfcwd\nn/Users/me/my repo\n')).toBe('/Users/me/my repo')
@@ -52,17 +52,12 @@ describe('createLocalLookup', () => {
     expect(await lookup(4000)).toBeNull()
   })
 
-  it('gives a null branch for a detached HEAD', async () => {
+  it.each([
+    ['for a detached HEAD', 'HEAD\n'],
+    ['when git cannot name a branch yet', null]
+  ])('keeps the repo and gives a null branch %s', async (_name, head) => {
     const run: Run = async (file, args) => {
-      if (file.endsWith('git')) return args.includes('--show-toplevel') ? '/work/snowy\n' : 'HEAD\n'
-      return args.includes('-Fpu') ? 'p1\n' : 'p1\nfcwd\nn/work/snowy\n'
-    }
-    expect(await createLocalLookup(run, () => 0)(3000)).toEqual({ repo: 'snowy', branch: null })
-  })
-
-  it('keeps the repo when git cannot name a branch yet', async () => {
-    const run: Run = async (file, args) => {
-      if (file.endsWith('git')) return args.includes('--show-toplevel') ? '/work/snowy\n' : null
+      if (file.endsWith('git')) return args.includes('--show-toplevel') ? '/work/snowy\n' : head
       return args.includes('-Fpu') ? 'p1\n' : 'p1\nfcwd\nn/work/snowy\n'
     }
     expect(await createLocalLookup(run, () => 0)(3000)).toEqual({ repo: 'snowy', branch: null })

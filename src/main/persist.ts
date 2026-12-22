@@ -30,17 +30,8 @@ function loadable(value: unknown): value is string {
   }
 }
 
-/** Reads tabs.json. Bad JSON gives an empty state, and a bad entry is skipped, so a damaged file never blocks start. */
-export function parseTabs(text: string): SavedState {
-  let data: unknown
-  try {
-    data = JSON.parse(text)
-  } catch {
-    return empty()
-  }
-  const root = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>
-  if (root['version'] !== VERSION) return empty()
-
+/** Reads the object from tabs.json. A bad entry is skipped, so a damaged file never blocks start. */
+export function parseTabs(root: Record<string, unknown>): SavedState {
   const groups: Group[] = []
   const groupIds = new Set<string>()
   for (const item of Array.isArray(root['groups']) ? root['groups'] : []) {
@@ -76,21 +67,20 @@ export function setAside(file: string, error: unknown, onBad: (error: unknown) =
   onBad(error)
 }
 
-/** A whole saved file is a JSON object of this version with a list under `key`. */
-function holdsList(text: string, key: string): boolean {
-  try {
-    const root = JSON.parse(text) as Record<string, unknown> | null
-    return root?.['version'] === VERSION && Array.isArray(root[key])
-  } catch {
-    return false
-  }
-}
-
-/** The text of a saved file, or null when there is none. A file that cannot be used is set aside. */
-export function readSaved(file: string, key: string, onBad: (error: unknown) => void): string | null {
+/**
+ * The object in a saved file, or null when there is none. A whole file is a JSON object of this
+ * version with a list under `key`. A file that cannot be used is set aside.
+ */
+export function readSaved(file: string, key: string, onBad: (error: unknown) => void): Record<string, unknown> | null {
   try {
     const text = readFileSync(file, 'utf8')
-    if (holdsList(text, key)) return text
+    let root: Record<string, unknown> | null = null
+    try {
+      root = JSON.parse(text) as Record<string, unknown> | null
+    } catch {
+      // Bad JSON is reported the same way as any other file that is not a saved file.
+    }
+    if (root?.['version'] === VERSION && Array.isArray(root[key])) return root
     setAside(file, new Error('not a saved file'), onBad)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, error, onBad)
@@ -100,8 +90,8 @@ export function readSaved(file: string, key: string, onBad: (error: unknown) => 
 
 /** Reads the saved tabs. A missing file is a first start. A file that cannot be used is set aside. Both give an empty state. */
 export function readTabs(file: string, onBad: (error: unknown) => void): SavedState {
-  const text = readSaved(file, 'tabs', onBad)
-  return text === null ? empty() : parseTabs(text)
+  const root = readSaved(file, 'tabs', onBad)
+  return root ? parseTabs(root) : empty()
 }
 
 /** Writes through a temp file, so a crash leaves the old file whole. The file is private to the user. */

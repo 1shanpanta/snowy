@@ -56,12 +56,11 @@ export class MentionBoard {
   constructor(
     private onChange: () => void,
     private cap = MENTIONS_PER_CLIENT,
-    private now: () => number = Date.now,
-    private newId: () => string = randomUUID
+    private now: () => number = Date.now
   ) {}
 
   add(client: string, draft: MentionDraft): Mention {
-    const mention: Mention = { ...draft, id: this.newId(), client, at: this.now() }
+    const mention: Mention = { ...draft, id: randomUUID(), client, at: this.now() }
     this.items.push(mention)
     const own = this.items.filter((item) => item.client === client)
     if (own.length > this.cap) this.items = this.items.filter((item) => item !== own[0])

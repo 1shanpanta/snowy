@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { WebContents } from 'electron'
 import { lineSplitter } from '../../shared/socket'
 import type { WireResponse } from '../../shared/tools'
+import type { DeviceAccess } from './device-tools'
 import { GrantStore } from './grants'
 import { PageLogs } from './page-log'
 import { startAgentServer, type AgentServer, type ServerDeps } from './server'
@@ -23,8 +24,6 @@ export class FakeField extends FakeInput {
   css: Record<string, string> = {}
   disabled = false
   isContentEditable = false
-  localName = 'input'
-  tagName = 'INPUT'
   select?: () => void
   style = { setProperty: (name: string, value: string) => void (this.css[name] = value) }
 
@@ -40,9 +39,9 @@ export class FakeField extends FakeInput {
   focus() {
     if (!this.disabled) this.page.focused = this
   }
+  /** The page scripts ask about focus only. */
   matches(selector: string) {
-    if (selector === ':focus') return this.page.focused === this
-    return selector.includes('contenteditable') ? this.isContentEditable : selector.includes(this.localName)
+    return selector === ':focus' && this.page.focused === this
   }
   /** As Chromium does: a selection is replaced, and with none the caret of a fresh focus is at the start. */
   insert(text: string) {
@@ -120,18 +119,9 @@ export class FakePage extends EventEmitter {
       if (method === 'Page.captureScreenshot') return { data: 'AAAA' }
       if (method === 'Runtime.callFunctionOn') {
         const field = this.fields.get(Number(params?.['objectId']))!
-        const selectAll = () => (field.selected = true)
-        const selection = { selectAllChildren: selectAll, removeAllRanges: () => undefined, addRange: selectAll }
-        const doc = {
-          get activeElement() {
-            return field.matches(':focus') ? field : null
-          },
-          execCommand: selectAll,
-          createRange: () => ({ selectNodeContents: () => undefined }),
-          getSelection: () => selection
-        }
-        const fn = new Function('document', 'getSelection', `return (${String(params?.['functionDeclaration'])})`)
-        return { result: { value: fn(doc, () => selection).call(field) as unknown } }
+        const selection = { selectAllChildren: () => (field.selected = true) }
+        const fn = new Function('getSelection', `return (${String(params?.['functionDeclaration'])})`)
+        return { result: { value: fn(() => selection).call(field) as unknown } }
       }
       if (method === 'Input.insertText') this.focused?.insert(String(params?.['text']))
       if (method === 'Accessibility.getFullAXTree') {
@@ -198,7 +188,8 @@ export class Rig {
   tabs: FakeTab[] = [{ id: 'tab', profile: 'a', owner: null }]
   grants = new GrantStore()
   logs = new PageLogs()
-  devices?: Host['devices']
+  /** Set it before `start` for a test of the device tools. */
+  devices?: DeviceAccess
   agents!: AgentServer
   private opened = 0
   dir = mkdtempSync('/tmp/snowy-test-')

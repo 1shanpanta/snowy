@@ -49,9 +49,9 @@ export default function FilesPanel() {
   }
 
   return (
-    <div className="files">
-      <div className="files-bar">
-        <label className="files-search">
+    <div className="panel">
+      <div className="panel-bar">
+        <label className="panel-search">
           <Search size={14} />
           <input
             value={query}
@@ -76,15 +76,15 @@ export default function FilesPanel() {
           </button>
         </div>
       )}
-      <div className="files-list">
+      <div className="panel-list">
         {hits ? (
           hits.length === 0 ? (
-            <p className="files-empty">No match</p>
+            <p className="panel-empty">No match</p>
           ) : (
             <Branch entries={hits} depth={0} hinted loaded={children} open={open} toggle={toggle} onMenu={menu} />
           )
         ) : roots.length === 0 ? (
-          <p className="files-empty">Add a folder to see its files.</p>
+          <p className="panel-empty">Add a folder to see its files.</p>
         ) : (
           roots.map((root) => (
             <section key={root}>
@@ -135,69 +135,44 @@ type BranchProps = {
   onMenu: (path: string) => void
 }
 
-function Branch({ entries, depth, hinted, loaded, open, toggle, onMenu }: BranchProps) {
-  return entries.map((entry) => (
-    <div key={entry.path}>
-      <Row
-        entry={entry}
-        depth={depth}
-        hint={hinted ? folderOf(entry.path) : undefined}
-        onFolder={() => void toggle(entry.path)}
-        expanded={open[entry.path]}
-        onMenu={onMenu}
-      />
-      {entry.dir && open[entry.path] && (
-        <Branch
-          entries={loaded[entry.path] ?? []}
-          depth={depth + 1}
-          loaded={loaded}
-          open={open}
-          toggle={toggle}
-          onMenu={onMenu}
-        />
-      )}
-    </div>
-  ))
-}
-
-type RowProps = {
-  entry: FileEntry
-  depth?: number
-  hint?: string
-  onFolder?: () => void
-  expanded?: boolean
-  onMenu: (path: string) => void
-}
-
-function Row({ entry, depth = 0, hint, onFolder, expanded, onMenu }: RowProps) {
-  const Chevron = expanded ? ChevronDown : ChevronRight
-  return (
-    <div
-      className="file"
-      style={{ paddingLeft: 6 + depth * 12 }}
-      onClick={() => (entry.dir ? onFolder?.() : window.snowy.openFile(entry.path))}
-      draggable={!entry.dir}
-      onDragStart={(e) => {
-        // The page-level drag is replaced by a native file drag that main starts.
-        e.preventDefault()
-        window.snowy.filesDrag(entry.path)
-      }}
-      onContextMenu={() => onMenu(entry.path)}
-      title={entry.path}
-    >
-      {entry.dir ? <Chevron size={14} /> : <File size={14} />}
-      <span className="name">{entry.name}</span>
-      {hint && <span className="hint">{baseOf(hint)}</span>}
-      <button
-        className="icon reveal"
-        aria-label="Show in Finder"
-        onClick={(e) => {
-          e.stopPropagation()
-          window.snowy.reveal(entry.path)
-        }}
-      >
-        <FolderSearch size={14} />
-      </button>
-    </div>
-  )
+function Branch(props: BranchProps) {
+  const { entries, depth, hinted, loaded, open, toggle, onMenu } = props
+  return entries.map((entry) => {
+    const Chevron = open[entry.path] ? ChevronDown : ChevronRight
+    const hint = hinted ? folderOf(entry.path) : undefined
+    return (
+      <div key={entry.path}>
+        <div
+          className="file"
+          style={{ paddingLeft: 6 + depth * 12 }}
+          onClick={() => (entry.dir ? void toggle(entry.path) : window.snowy.openFile(entry.path))}
+          draggable={!entry.dir}
+          onDragStart={(e) => {
+            // The page-level drag is replaced by a native file drag that main starts.
+            e.preventDefault()
+            window.snowy.filesDrag(entry.path)
+          }}
+          onContextMenu={() => onMenu(entry.path)}
+          title={entry.path}
+        >
+          {entry.dir ? <Chevron size={14} /> : <File size={14} />}
+          <span className="name">{entry.name}</span>
+          {hint && <span className="hint">{baseOf(hint)}</span>}
+          <button
+            className="icon reveal"
+            aria-label="Show in Finder"
+            onClick={(e) => {
+              e.stopPropagation()
+              window.snowy.reveal(entry.path)
+            }}
+          >
+            <FolderSearch size={14} />
+          </button>
+        </div>
+        {entry.dir && open[entry.path] && (
+          <Branch {...props} entries={loaded[entry.path] ?? []} depth={depth + 1} hinted={false} />
+        )}
+      </div>
+    )
+  })
 }

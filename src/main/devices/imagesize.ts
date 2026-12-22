@@ -1,6 +1,6 @@
 import { DeviceError } from './types'
 
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+export const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 /** Start-of-frame markers of a JPEG. They carry the picture size. DHT, JPG and DAC share the range and are skipped. */
 const isStartOfFrame = (marker: number) =>

@@ -1,6 +1,6 @@
 import { BrowserWindow, type Rectangle } from 'electron'
-import { join } from 'node:path'
 import type { AgentEvent } from '../shared/types'
+import { chromePrefs, loadPage } from './window-page'
 
 /**
  * A transparent window above the page area. It draws the agent's pointer and glow outside the
@@ -20,16 +20,10 @@ export class Overlay {
       resizable: false,
       skipTaskbar: true,
       backgroundColor: '#00000000',
-      webPreferences: {
-        preload: join(__dirname, '../preload/overlay.js'),
-        sandbox: true,
-        contextIsolation: true
-      }
+      webPreferences: chromePrefs('overlay')
     })
     this.win.setIgnoreMouseEvents(true)
-    const devUrl = process.env['ELECTRON_RENDERER_URL']
-    if (devUrl) void this.win.loadURL(`${devUrl}/overlay.html`)
-    else void this.win.loadFile(join(__dirname, '../renderer/overlay.html'))
+    void loadPage(this.win, 'overlay')
   }
 
   /** Places the overlay over the page area, or hides it when no agent tab is in front. */

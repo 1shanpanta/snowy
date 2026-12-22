@@ -1,16 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { byClass, byText, event, findAll, mount, propsOf, type FakeNode } from './test-dom'
-import type { AppState, Tab } from '../shared/types'
-
-const tab = (patch: Partial<Tab>): Tab => ({
-  id: 't1', profileId: 'personal', groupId: 'personal-main', url: 'https://example.com/', title: 'Tab', favicon: null,
-  sleeping: false, owner: null, audible: false, muted: false, source: null, ...patch
-})
-const appState = (patch: Partial<AppState>): AppState => ({
-  profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
-  tabs: [tab({})], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' },
-  devices: false, sidebar: true, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, ...patch
-})
+import { appState, byClass, byText, event, findAll, mount, propsOf, tab, type FakeNode } from './test-dom'
+import type { AppState } from '../shared/types'
 
 const navigate = vi.fn()
 const setSidebar = vi.fn()

@@ -1,7 +1,7 @@
 import { ipcRenderer } from 'electron'
 import type { DeviceFailure, DeviceFrame, DevicesApi } from '../shared/devices'
 
-function listen<T>(channel: string, cb: (value: T) => void): () => void {
+export function listen<T>(channel: string, cb: (value: T) => void): () => void {
   const handler = (_e: unknown, value: T) => cb(value)
   ipcRenderer.on(channel, handler)
   return () => ipcRenderer.removeListener(channel, handler)

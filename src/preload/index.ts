@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AppState, SnowyApi } from '../shared/types'
-import { devicesApi } from './devices'
+import { devicesApi, listen } from './devices'
 
 // The window mounts its notice listener late, so a notice sent at start waits here for it.
 let early: string | undefined
@@ -9,11 +9,7 @@ ipcRenderer.on('notice', keepEarly)
 
 const api: SnowyApi = {
   getState: () => ipcRenderer.invoke('state'),
-  onState(cb) {
-    const handler = (_e: unknown, state: AppState) => cb(state)
-    ipcRenderer.on('state', handler)
-    return () => ipcRenderer.removeListener('state', handler)
-  },
+  onState: (cb) => listen<AppState>('state', cb),
   open: (input, profileId, groupId, reuse) => ipcRenderer.send('open', input, profileId, groupId, reuse),
   activate: (tabId) => ipcRenderer.send('activate', tabId),
   close: (tabId) => ipcRenderer.send('close', tabId),
@@ -51,22 +47,14 @@ const api: SnowyApi = {
   reveal: (path) => ipcRenderer.send('files:reveal', path),
   dismissToast: (id) => ipcRenderer.send('toast:dismiss', id),
   filesMenu: (path, compareFirst) => ipcRenderer.send('files:menu', path, compareFirst),
-  onFilesCompare(cb) {
-    const handler = (_e: unknown, first: string | null) => cb(first)
-    ipcRenderer.on('files:compare-first', handler)
-    return () => ipcRenderer.removeListener('files:compare-first', handler)
-  },
+  onFilesCompare: (cb) => listen<string | null>('files:compare-first', cb),
   filesDrag: (path) => ipcRenderer.send('files:drag', path),
   bookmarksList: () => ipcRenderer.invoke('bookmarks:list'),
   bookmarksImportMenu: () => ipcRenderer.send('bookmarks:import-menu'),
   bookmarkRemove: (key) => ipcRenderer.send('bookmarks:remove', key),
   bookmarkEdit: (key, title, url) => ipcRenderer.invoke('bookmarks:edit', key, title, url),
   bookmarkFolderRemove: (folder) => ipcRenderer.send('bookmarks:remove-folder', folder),
-  onBookmarks(cb) {
-    const handler = () => cb()
-    ipcRenderer.on('bookmarks:changed', handler)
-    return () => ipcRenderer.removeListener('bookmarks:changed', handler)
-  },
+  onBookmarks: (cb) => listen('bookmarks:changed', () => cb()),
   toggleRecording: () => ipcRenderer.send('recording:toggle'),
   tabMenu: (tabId) => ipcRenderer.send('tab-menu', tabId),
   addSpace: (name) => ipcRenderer.send('space-add', name),
@@ -77,12 +65,11 @@ const api: SnowyApi = {
   toggleInspect: () => ipcRenderer.send('inspect-toggle'),
   sendInspect: (note) => ipcRenderer.send('inspect-send', note),
   onNotice(cb) {
-    const handler = (_e: unknown, text: string) => cb(text)
-    ipcRenderer.on('notice', handler)
+    const remove = listen<string>('notice', cb)
     ipcRenderer.off('notice', keepEarly)
     if (early !== undefined) cb(early)
     early = undefined
-    return () => ipcRenderer.removeListener('notice', handler)
+    return remove
   }
 }
 

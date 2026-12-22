@@ -21,15 +21,11 @@ describe('githubUrl', () => {
     ['https://GitHub.com/Owner/Repo.git', 'https://github.com/Owner/Repo'],
     ['  https://github.com/owner/repo.git\n', 'https://github.com/owner/repo'],
     ['https://github.com/owner/my.repo.name.git', 'https://github.com/owner/my.repo.name'],
-    ['https://github.com/my-org/repo_1', 'https://github.com/my-org/repo_1']
+    ['https://github.com/my-org/repo_1', 'https://github.com/my-org/repo_1'],
+    // Credentials in the remote never reach the address.
+    ['https://user:ghp_secret123@github.com/owner/repo.git', 'https://github.com/owner/repo']
   ])('turns %s into %s', (remote, expected) => {
     expect(githubUrl(remote)).toBe(expected)
-  })
-
-  it('drops credentials from the address', () => {
-    const url = githubUrl('https://user:ghp_secret123@github.com/owner/repo.git')
-    expect(url).toBe('https://github.com/owner/repo')
-    expect(url).not.toContain('ghp_secret123')
   })
 
   it.each([

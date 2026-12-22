@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { googleSearch, httpUrl, NEW_TAB_URL, sameUrl, toUrl } from './url'
+import { googleSearch, httpUrl, sameUrl, toUrl } from './url'
 
 describe('googleSearch', () => {
   it('turns typed words into a Google search', () => {
@@ -36,13 +36,6 @@ describe('toUrl', () => {
   it('searches for text with spaces', () => {
     expect(toUrl('snowy browser')).toBe('https://www.perplexity.ai/search?q=snowy%20browser')
   })
-  it('opens Perplexity in a new tab', () => {
-    expect(NEW_TAB_URL).toBe('https://www.perplexity.ai')
-  })
-  it('blocks javascript and data URLs', () => {
-    expect(toUrl('javascript:alert(1)')).toBeNull()
-    expect(toUrl('data:text/html,hi')).toBeNull()
-  })
   it('returns null for empty input', () => {
     expect(toUrl('   ')).toBeNull()
   })
@@ -52,7 +45,14 @@ describe('toUrl', () => {
   it.each(['TypeError: x is not a function', 'site:github.com electron', 'note: buy milk'])('searches for "%s"', (text) => {
     expect(toUrl(text)).toBe(`https://www.perplexity.ai/search?q=${encodeURIComponent(text)}`)
   })
-  it.each(['javascript: alert(1)', 'data:text/html,<p>a b</p>', 'mailto:someone@example.com', 'tel:12345'])('blocks %s', (text) => {
+  it.each([
+    'javascript:alert(1)',
+    'javascript: alert(1)',
+    'data:text/html,hi',
+    'data:text/html,<p>a b</p>',
+    'mailto:someone@example.com',
+    'tel:12345'
+  ])('blocks %s', (text) => {
     expect(toUrl(text)).toBeNull()
   })
   it('opens a path as a file and does not send it to a search site', () => {

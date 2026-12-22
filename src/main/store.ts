@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ClosedTab, Group, Profile, Tab, TabState } from '../shared/types'
 import { sameUrl } from '../shared/url'
 import type { SavedState, SavedTab } from './persist'
+import { mainGroups } from './spaces'
 
 export const CLOSED_LIMIT = 5
 
@@ -30,9 +31,9 @@ export class TabStore {
   /** Ids of deleted spaces. An agent grant or saved data may still name one, so none is used again. */
   private retired: Set<string>
 
-  constructor(profiles: Profile[], groups: Group[], retired: string[] = []) {
+  constructor(profiles: Profile[], retired: string[] = []) {
     this.profiles = profiles.map((p) => ({ ...p }))
-    this.groups = groups.map((g) => ({ ...g }))
+    this.groups = mainGroups(this.profiles)
     this.retired = new Set(retired)
   }
 
@@ -49,7 +50,7 @@ export class TabStore {
     for (let n = 2; this.retired.has(id) || this.profiles.some((p) => p.id === id); n++) id = `${base}-${n}`
     const profile: Profile = { id, name: clean }
     this.profiles.push(profile)
-    this.groups.push({ id: `${id}-main`, profileId: id, name: 'Main' })
+    this.groups.push(...mainGroups([profile]))
     return profile
   }
 
@@ -206,7 +207,7 @@ export class TabStore {
       const group =
         this.groups.find((g) => g.id === tab.groupId && g.profileId === tab.profileId) ??
         this.groups.find((g) => g.profileId === tab.profileId)
-      if (!group || !known(tab.profileId) || this.get(tab.id)) continue
+      if (!group || this.get(tab.id)) continue
       this.tabs.push({ ...tab, groupId: group.id, sleeping: true, owner: null, audible: false, muted: false, source: null })
     }
     const active = saved.activeTabId ? this.get(saved.activeTabId) : undefined

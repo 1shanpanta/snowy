@@ -3,15 +3,8 @@ import '../styles/global.css'
 import Nav from '../components/Nav.astro'
 import Footer from '../components/Footer.astro'
 
-interface Props {
-  title?: string
-  description?: string
-}
-
-const {
-  title = 'snowy. A Mac browser for coding agents.',
-  description = 'A Mac browser your coding agents can drive. Agents work in background tabs and never take your focus.',
-} = Astro.props
+const title = 'snowy. A Mac browser for coding agents.'
+const description = 'A Mac browser your coding agents can drive. Agents work in background tabs and never take your focus.'
 ---
 
 <!doctype html>
@@ -31,11 +24,11 @@ const {
   </head>
   <body id="top">
     <canvas id="snow" aria-hidden="true"></canvas>
-    <slot name="nav"><Nav /></slot>
+    <Nav />
     <main>
       <slot />
     </main>
-    <slot name="footer"><Footer /></slot>
+    <Footer />
     <script>
       import '../scripts/snowfall'
       import '../scripts/reveal'

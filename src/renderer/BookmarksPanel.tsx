@@ -54,9 +54,9 @@ export default function BookmarksPanel({ where }: { where: Where }) {
   }
 
   return (
-    <div className="bookmarks">
-      <div className="bookmarks-bar">
-        <label className="bookmarks-search">
+    <div className="panel">
+      <div className="panel-bar">
+        <label className="panel-search">
           <Search size={14} />
           <input value={query} spellCheck={false} placeholder="Search bookmarks" onChange={(e) => setQuery(e.target.value)} />
         </label>
@@ -64,7 +64,7 @@ export default function BookmarksPanel({ where }: { where: Where }) {
           <Download size={14} />
         </button>
       </div>
-      <div className="bookmarks-list">
+      <div className="panel-list">
         {hits ? (
           hits.length === 0 ? (
             <p className="bookmarks-empty">No bookmark matches.</p>

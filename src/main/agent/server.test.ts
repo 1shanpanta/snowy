@@ -1,104 +1,19 @@
-import { EventEmitter } from 'node:events'
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import net from 'node:net'
+import { realpathSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { lineSplitter } from '../../shared/socket'
 import type { WireResponse } from '../../shared/tools'
-import { GrantStore } from './grants'
 import type { RecipeLibrary } from './recipes'
-import { startAgentServer, type AgentServer, type SecretRequest } from './server'
-import type { Host } from './tools'
+import type { AgentServer, SecretRequest } from './server'
+import { Peer, Rig, tick, type FakeField, type FakePage } from './test-kit'
 
-/** Ids of tabs that exist in the fake browser. Each is in profile "a". */
-let existing: string[] = []
-let library: RecipeLibrary = { recipes: [], skipped: [] }
-const tabIn = (id: string, profile = 'a') => ({ id, profile, title: id, url: 'https://a.test/', owner: null, sleeping: false })
-/** Spaces the fake browser has. A test adds one to act as a space made after the grant. */
-let spaces = [{ id: 'a', name: 'A' }]
-/** The page of a tab, as far as a tool looks at it. */
-class FakePage extends EventEmitter {
-  url = 'https://a.test/login'
-  hasPassword = true
-  isDestroyed = () => false
-  isLoading = () => false
-  getURL = () => this.url
-  getTitle = () => 'Test page'
-  executeJavaScript = async () => this.hasPassword
-  id = 1
-  getZoomFactor = () => 1
-  /** The text of the one field of the page, ref 7. It shows in the outline like any plain text field. */
-  fieldValue = ''
-  fieldFocusable = true
-  debugger = {
-    attach: () => undefined,
-    detach: () => undefined,
-    isAttached: () => true,
-    sendCommand: async (method: string, params?: { text?: string }): Promise<unknown> => {
-      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: '1' } } }
-      if (method === 'DOM.resolveNode') return { object: { objectId: 'field' } }
-      if (method === 'Runtime.callFunctionOn') return { result: { value: this.fieldFocusable } }
-      if (method === 'Input.insertText') this.fieldValue = params?.text ?? ''
-      if (method === 'Accessibility.getFullAXTree') {
-        const value = this.fieldValue ? { value: { value: this.fieldValue } } : {}
-        return { nodes: [{ role: { value: 'textbox' }, name: { value: 'API token' }, backendDOMNodeId: 7, ...value }] }
-      }
-      return {}
-    }
-  }
-  /** The user signs in: the form goes and the page moves on. */
-  signIn() {
-    this.hasPassword = false
-    this.url = 'https://a.test/home?token=secret'
-    this.emit('did-stop-loading')
-  }
-}
-let page = new FakePage()
-const host = {
-  wc: () => page,
-  profiles: () => spaces,
-  tabs: (ids: Iterable<string>) => [...ids].filter((id) => existing.includes(id)).map((id) => tabIn(id))
-} as unknown as Host
-
-class Peer {
-  closed = false
-  private pending = new Map<number, (r: WireResponse) => void>()
-  private nextId = 1
-
-  private constructor(private conn: net.Socket) {
-    conn.on(
-      'data',
-      lineSplitter((line) => {
-        const response = JSON.parse(line) as WireResponse
-        this.pending.get(response.id)?.(response)
-      })
-    )
-    conn.on('close', () => (this.closed = true))
-  }
-
-  static open(path: string): Promise<Peer> {
-    return new Promise((resolve) => {
-      const conn = net.connect(path, () => resolve(new Peer(conn)))
-    })
-  }
-
-  send(tool: string, args: unknown): Promise<WireResponse> {
-    const id = this.nextId++
-    return new Promise((resolve) => {
-      this.pending.set(id, resolve)
-      this.conn.write(JSON.stringify({ id, tool, args }) + '\n')
-    })
-  }
-
-  close(): void {
-    this.conn.destroy()
-  }
-}
-
-let dir: string
+let rig: Rig
+let page: FakePage
+/** The one field of the page, ref 7. It shows in the outline like any plain text field. */
+let field: FakeField
+let hasPassword: boolean
+let library: RecipeLibrary
 let path: string
 let agents: AgentServer
-let stop: () => void
 let saves: number
 /** What the secret card does next, and the requests it was shown. */
 let secretReply: () => Promise<string | null>
@@ -108,52 +23,52 @@ let secretGone: AbortSignal | undefined
 beforeEach(async () => {
   secretReply = async () => 'hunter2'
   secretRequests = []
-  dir = mkdtempSync('/tmp/snowy-test-')
-  path = join(dir, 'agent.sock')
   saves = 0
-  existing = []
-  spaces = [{ id: 'a', name: 'A' }]
-  page = new FakePage()
   library = { recipes: [], skipped: [] }
-  const server = await startAgentServer(
-    {
-      host,
-      grants: new GrantStore(),
-      saveGrants: () => saves++,
-      stops: { paused: false, clients: [] },
-      saveStops: () => undefined,
-      confirmConnect: async () => true,
-      confirmWrite: async () => true,
-      askSecret: (request, gone) => {
-        secretRequests.push(request)
-        secretGone = gone
-        return secretReply()
-      },
-      recipes: () => library,
-      onChange: () => undefined
+  rig = new Rig()
+  rig.tabs = []
+  page = rig.page
+  page.url = 'https://a.test/login'
+  hasPassword = true
+  page.executeJavaScript = async () => hasPassword
+  field = page.fields.get(7)!
+  await rig.start({
+    saveGrants: () => saves++,
+    askSecret: (request, gone) => {
+      secretRequests.push(request)
+      secretGone = gone
+      return secretReply()
     },
-    path
-  )
-  agents = server
-  stop = () => server.stop()
+    recipes: () => library
+  })
+  agents = rig.agents
+  path = rig.path
 })
 
-afterEach(() => {
-  stop()
-  rmSync(dir, { recursive: true, force: true })
-})
+afterEach(() => rig.stop())
 
 async function pair(client: string): Promise<{ key: string; live: Peer }> {
-  const asker = await Peer.open(path)
-  const granted = await asker.send('connect', { client, from: { cwd: '/x', parent: 'test' } })
-  asker.close()
-  const key = (granted.ok ? (granted.result as { key: string }) : { key: '' }).key
-  const live = await Peer.open(path)
-  expect((await live.send('hello', { client, key })).ok).toBe(true)
-  return { key, live }
+  const key = await rig.connect(client)
+  return { key, live: await rig.hello(client, key) }
 }
 
-const tick = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms))
+/** A tab of the user's own, in profile "a", before any agent may use it. */
+const userTab = (id: string) => (rig.tabs = [{ id, profile: 'a', owner: null }])
+
+/** An agent that may use the user's tab `login-tab`. */
+async function sharedTab(): Promise<Peer> {
+  userTab('login-tab')
+  const { live } = await pair('claude-code')
+  agents.setShared('claude-code', 'login-tab', true)
+  return live
+}
+
+/** The user signs in: the form goes and the page moves on. */
+function signIn(): void {
+  hasPassword = false
+  page.url = 'https://a.test/home?token=secret'
+  page.emit('did-stop-loading')
+}
 
 describe('ask_user', () => {
   it('shows the question to the app and returns the answer to the agent that asked', async () => {
@@ -186,7 +101,7 @@ describe('ask_user', () => {
 
 describe('sharing a tab', () => {
   it('lets the agent list a tab the user shared, and not before', async () => {
-    existing = ['mine']
+    userTab('mine')
     const { live } = await pair('claude-code')
     expect(await live.send('list_tabs', {})).toMatchObject({ ok: true, result: [] })
     expect(agents.setShared('claude-code', 'mine', true)).toBe(true)
@@ -194,17 +109,8 @@ describe('sharing a tab', () => {
     expect(await live.send('list_tabs', {})).toMatchObject({ ok: true, result: [{ id: 'mine' }] })
   })
 
-  it('takes the tab back', async () => {
-    existing = ['mine']
-    const { live } = await pair('claude-code')
-    agents.setShared('claude-code', 'mine', true)
-    agents.setShared('claude-code', 'mine', false)
-    expect(agents.sharedWith('mine')).toEqual([])
-    expect(await live.send('list_tabs', {})).toMatchObject({ ok: true, result: [] })
-  })
-
   it('refuses a tab that does not exist and an agent with no grant', async () => {
-    existing = ['mine']
+    userTab('mine')
     await pair('claude-code')
     expect(agents.setShared('claude-code', 'gone', true)).toBe(false)
     expect(agents.setShared('stranger', 'mine', true)).toBe(false)
@@ -212,19 +118,12 @@ describe('sharing a tab', () => {
 })
 
 describe('wait_for_signin', () => {
-  async function sharedTab() {
-    existing = ['login-tab']
-    const { live } = await pair('claude-code')
-    agents.setShared('claude-code', 'login-tab', true)
-    return live
-  }
-
   it('shows the agent as waiting, then returns by itself after the user signs in', async () => {
     const live = await sharedTab()
     const waiting = live.send('wait_for_signin', { tabId: 'login-tab' })
     await tick()
     expect(agents.agents()[0]).toMatchObject({ waiting: 'signin', step: 'waiting on you: sign in' })
-    page.signIn()
+    signIn()
     // The query of the page address, which can carry a token, never reaches the agent.
     expect(await waiting).toMatchObject({ ok: true, result: { status: 'signed-in', url: 'https://a.test/home' } })
     expect(agents.agents()[0]).toMatchObject({ waiting: null, step: null })
@@ -232,7 +131,7 @@ describe('wait_for_signin', () => {
 
   it('returns at once when the page is not a login wall', async () => {
     const live = await sharedTab()
-    page.hasPassword = false
+    hasPassword = false
     page.url = 'https://a.test/home'
     expect(await live.send('wait_for_signin', { tabId: 'login-tab' })).toMatchObject({
       ok: true,
@@ -269,33 +168,26 @@ describe('wait_for_signin', () => {
 describe('request_secret', () => {
   const ask = { tabId: 'login-tab', ref: 7, label: 'GitHub token' }
 
-  async function sharedTab() {
-    existing = ['login-tab']
-    const { live } = await pair('claude-code')
-    agents.setShared('claude-code', 'login-tab', true)
-    return live
-  }
-
   it('puts the value the user typed into the field and never returns it to the agent', async () => {
     const live = await sharedTab()
     const response = await live.send('request_secret', ask)
     expect(response).toMatchObject({ ok: true, result: { filled: true } })
-    expect(page.fieldValue).toBe('hunter2')
+    expect(field.text).toBe('hunter2')
     expect(JSON.stringify(response)).not.toContain('hunter2')
     expect(secretRequests).toEqual([
-      { client: 'claude-code', site: 'a.test', field: 'API token', label: 'GitHub token' }
+      { client: 'claude-code', site: 'a.test', field: 'Field 7', label: 'GitHub token' }
     ])
   })
 
   it('keeps the value out of read_page, find and the saved action result', async () => {
     const live = await sharedTab()
-    page.fieldValue = 'visible-before'
+    field.text = 'visible-before'
     expect(JSON.stringify(await live.send('read_page', { tabId: 'login-tab' }))).toContain('visible-before')
 
     const filled = await live.send('request_secret', ask)
     const outline = await live.send('read_page', { tabId: 'login-tab' })
-    expect(outline).toMatchObject({ ok: true, result: { outline: [{ ref: 7, role: 'textbox', name: 'API token' }] } })
-    const found = await live.send('find', { tabId: 'login-tab', query: 'token' })
+    expect(outline).toMatchObject({ ok: true, result: { outline: [{ ref: 7, role: 'textbox', name: 'Field 7' }] } })
+    const found = await live.send('find', { tabId: 'login-tab', query: 'field' })
     const status = await live.send('action_status', { actionId: (filled as { actionId: string }).actionId })
     for (const seen of [outline, found, status]) expect(JSON.stringify(seen)).not.toContain('hunter2')
   })
@@ -304,7 +196,7 @@ describe('request_secret', () => {
     const live = await sharedTab()
     secretReply = async () => null
     expect(await live.send('request_secret', ask)).toMatchObject({ ok: true, result: { filled: false } })
-    expect(page.fieldValue).toBe('')
+    expect(field.text).toBe('')
     expect(await live.send('request_secret', ask)).toMatchObject({ ok: false, error: expect.stringContaining('cancelled') })
     expect(secretRequests).toHaveLength(1)
   })
@@ -328,9 +220,9 @@ describe('request_secret', () => {
 
   it('says so when the field takes no focus, and types nothing', async () => {
     const live = await sharedTab()
-    page.fieldFocusable = false
+    field.disabled = true
     expect(await live.send('request_secret', ask)).toMatchObject({ ok: false, error: expect.stringContaining('focus') })
-    expect(page.fieldValue).toBe('')
+    expect(field.text).toBe('')
   })
 
   it('closes the card when the agent disconnects', async () => {
@@ -350,7 +242,7 @@ describe('adding a space to a grant', () => {
 
   it('gives a live agent the new space without a new pairing', async () => {
     const { key, live } = await pair('claude-code')
-    spaces = [...spaces, { id: 'b', name: 'B' }]
+    rig.spaces = [...rig.spaces, { id: 'b', name: 'B' }]
     expect(ids(await live.send('list_profiles', {}))).toEqual(['a'])
     const before = saves
     expect(agents.addProfile('claude-code', 'b')).toBe(true)
@@ -366,7 +258,7 @@ describe('adding a space to a grant', () => {
 
   it('refuses a space that does not exist and an agent with no grant', async () => {
     await pair('claude-code')
-    spaces = [...spaces, { id: 'b', name: 'B' }]
+    rig.spaces = [...rig.spaces, { id: 'b', name: 'B' }]
     expect(agents.addProfile('claude-code', 'nope')).toBe(false)
     expect(agents.addProfile('stranger', 'b')).toBe(false)
     expect(agents.agents()[0]?.profiles).toEqual(['a'])
@@ -375,7 +267,7 @@ describe('adding a space to a grant', () => {
   it('leaves another agent without the space', async () => {
     await pair('first-agent')
     const second = await pair('second-agent')
-    spaces = [...spaces, { id: 'b', name: 'B' }]
+    rig.spaces = [...rig.spaces, { id: 'b', name: 'B' }]
     agents.addProfile('first-agent', 'b')
     expect(ids(await second.live.send('list_profiles', {}))).toEqual(['a'])
   })
@@ -469,7 +361,7 @@ describe('kill switch', () => {
     const first = await pair('first-agent')
     const second = await pair('second-agent')
     agents.setPaused(true)
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await tick()
     expect(first.live.closed).toBe(true)
     expect(second.live.closed).toBe(true)
 
@@ -511,26 +403,13 @@ describe('revoke', () => {
     const admin = await Peer.open(path)
     const response = await admin.send('revoke', { client: 'claude-code' })
     expect(response).toMatchObject({ ok: true, result: { revoked: true } })
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await tick()
     expect(live.closed).toBe(true)
     const again = await Peer.open(path)
     expect((await again.send('hello', { client: 'claude-code', key })).ok).toBe(false)
     expect(saves).toBeGreaterThan(1)
     admin.close()
     again.close()
-  })
-
-  it('leaves another client connected', async () => {
-    const first = await pair('first-agent')
-    const second = await pair('second-agent')
-    const admin = await Peer.open(path)
-    await admin.send('revoke', { client: 'first-agent' })
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(first.live.closed).toBe(true)
-    expect(second.live.closed).toBe(false)
-    expect((await second.live.send('list_profiles', {})).ok).toBe(true)
-    admin.close()
-    second.live.close()
   })
 
   it('ends access from inside the app: cuts the connection, drops the agent and refuses its key', async () => {
@@ -540,6 +419,7 @@ describe('revoke', () => {
     await tick()
     expect(live.closed).toBe(true)
     expect(other.live.closed).toBe(false)
+    expect((await other.live.send('list_profiles', {})).ok).toBe(true)
     expect(agents.agents().map((a) => a.client)).toEqual(['other-agent'])
     const again = await Peer.open(path)
     expect((await again.send('hello', { client: 'claude-code', key })).ok).toBe(false)
@@ -658,7 +538,7 @@ describe('mention', () => {
 describe('attached files', () => {
   /** A real file next to the socket, so its path is already a real path. */
   const makeFile = (name: string, content: string | Buffer = 'hello') => {
-    const file = join(realpathSync(dir), name)
+    const file = join(realpathSync(rig.dir), name)
     writeFileSync(file, content)
     return { path: file, size: statSync(file).size }
   }

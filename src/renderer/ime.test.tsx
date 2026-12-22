@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { byClass, byText, event, findAll, mount, propsOf } from './test-dom'
-import type { AppState } from '../shared/types'
+import { appState, byClass, byText, event, findAll, mount, propsOf } from './test-dom'
 import type { Bookmark } from '../shared/bookmarks'
 import App from './App'
 import BookmarksPanel from './BookmarksPanel'
@@ -10,11 +9,7 @@ import Palette from './Palette'
 /** What Chromium sends while an input method has text that is not committed yet. */
 const composing = (key: string, extra: object = {}) => event({ key, shiftKey: false, nativeEvent: { isComposing: true, keyCode: 229 }, ...extra })
 
-const state = {
-  profiles: [{ id: 'personal', name: 'Personal' }], groups: [], tabs: [], activeTabId: null, closedCount: {},
-  agentsStopped: false, update: null, home: false, inspect: { phase: 'off' }, devices: false, sidebar: true, agents: [], questions: [],
-  toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null
-} as unknown as AppState
+const state = appState({ groups: [], tabs: [], activeTabId: null })
 
 const bookmark: Bookmark = { title: 'Docs', url: 'https://example.com/', folder: [] }
 const run = vi.fn()

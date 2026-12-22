@@ -21,11 +21,9 @@ export function scaledSize(width: number, height: number, maxWidth: number): { w
   return { width: even(width), height: even(height) }
 }
 
-/** Why a recording must end now, or null to go on. */
-export function limitReached(elapsedMs: number, bytes: number): 'time' | 'size' | null {
-  if (elapsedMs >= RECORD_MAX_MS) return 'time'
-  return bytes >= RECORD_MAX_BYTES ? 'size' : null
-}
+/** True when a recording must end now, at the time limit or the size limit. */
+export const limitReached = (elapsedMs: number, bytes: number): boolean =>
+  elapsedMs >= RECORD_MAX_MS || bytes >= RECORD_MAX_BYTES
 
 /** The host name of the page, or `tab` for a page with none, such as a file or a blank page. */
 export function hostLabel(url: string): string {

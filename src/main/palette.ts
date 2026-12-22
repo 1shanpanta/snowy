@@ -1,6 +1,6 @@
 import { BrowserWindow, type WebContents } from 'electron'
-import { join } from 'node:path'
 import type { PaletteData } from '../shared/palette'
+import { chromePrefs, loadPage } from './window-page'
 
 const WIDTH = 580
 const HEIGHT = 420
@@ -34,11 +34,7 @@ export class Palette {
       maximizable: false,
       skipTaskbar: true,
       backgroundColor: '#00000000',
-      webPreferences: {
-        preload: join(__dirname, '../preload/palette.js'),
-        sandbox: true,
-        contextIsolation: true
-      }
+      webPreferences: chromePrefs('palette')
     })
     this.win = win
     win.once('ready-to-show', () => win.show())
@@ -46,9 +42,6 @@ export class Palette {
     win.on('closed', () => {
       if (this.win === win) this.win = null
     })
-    const query = { data: JSON.stringify(data) }
-    const devUrl = process.env['ELECTRON_RENDERER_URL']
-    if (devUrl) void win.loadURL(`${devUrl}/palette.html?${new URLSearchParams(query)}`)
-    else void win.loadFile(join(__dirname, '../renderer/palette.html'), { query })
+    void loadPage(win, 'palette', { data: JSON.stringify(data) })
   }
 }

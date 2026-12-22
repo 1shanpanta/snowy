@@ -37,10 +37,10 @@ function DeviceRow({ device, active }: { device: DeviceInfo; active: boolean }) 
 export default function DevicesPanel() {
   const { list, selected, notice } = useSyncExternalStore(subscribeView, getView)
   return (
-    <div className="devices">
-      <div className="devices-list">
-        {list === null && <p className="devices-empty">Reading devices...</p>}
-        {list?.devices.length === 0 && <p className="devices-empty">No simulator or emulator found.</p>}
+    <div className="panel">
+      <div className="panel-list">
+        {list === null && <p className="panel-empty">Reading devices...</p>}
+        {list?.devices.length === 0 && <p className="panel-empty">No simulator or emulator found.</p>}
         {GROUPS.map(({ platform, title }) => {
           const devices = list?.devices.filter((device) => device.platform === platform) ?? []
           return devices.length === 0 ? null : (
@@ -53,7 +53,7 @@ export default function DevicesPanel() {
           )
         })}
         {list?.problems.map((problem) => (
-          <p key={problem} className="devices-empty">
+          <p key={problem} className="panel-empty">
             {problem}
           </p>
         ))}

@@ -125,32 +125,29 @@ export async function screenshotPage(wc: WebContents): Promise<{ image: string; 
   })
 }
 
-/** Loads a URL and waits for the load to stop, or 15 s. */
-export async function navigateAndWait(wc: WebContents, url: string): Promise<void> {
-  await new Promise<void>((resolve) => {
+/** Resolves when the load stops, or after `ms`. It listens from the call on, not from the first await. */
+function loadStopped(wc: WebContents, ms: number): Promise<void> {
+  return new Promise((resolve) => {
     const finish = () => {
       clearTimeout(timer)
       wc.off('did-stop-loading', finish)
       resolve()
     }
-    const timer = setTimeout(finish, 15_000)
+    const timer = setTimeout(finish, ms)
     wc.on('did-stop-loading', finish)
-    wc.loadURL(url).catch(() => undefined)
   })
+}
+
+/** Loads a URL and waits for the load to stop, or 15 s. */
+export async function navigateAndWait(wc: WebContents, url: string): Promise<void> {
+  const stopped = loadStopped(wc, 15_000)
+  wc.loadURL(url).catch(() => undefined)
+  await stopped
 }
 
 async function settle(wc: WebContents): Promise<void> {
   await sleep(200)
-  if (!wc.isLoading()) return
-  await new Promise<void>((resolve) => {
-    const finish = () => {
-      clearTimeout(timer)
-      wc.off('did-stop-loading', finish)
-      resolve()
-    }
-    const timer = setTimeout(finish, 5_000)
-    wc.on('did-stop-loading', finish)
-  })
+  if (wc.isLoading()) await loadStopped(wc, 5_000)
 }
 
 /**
@@ -164,6 +161,12 @@ export async function pageState(
   const outline = hide(await readOutline(wc))
   const outlineHash = createHash('sha1').update(JSON.stringify(outline)).digest('hex').slice(0, 8)
   return { url: wc.getURL(), title: wc.getTitle(), outlineHash }
+}
+
+/** Runs a function with one element of the page as `this`, and gives back its result. */
+export async function callOn(send: Send, objectId: string, functionDeclaration: string): Promise<unknown> {
+  const out = await send('Runtime.callFunctionOn', { objectId, functionDeclaration, returnByValue: true })
+  return out.result?.value
 }
 
 const CURSOR_GLIDE_MS = 260
@@ -226,23 +229,15 @@ export async function uploadFile(
       // The debugger refuses a node id that no longer exists in the page.
       return 'gone'
     }
-    const kind = await send('Runtime.callFunctionOn', {
-      objectId,
-      functionDeclaration: 'function(){return this instanceof HTMLInputElement && this.type === "file"}',
-      returnByValue: true
-    })
-    if (kind.result?.value !== true) return 'not-a-file-input'
+    const isFileInput = 'function(){return this instanceof HTMLInputElement && this.type === "file"}'
+    if ((await callOn(send, objectId, isFileInput)) !== true) return 'not-a-file-input'
     // A hidden input has no box, and the pointer only decorates the action.
     const point = await boxCenter(send, ref).catch(() => null)
     if (point) await showPointer(wc, point, who)
     await confirm(send)
     await send('DOM.setFileInputFiles', { files: [path], backendNodeId: ref })
-    const held = await send('Runtime.callFunctionOn', {
-      objectId,
-      functionDeclaration: 'function(){return Array.from(this.files, (file) => file.name)}',
-      returnByValue: true
-    })
-    const names = held.result?.value as string[] | undefined
+    const fileNames = 'function(){return Array.from(this.files, (file) => file.name)}'
+    const names = (await callOn(send, objectId, fileNames)) as string[] | undefined
     return names?.includes(basename(path)) ? 'attached' : 'not-attached'
   })
   await settle(wc)
@@ -290,12 +285,7 @@ export async function typeRef(
     if (point) await showPointer(wc, point, who)
     const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
     await confirm(send)
-    const focused = await send('Runtime.callFunctionOn', {
-      objectId: object.objectId,
-      functionDeclaration: FOCUS_AND_SELECT,
-      returnByValue: true
-    })
-    if (focused.result?.value !== true) return false
+    if ((await callOn(send, object.objectId, FOCUS_AND_SELECT)) !== true) return false
     emitAgentEvent(wc, { kind: 'type' })
     await send('Input.insertText', { text })
     if (submit) {

@@ -43,32 +43,23 @@ export function isCurrentShim(dir: string, electronPath: string, cliPath: string
   }
 }
 
-export interface InstallResult {
-  path: string
-  /** True when a shim of ours was already there and got rewritten. */
-  replaced: boolean
-}
-
 /**
  * Writes the shim into `dir` as `snowy`. It creates the folder and never replaces
  * a file that does not carry our marker, so a user's own `snowy` stays safe.
  */
-export function installShim(dir: string, electronPath: string, cliPath: string): InstallResult {
+export function installShim(dir: string, electronPath: string, cliPath: string): void {
   const path = join(dir, 'snowy')
   mkdirSync(dir, { recursive: true })
-  let replaced = false
   try {
     // lstat, so a symlink is judged by itself and never followed.
     if (!lstatSync(path).isFile() || !isOurShim(readFileSync(path, 'utf8'))) {
       throw new Error(`${path} exists and was not made by snowy. Move it away and try again.`)
     }
-    replaced = true
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
   writeFileSync(path, shimText(electronPath, cliPath), { mode: 0o755 })
   chmodSync(path, 0o755)
-  return { path, replaced }
 }
 
 /**

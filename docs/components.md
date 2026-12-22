@@ -11,6 +11,7 @@
 | `src/main/prompt.ts` | Shows a card and waits for the answer. |
 | `src/main/palette.ts` | The Cmd+K window. |
 | `src/main/overlay.ts` | The agent pointer window. |
+| `window-page.ts` | The web preferences and the page load that snowy's small windows share. |
 | `persist.ts` | Saves and restores the user's tabs. Sets a damaged file aside. |
 | `per-frame.ts` | Limits the state messages to one for each frame. |
 | `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs. |
@@ -69,7 +70,8 @@
 | `Home.tsx` | Agents, questions, the Review queue and recipe progress. |
 | `Activity.tsx` | The list of what the agents did, on Home. |
 | `ReviewQueue.tsx`, `RecipeRuns.tsx` | The two Home lists. |
-| `QuestionText.tsx` | The text of a question card, and its Copy buttons. |
+| `QuestionText.tsx` | The text of a question card. |
+| `CommandLine.tsx` | A terminal command to copy, and the Copy button that question cards use too. |
 | `BookmarksPanel.tsx` | Bookmark folders, search, import, edit and delete. |
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |

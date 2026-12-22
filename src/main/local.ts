@@ -8,9 +8,10 @@ export type Run = (file: string, args: string[]) => Promise<string | null>
 const CACHE_MS = 30_000
 const RUN_TIMEOUT_MS = 2000
 
-/** The first process id in `lsof -Fp` output. */
-export const parsePid = (out: string): number | null => {
-  const line = out.split('\n').find((l) => /^p\d+$/.test(l))
+/** The first process id (`p`) or user id (`u`) in `lsof -F` output. */
+export const parseId = (out: string, field: 'p' | 'u'): number | null => {
+  const id = new RegExp(`^${field}\\d+$`)
+  const line = out.split('\n').find((l) => id.test(l))
   return line ? Number(line.slice(1)) : null
 }
 
@@ -18,12 +19,6 @@ export const parsePid = (out: string): number | null => {
 export const parseCwd = (out: string): string | null => {
   const line = out.split('\n').find((l) => l.startsWith('n/'))
   return line ? line.slice(1) : null
-}
-
-/** The user id in `lsof -Fu` output. */
-export const parseUid = (out: string): number | null => {
-  const line = out.split('\n').find((l) => /^u\d+$/.test(l))
-  return line ? Number(line.slice(1)) : null
 }
 
 /** A process and every parent of it, from `ps -axo pid=,ppid=` output. */
@@ -39,11 +34,11 @@ export function lineage(out: string, pid: number): Set<number> {
 /** The process that listens on a local port now, with its user and its working folder. */
 async function findListener(run: Run, port: number): Promise<{ pid: number; uid: number | null; cwd: string } | null> {
   const listener = await run('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpu'])
-  const pid = listener === null ? null : parsePid(listener)
+  const pid = listener === null ? null : parseId(listener, 'p')
   if (listener === null || pid === null) return null
   const folder = await run('/usr/sbin/lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'])
   const cwd = folder === null ? null : parseCwd(folder)
-  return cwd === null ? null : { pid, uid: parseUid(listener), cwd }
+  return cwd === null ? null : { pid, uid: parseId(listener, 'u'), cwd }
 }
 
 const repoRoot = async (run: Run, cwd: string): Promise<string | null> =>

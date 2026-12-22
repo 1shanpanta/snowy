@@ -106,6 +106,8 @@ async function start(): Promise<void> {
   }
   vi.resetModules()
   await import('./index')
+  // Main reads real files before it makes the window, and on a busy computer that takes longer than `settle`.
+  while (!main()) await new Promise((resolve) => setImmediate(resolve))
   await settle()
   main().emit('ready-to-show')
   main().webContents.emit('did-finish-load')

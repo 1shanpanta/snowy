@@ -72,16 +72,15 @@ describe('isCurrentShim', () => {
 describe('installShim', () => {
   it('creates the folder and an executable shim', () => {
     const bin = join(dir, 'nested', 'bin')
-    const { path, replaced } = installShim(bin, '/e', '/c')
-    expect(replaced).toBe(false)
+    installShim(bin, '/e', '/c')
+    const path = join(bin, 'snowy')
     expect(readFileSync(path, 'utf8')).toBe(shimText('/e', '/c'))
     expect(statSync(path).mode & 0o111).not.toBe(0)
   })
   it('rewrites a shim of ours, so a moved app can be fixed', () => {
     installShim(dir, '/old', '/c')
-    const { path, replaced } = installShim(dir, '/new', '/c')
-    expect(replaced).toBe(true)
-    expect(readFileSync(path, 'utf8')).toContain("'/new'")
+    installShim(dir, '/new', '/c')
+    expect(readFileSync(join(dir, 'snowy'), 'utf8')).toContain("'/new'")
   })
   it('refuses to overwrite a file that is not ours', () => {
     const own = join(dir, 'snowy')

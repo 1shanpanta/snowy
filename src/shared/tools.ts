@@ -4,8 +4,6 @@ import { MENTION_KINDS, MENTION_LABEL_MAX, MENTION_LINKS_MAX } from './mentions'
 export type ToolDef = {
   description: string
   input: z.ZodRawShape
-  /** A write tool changes a page. The user must allow it first. */
-  write?: boolean
 }
 
 const tabId = z.string().min(1).describe('Tab ID from list_tabs or new_tab')
@@ -65,13 +63,11 @@ export const TOOLS = {
   },
   click: {
     description: 'Click an element by ref. Returns the page state after the click.',
-    input: { tabId, ref },
-    write: true
+    input: { tabId, ref }
   },
   type: {
     description: 'Replace the text of a field by ref. Set submit to press Enter after.',
-    input: { tabId, ref, text: z.string(), submit: z.boolean().optional() },
-    write: true
+    input: { tabId, ref, text: z.string(), submit: z.boolean().optional() }
   },
   attached_files: {
     description:
@@ -85,8 +81,7 @@ export const TOOLS = {
   upload_file: {
     description:
       'Put an attached file in a file input by ref, with no file picker. Returns the page state after. The file must be in attached_files.',
-    input: { tabId, ref, name: z.string().min(1).describe('File name from attached_files') },
-    write: true
+    input: { tabId, ref, name: z.string().min(1).describe('File name from attached_files') }
   },
   device_list: {
     description:
@@ -100,23 +95,19 @@ export const TOOLS = {
   },
   device_tap: {
     description: 'Tap a point on a device screen.',
-    input: { deviceId, x: devicePixel, y: devicePixel },
-    write: true
+    input: { deviceId, x: devicePixel, y: devicePixel }
   },
   device_swipe: {
     description: 'Swipe from one point to another on a device screen. To scroll down, swipe up. ms is the duration and defaults to 300.',
-    input: { deviceId, x1: devicePixel, y1: devicePixel, x2: devicePixel, y2: devicePixel, ms: z.number().int().min(50).max(3000).optional() },
-    write: true
+    input: { deviceId, x1: devicePixel, y1: devicePixel, x2: devicePixel, y2: devicePixel, ms: z.number().int().min(50).max(3000).optional() }
   },
   device_type: {
     description: 'Type text into the focused field of a device. Android takes ASCII text without the % character.',
-    input: { deviceId, text: z.string().min(1).max(500) },
-    write: true
+    input: { deviceId, text: z.string().min(1).max(500) }
   },
   device_key: {
     description: 'Press home, back or enter on a device. iOS has no back key.',
-    input: { deviceId, key: z.enum(['home', 'back', 'enter']) },
-    write: true
+    input: { deviceId, key: z.enum(['home', 'back', 'enter']) }
   },
   ask_user: {
     description:
@@ -186,7 +177,7 @@ export const TOOLS = {
 
 export type ToolName = keyof typeof TOOLS
 
-/** The tools by name, typed as plain definitions so the optional `write` flag is readable. */
+/** A tool as a plain definition, not as the union of every tool's own type. */
 export const toolDef = (name: ToolName): ToolDef => TOOLS[name]
 
 export const isTool =(name: string): name is ToolName => Object.hasOwn(TOOLS, name)
