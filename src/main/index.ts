@@ -31,6 +31,7 @@ import {
   type WriteRequest
 } from './agent/server'
 import type { Host } from './agent/tools'
+import { PageLogs } from './agent/page-log'
 import { commandState, installCommand, runInstallCommand, userPathCommand } from './command-menu'
 import { startDevices } from './devices/ipc'
 import { Downloads } from './downloads'
@@ -190,6 +191,8 @@ const downloads = new Downloads({
   window: () => win,
   onChange: () => emit()
 })
+
+const pageLogs = new PageLogs()
 
 const inspector = new Inspector(onInspectChange, notify)
 
@@ -428,6 +431,7 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
     if (store.update(id, { audible })) emit()
   })
   downloads.watch(wc)
+  pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])
   wc.on('page-title-updated', (_e, title) => {
     if (store.update(id, { title })) emit()
   })
@@ -1464,7 +1468,12 @@ const host: Host = {
     if (wasAsleep) emit()
     return view?.webContents
   },
-  lastDownload: (client) => downloads.last(client)
+  lastDownload: (client) => downloads.last(client),
+  readLog(id, client, kind, errorsOnly) {
+    // Not wc(), which wakes a sleeping tab.
+    const wc = views.get(id)?.webContents
+    return wc ? pageLogs.read(wc, client, kind, errorsOnly) : { entries: [], more: 0 }
+  }
 }
 
 async function confirmConnect(

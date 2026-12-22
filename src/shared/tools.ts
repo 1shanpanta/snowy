@@ -53,6 +53,16 @@ export const TOOLS = {
     description: 'A JPEG of the tab as the agent sees it. Costs more than read_page, so use it to check layout or images.',
     input: { tabId }
   },
+  console_log: {
+    description:
+      'The last 50 console messages and page loads of a tab. It covers only the time this agent could use the tab, so navigate to the page again to see its load. errorsOnly keeps errors, warnings and page loads.',
+    input: { tabId, errorsOnly: z.boolean().optional() }
+  },
+  network_log: {
+    description:
+      'The last 50 finished requests of a tab, with no headers or bodies. It covers only the time this agent could use the tab, so navigate to the page again to see its load. Use errorsOnly to find a failure.',
+    input: { tabId, errorsOnly: z.boolean().optional() }
+  },
   click: {
     description: 'Click an element by ref. Returns the page state after the click.',
     input: { tabId, ref },

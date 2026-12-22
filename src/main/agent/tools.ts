@@ -24,6 +24,7 @@ import {
 import { callDeviceTool, type DeviceAccess, type RequireDevice } from './device-tools'
 import type { InboxItem } from './inbox'
 import { prepareMention, type MentionDraft, type MentionInput } from './mentions'
+import type { LogKind, LogResult } from './page-log'
 import { checkStep, type Recipe, type RecipeLibrary } from './recipes'
 import { findInOutline } from './outline'
 import type { AgentSession, ResultLog } from './session'
@@ -47,6 +48,8 @@ export type Host = {
   closeTab(id: string): boolean
   /** The tab's page, waking it if it sleeps. */
   wc(id: string): WebContents | undefined
+  /** What this client may see of the tab's logs. It never wakes a sleeping tab. */
+  readLog(id: string, client: string, kind: LogKind, errorsOnly: boolean): LogResult
   /** The newest finished download of this agent's tabs, and how many are still running. */
   lastDownload(client: string): { path: string | null; pending: number }
   /** The simulators and emulators the user opened in the Devices panel. */
@@ -161,11 +164,15 @@ export async function callTool(
   args: Record<string, unknown>,
   { requireWrite, requireDevice, pace, askUser, beginWait, gone, askSecret, takeInbox, mention, recipes, attachments }: Hooks
 ): Promise<unknown> {
-  const tabArg = (): { id: string; wc: WebContents } => {
+  const allowedTab = (): string => {
     const id = String(args['tabId'])
     if (!session.allows(id)) {
       throw new ToolError('That tab is not available to this agent. Call list_tabs, or open one with new_tab.')
     }
+    return id
+  }
+  const tabArg = (): { id: string; wc: WebContents } => {
+    const id = allowedTab()
     const wc = host.wc(id)
     if (!wc) throw new ToolError('That tab no longer exists.')
     return { id, wc }
@@ -251,6 +258,11 @@ export async function callTool(
     case 'find': {
       const { wc } = tabArg()
       return { matches: findInOutline(hideSecrets(wc, await readOutline(wc)), String(args['query'])) }
+    }
+    case 'console_log':
+    case 'network_log': {
+      const kind = tool === 'console_log' ? 'console' : 'network'
+      return host.readLog(allowedTab(), session.client, kind, args['errorsOnly'] === true)
     }
     case 'click': {
       const { id, wc } = tabArg()

@@ -184,6 +184,8 @@ export type AgentServer = {
   setShared(client: string, tabId: string, shared: boolean): boolean
   /** The agents that can use this tab now. */
   sharedWith(tabId: string): string[]
+  /** Of those, the agents that are not stopped or paused and still have a grant. */
+  activeClients(tabId: string): string[]
   /** Gives one agent a file the user approved. `file.path` must already be a checked real path. */
   attach(client: string, file: { path: string; size: number }): AttachResult
   /** The files attached to one agent. */
@@ -516,6 +518,9 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   mkdirSync(dirname(path), { recursive: true })
   chmodSync(dirname(path), 0o700)
   rmSync(path, { force: true })
+  const holders = (tabId: string): string[] =>
+    [...clients].filter(([, state]) => tabSets(state).some((set) => set.has(tabId))).map(([client]) => client)
+
   return new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(path, () => {
@@ -607,8 +612,9 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           deps.onChange()
           return true
         },
-        sharedWith: (tabId) =>
-          [...clients].filter(([, state]) => tabSets(state).some((set) => set.has(tabId))).map(([client]) => client),
+        sharedWith: holders,
+        activeClients: (tabId) =>
+          paused ? [] : holders(tabId).filter((client) => !stopped.has(client) && deps.grants.live(client)),
         attach(client, file) {
           const grant = deps.grants.list().find((g) => g.client === client && g.expiresAt > Date.now())
           if (!grant || paused || stopped.has(client)) return { ok: false, error: `${client} cannot receive files now.` }
