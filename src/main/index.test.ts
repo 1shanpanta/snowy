@@ -217,6 +217,13 @@ it('makes an agent tab that takes no focus and opens no dialog', async () => {
   expect(viewOn(B).options.webPreferences).toMatchObject({ focusOnNavigation: false, disableDialogs: true })
 })
 
+it('says why a sleeping tab is not recorded', async () => {
+  putTabs(saved('a', A))
+  await start()
+  ipc('recording:toggle')
+  expect(notices()).toEqual([['notice', 'Open the tab to record it']])
+})
+
 describe('closing the main window', () => {
   it('quits, even with an approval card open', async () => {
     await start()

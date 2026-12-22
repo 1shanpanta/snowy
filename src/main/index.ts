@@ -197,7 +197,8 @@ function toggleRecording(): void {
   }
   const id = store.activeId
   const wc = id ? views.get(id)?.webContents : undefined
-  if (id && wc) void recorder.start(wc, id)
+  if (!id || !wc) return notify('Open the tab to record it')
+  void recorder.start(wc, id)
 }
 
 const appState = (): AppState => ({
