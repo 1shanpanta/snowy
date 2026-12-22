@@ -14,7 +14,7 @@
 | `persist.ts` | Saves and restores the user's tabs. Sets a damaged file aside. |
 | `per-frame.ts` | Limits the state messages to one for each frame. |
 | `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs. |
-| `local.ts` | Finds the repo and branch behind a localhost port. |
+| `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |

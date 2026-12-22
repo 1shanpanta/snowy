@@ -187,6 +187,8 @@ export type SnowyApi = {
   spaceMenu(id: string): void
   /** Asks to delete the space. A confirmation box comes first, and the last space cannot be deleted. */
   deleteSpace(id: string): void
+  /** Opens the group's right-click menu, which closes its tabs. */
+  groupMenu(id: string): void
   /** Starts or ends inspect mode on the active tab. */
   toggleInspect(): void
   /** Sends the picked element with the user's note to an agent. */

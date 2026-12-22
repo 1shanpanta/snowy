@@ -176,6 +176,12 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 - **Mentions.** `mention` puts a PR, task, report, repo or page on a board. Cmd+K, Open last, opens the newest. Pull requests also queue in the Review queue on Home. A mention is accepted only for a space in the agent's grant.
 - **Recipes.** A recipe is a file in `recipes/` in the app data folder. `recipe_step` shows progress on Home. A step with `stop` needs `ask_user` first, and the server refuses to jump past it.
 
+## Local servers
+
+A localhost tab shows its port, repo and branch. `local.ts` gets them from `lsof` and `git`. A right-click on a group header gives Close Group.
+
+When only that group shows a server from a git repo, snowy asks before it closes the tabs. The default is Close Only. Close and Stop Server reads the listener of the port again. It sends SIGTERM only when the process belongs to the current user, runs from the same repo, and is not snowy or a parent of snowy. snowy never sends SIGKILL and never signals a process group. A notice says when the port still has a listener after 3 seconds.
+
 ## Recording
 
 Record Tab (Cmd+Option+R) saves the active tab to `Recordings` in the downloads root. Main takes a frame with `capturePage` 8 times a second. A hidden window encodes the frames to H.264 with `VideoEncoder`, and `mp4.ts` writes the MP4 file. `MediaRecorder` also writes MP4, but AVFoundation reads a wrong duration from it. The limit is 120 seconds and 20 MB. The app sets `disable-backgrounding-occluded-windows`, or a covered window gives no frames.

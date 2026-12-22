@@ -1,5 +1,48 @@
 import { describe, expect, it } from 'vitest'
-import { localLabel, localPort, sameSource } from './local'
+import { groupServers, localLabel, localPort, sameSource, serverLine } from './local'
+import type { Tab } from './types'
+
+const shop = { repo: 'shop', branch: 'main' }
+const tab = (groupId: string, url: string, source: Tab['source'] = shop): Tab => ({
+  id: `${groupId} ${url}`,
+  profileId: 'p',
+  groupId,
+  url,
+  title: '',
+  favicon: null,
+  sleeping: false,
+  owner: null,
+  audible: false,
+  muted: false,
+  source
+})
+
+describe('groupServers', () => {
+  it('lists each port of the group once', () => {
+    const tabs = [tab('a', 'http://localhost:3000/'), tab('a', 'http://127.0.0.1:3000/cart'), tab('a', 'http://localhost:4000/')]
+    expect(groupServers(tabs, 'a')).toEqual([
+      { port: 3000, source: shop },
+      { port: 4000, source: shop }
+    ])
+  })
+
+  it('leaves out a port that a tab of another group shows, under any loopback name', () => {
+    const tabs = [tab('a', 'http://localhost:3000/'), tab('b', 'http://[::1]:3000/', null)]
+    expect(groupServers(tabs, 'a')).toEqual([])
+  })
+
+  it('leaves out a server with no repo label, and a page that is not local', () => {
+    const tabs = [tab('a', 'http://localhost:3000/', null), tab('a', 'https://example.com/')]
+    expect(groupServers(tabs, 'a')).toEqual([])
+  })
+})
+
+describe('serverLine', () => {
+  it('names the port, the repo and the branch', () => {
+    expect(serverLine(3000, shop)).toBe(':3000 shop main')
+    expect(serverLine(3000, { repo: 'shop', branch: null })).toBe(':3000 shop')
+  })
+})
 
 describe('localPort', () => {
   it.each([

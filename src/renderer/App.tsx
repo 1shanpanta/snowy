@@ -179,7 +179,9 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
               {!closed &&
                 groups.map((group) => (
                   <div key={group.id} className="group">
-                    <div className="group-name">{group.name}</div>
+                    <div className="group-name" onContextMenu={() => window.snowy.groupMenu(group.id)}>
+                      {group.name}
+                    </div>
                     {state.tabs
                       .filter((t) => t.groupId === group.id)
                       .map((tab) => (
