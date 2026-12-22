@@ -139,7 +139,34 @@ function ownerOf(wc: WebContents): string | null {
 }
 
 // Every session passes here once, so each space gets the handlers before its first page loads.
-app.on('session-created', (created) => guardPermissions(created, { window: () => win, ownedByAgent: (wc) => ownerOf(wc) !== null }))
+app.on('session-created', (created) => {
+  guardPermissions(created, { window: () => win, ownedByAgent: (wc) => ownerOf(wc) !== null })
+  created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
+})
+
+/** Pages that have shown something. Until then the stored address is the one that was asked for. */
+const loaded = new WeakSet<WebContents>()
+/** The address a tab had before the user typed another one, while its page has shown nothing. */
+const replaced = new Map<string, string>()
+
+const sameAddress = (a: string, b: string): boolean => URL.canParse(a) && URL.canParse(b) && new URL(a).href === new URL(b).href
+
+/** A first load that becomes a download leaves a blank page: the tab goes back to its address, or closes. */
+function onDownload(source: WebContents, url: string): void {
+  const [id, view] = [...views].find(([, view]) => view.webContents === source) ?? []
+  const tab = id ? store.get(id) : undefined
+  if (!id || !view || !tab || loaded.has(source) || !sameAddress(tab.url, url)) return
+  const before = replaced.get(id)
+  replaced.delete(id)
+  if (before) {
+    store.update(id, { url: before })
+    void source.loadURL(before).catch(() => undefined)
+    emit()
+    return
+  }
+  // After this event, so the download still finds the tab that started it.
+  setImmediate(() => closeTab(id, false))
+}
 
 const downloads = new Downloads({
   downloadsDir,
@@ -337,9 +364,25 @@ function ensureView(id: string): WebContentsView | undefined {
     if (store.update(id, { title })) emit()
   })
   wc.on('did-navigate', (_e, url) => {
+    loaded.add(wc)
+    replaced.delete(id)
     if (!store.update(id, { url })) return
     refreshSource(id)
     emit()
+  })
+  // A page with unsaved work asks to stay. Without this, Electron cancels the load and says nothing.
+  wc.on('will-prevent-unload', (event) => {
+    const leave =
+      store.get(id)?.owner !== null ||
+      dialog.showMessageBoxSync(win, {
+        type: 'question',
+        message: 'Leave this site?',
+        detail: 'Changes you made may not be saved.',
+        buttons: ['Leave', 'Stay'],
+        defaultId: 1,
+        cancelId: 1
+      }) === 0
+    if (leave) event.preventDefault()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (isMainFrame && store.update(id, { url })) emit()
@@ -435,11 +478,12 @@ function openTab(url: string, profileId: string, groupId: string, reuse: boolean
   if (store.open(url, profileId, groupId, reuse)) showActive()
 }
 
-function closeTab(id: string): void {
+function closeTab(id: string, keep = true): void {
   const wasActive = id === store.activeId
-  if (!store.close(id)) return
+  if (!store.close(id, keep)) return
   destroyView(id)
   lastActive.delete(id)
+  replaced.delete(id)
   if (wasActive) refresh()
   else emit()
 }
@@ -885,7 +929,13 @@ function wireIpc(): void {
     // Activating comes first, so an address typed over Home or Devices opens on screen.
     if (!url || !store.activate(id)) return
     const wc = ensureView(id)?.webContents
-    store.update(id, { url })
+    const before = store.get(id)?.url
+    // A page that shows something keeps its address until did-navigate, so a download or a
+    // cancelled load changes nothing. A page with nothing keeps what the user asked for.
+    if (wc && before && !loaded.has(wc)) {
+      replaced.set(id, replaced.get(id) ?? before)
+      store.update(id, { url })
+    }
     void wc?.loadURL(url).catch(() => undefined)
     showActive()
   })

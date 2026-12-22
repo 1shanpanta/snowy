@@ -118,13 +118,14 @@ export class TabStore {
     return true
   }
 
-  close(id: string): Tab | null {
+  /** `keep` false leaves the tab out of the reopen list. */
+  close(id: string, keep = true): Tab | null {
     const tab = this.get(id)
     if (!tab) return null
     const siblings = this.tabs.filter((other) => other.groupId === tab.groupId)
     const at = siblings.indexOf(tab)
     this.tabs = this.tabs.filter((other) => other.id !== id)
-    this.remember(tab)
+    if (keep) this.remember(tab)
     if (this.activeTabId === id) {
       const next =
         siblings[at + 1] ?? siblings[at - 1] ?? this.tabs.filter((o) => o.profileId === tab.profileId).at(-1)

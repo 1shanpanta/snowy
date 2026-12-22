@@ -275,6 +275,85 @@ it('keeps a Files folder on a disk that is not mounted', async () => {
   expect(JSON.parse(readFileSync(file('files-roots.json'), 'utf8'))).toEqual([away, dir])
 })
 
+describe('the address of a tab', () => {
+  const ZIP = 'https://a.com/big.zip'
+
+  async function download(page: any, url: string): Promise<void> {
+    const item = {
+      getURLChain: () => [url],
+      getURL: () => url,
+      getFilename: () => 'big.zip',
+      setSavePath: () => undefined,
+      once: () => undefined
+    }
+    page.session.emit('will-download', {}, item, page)
+    await settle()
+  }
+
+  async function shownPage(): Promise<any> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    page.emit('did-navigate', {}, A)
+    return page
+  }
+
+  it('changes only when the page arrives, so a download leaves it alone', async () => {
+    const page = await shownPage()
+    ipc('navigate', 'a', ZIP)
+    await download(page, ZIP)
+    expect(state().tabs.map((tab) => tab.url)).toEqual([A])
+    page.emit('did-navigate', {}, B)
+    expect(state().tabs[0]?.url).toBe(B)
+  })
+
+  it('is what the user asked for when the first load fails', async () => {
+    await start()
+    ipc('open', A, 'personal', 'personal-main', false)
+    ipc('navigate', state().activeTabId, B)
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(B)
+  })
+
+  it('goes back when an address typed for a sleeping tab is a download', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('navigate', 'a', ZIP)
+    await download(viewOn(ZIP).webContents, ZIP)
+    expect(state().tabs.map((tab) => tab.url)).toEqual([A])
+  })
+
+  it('closes a new tab whose first load is a download, and does not offer it again', async () => {
+    const page = await shownPage()
+    page.openHandler({ url: ZIP })
+    await download(viewOn(ZIP).webContents, ZIP)
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a'])
+    expect(state().activeTabId).toBe('a')
+    expect(state().closedCount['personal']).toBe(0)
+  })
+
+  it.each([
+    [0, true],
+    [1, false]
+  ])('asks before a page with unsaved work is left (answer %i)', async (response, leaves) => {
+    const page = await shownPage()
+    fake.response = response
+    const preventDefault = vi.fn()
+    page.emit('will-prevent-unload', { preventDefault })
+    expect(preventDefault).toHaveBeenCalledTimes(leaves ? 1 : 0)
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it('leaves such a page of an agent tab without a question', async () => {
+    await start()
+    host().newTab('personal', B, 'bot')
+    const preventDefault = vi.fn()
+    viewOn(B).webContents.emit('will-prevent-unload', { preventDefault })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(fake.boxes).toEqual([])
+  })
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()

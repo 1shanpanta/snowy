@@ -173,6 +173,10 @@ export function fakeElectron(fake: FakeElectron) {
     }),
     session: { fromPartition: sessionOf },
     dialog: {
+      showMessageBoxSync: (_parent: unknown, options: unknown) => {
+        fake.boxes.push(options)
+        return fake.response
+      },
       showMessageBox: async (_parent: unknown, options: unknown) => {
         fake.boxes.push(options)
         return { response: fake.response }
