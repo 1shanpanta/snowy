@@ -363,9 +363,9 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       )}
       <InspectButton inspect={state.inspect} disabled={!active || state.home || state.devices} />
       {filePath && (
-        <button className="reopen" onClick={() => window.snowy.reveal(filePath)}>
+        <button className="reopen finder" aria-label="Show in Finder" title="Show in Finder" onClick={() => window.snowy.reveal(filePath)}>
           <FolderSearch size={14} />
-          Show in Finder
+          <span className="label">Show in Finder</span>
         </button>
       )}
       <RecordButton recording={state.recording} canRecord={active !== undefined && !active.sleeping} />

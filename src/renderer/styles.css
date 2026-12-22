@@ -129,6 +129,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .reopen:disabled { opacity: 0.4; cursor: default; }
 
 .reopen.on { color: #0b1220; background: var(--ice); font-weight: 600; }
+/* In a narrow window the address needs the room more than this label does. */
+@media (max-width: 960px) { .finder .label { display: none; } }
 .inspect-hint { display: flex; align-items: center; height: 30px; padding: 0 12px; color: var(--dim); }
 .inspect-note { display: flex; align-items: center; gap: 8px; height: 30px; padding-left: 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--ice); }
 .inspect-target { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ice); font-weight: 600; }
