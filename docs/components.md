@@ -36,7 +36,7 @@
 | `tool-error.ts` | The error an agent can read. |
 | `gate.ts` | The 10 minute write window. |
 | `action-log.ts` | What each agent did, in memory. Keeps no typed text and no URL query. |
-| `sites.ts` | The list of guarded sites. |
+| `sites.ts` | The lists of guarded and sensitive sites. |
 | `pacer.ts` | Random pause and per-minute limit. |
 | `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
 | `grants.ts` | Grants with hashed keys. |
@@ -95,7 +95,7 @@
 - **Devices:** `device_list`, `device_screenshot`, `device_tap`, `device_swipe`, `device_type`, `device_key`.
 - **Other:** `action_status`.
 
-`click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools, and need an approval. `device_screenshot` needs the same device approval. `new_tab` and `navigate` show a card only for a link that can carry what was read to another site. Other tools show no approval card, but some change things: `close_tab` changes tabs, and `request_secret` types the value that the user enters.
+`click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools, and need an approval. `device_screenshot` needs the same device approval. `new_tab` and `navigate` show a card for a sensitive site, and for a link that can carry what was read to another site. A tool on a tab that shows a sensitive site asks first. The list of sensitive sites is in `sites.ts` and is not complete. A page that the tab moves to during a call is left out of the reply, of `list_tabs` and of the logs until the user allows the site. Other tools show no approval card, but some change things: `close_tab` changes tabs, and `request_secret` types the value that the user enters.
 
 ## Keyboard
 

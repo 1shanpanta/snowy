@@ -207,7 +207,8 @@ export class Rig {
     const host = {
       devices: this.devices,
       wc: (id: string) => (this.tabs.some((tab) => tab.id === id) ? this.page.wc : undefined),
-      readLog: (_id: string, ...read: [string, 'console' | 'network', boolean]) => this.logs.read(this.page.wc, ...read),
+      readLog: (_id: string, ...read: [string, 'console' | 'network', boolean, (url: string) => boolean]) =>
+        this.logs.read(this.page.wc, ...read),
       profiles: () => this.spaces,
       tabs: (ids: Iterable<string>) => {
         const wanted = new Set(ids)

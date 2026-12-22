@@ -102,6 +102,7 @@ The installed app asks GitHub for the latest release every 6 hours. The request 
 - An agent session sees only the tabs it opened, and the tabs you share with that agent. Right-click a tab to share it. A shared tab runs at full speed while the agent can use it.
 - The first click or type on a site needs a press and hold. It then lasts 10 minutes, for that site only. Stop All Agents (Cmd+Shift+.) ends it at once.
 - A link that can carry what an agent read to another site asks you first.
+- snowy asks you before an agent opens or reads a bank, payment, health, government or password manager site. The list of these sites is not complete.
 - Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID need their own approval. One approval covers that site for up to 10 minutes.
 - Clicks and typing get a random pause and a limit per minute for each site.
 - Cmd+Q asks first when an agent used snowy in the last 5 minutes.

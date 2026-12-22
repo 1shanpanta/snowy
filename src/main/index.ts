@@ -1490,10 +1490,10 @@ const host: Host = {
     return view?.webContents
   },
   lastDownload: (client) => downloads.last(client),
-  readLog(id, client, kind, errorsOnly) {
+  readLog(id, client, kind, errorsOnly, cleared) {
     // Not wc(), which wakes a sleeping tab.
     const wc = views.get(id)?.webContents
-    return wc ? pageLogs.read(wc, client, kind, errorsOnly) : { entries: [], more: 0 }
+    return wc ? pageLogs.read(wc, client, kind, errorsOnly, cleared) : { entries: [], more: 0 }
   }
 }
 

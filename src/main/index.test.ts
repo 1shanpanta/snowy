@@ -461,8 +461,8 @@ describe('the logs of a page', () => {
     const page = viewOn(A).webContents
     page.emit('console-message', { level: 'error', message: 'boom', sourceId: '', lineNumber: 0 })
     page.session.completed({ webContentsId: page.id, method: 'GET', resourceType: 'xhr', statusCode: 404, url: B })
-    expect(host().readLog('a', 'bot', 'console', false)).toEqual({ entries: [{ level: 'error', text: 'boom' }], more: 0 })
-    expect(host().readLog('a', 'bot', 'network', false)).toEqual({
+    expect(host().readLog('a', 'bot', 'console', false, () => true)).toEqual({ entries: [{ level: 'error', text: 'boom' }], more: 0 })
+    expect(host().readLog('a', 'bot', 'network', false, () => true)).toEqual({
       entries: [{ method: 'GET', type: 'xhr', status: 404, url: B }],
       more: 0
     })
@@ -472,7 +472,7 @@ describe('the logs of a page', () => {
     putTabs(saved('a', A), saved('b', B))
     await start()
     ipc('activate', 'b')
-    expect(host().readLog('a', 'bot', 'console', false)).toEqual({ entries: [], more: 0 })
+    expect(host().readLog('a', 'bot', 'console', false, () => true)).toEqual({ entries: [], more: 0 })
     expect(viewOn(A)).toBeUndefined()
     expect(state().tabs[0]?.sleeping).toBe(true)
   })
@@ -489,7 +489,7 @@ describe('closing the main window', () => {
   it('quits, even with an approval card open', async () => {
     await start()
     void (server.deps as ServerDeps).confirmWrite(
-      { client: 'bot', what: 'Click', sites: [], minutes: 10, guard: null, device: null, from: null },
+      { client: 'bot', what: 'Click', sites: [], minutes: 10, guard: null, device: null, from: null, sensitive: null },
       new AbortController().signal
     )
     main().destroy()

@@ -26,13 +26,15 @@ import { carriesData, siteFacts } from './sites'
 import type { Stops } from './stops'
 import type { RequireDevice } from './device-tools'
 import { ToolError } from './tool-error'
-import { callTool, type Host, type RequireWrite, type SecretField } from './tools'
+import { callTool, type Host, type RequireWrite, type SecretField, type TabInfo } from './tools'
 import { WaitBoard } from './waits'
 
 const GRANT_TTL_MS = 12 * 3_600_000
 const CONNECT_COOLDOWN_MS = 10_000
 const SECRET_COOLDOWN_MS = 30_000
 const MAX_SESSIONS = 32
+/** Tools on a tab whose reply holds nothing of its page, or filters it itself. */
+const UNWATCHED = new Set<ToolName>(['close_tab', 'request_secret', 'console_log', 'network_log'])
 // Refuses '', which stands for a hello with no session id.
 const SESSION_ID = /^[A-Za-z0-9._-]{1,100}$/
 
@@ -113,8 +115,10 @@ export type WriteRequest = {
   guard: string | null
   /** The name of the device this approval covers, or null for a window on tabs. */
   device: string | null
-  /** For a link: what the agent read, the newest first, without the target. Null for any other action. */
+  /** For an open: what a link would carry, the newest first, without the target. Null for any other action. */
   from: string[] | null
+  /** The kind of sensitive site that this open is for, or null. */
+  sensitive: string | null
 }
 
 /** What the program says about itself. snowy cannot check it, so the box labels it as a claim. */
@@ -450,7 +454,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         return gate
       }
       /** A card for an agent that has gone would wait for nobody, so none opens. */
-      const approve = async (request: Pick<WriteRequest, 'what' | 'sites' | 'guard' | 'device' | 'from'>): Promise<boolean> => {
+      const approve = async (request: Pick<WriteRequest, 'what' | 'sites' | 'guard' | 'device' | 'from' | 'sensitive'>): Promise<boolean> => {
         if (gone.aborted) throw new Unanswered()
         const full = { client: current.client, minutes: WRITE_WINDOW_MS / 60_000, ...request }
         const allowed = await deps.confirmWrite(full, gone)
@@ -464,30 +468,43 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         approval = await gate.require(async () => {
           const what = await describe()
           const sites = [guard ?? host].filter(Boolean)
-          return approve({ what, sites, guard, device: null, from: null })
+          return approve({ what, sites, guard, device: null, from: null, sensitive: null })
         })
       }
       const requireDevice: RequireDevice = async (what, device) => {
         approval = await gateFor(`device ${device.id}`).require(() =>
-          approve({ what, sites: [], guard: null, device: device.name, from: null })
+          approve({ what, sites: [], guard: null, device: device.name, from: null, sensitive: null })
         )
       }
-      /** Asks before a link can carry what the agent read to another site. */
-      const requireOpen = async (url: string): Promise<void> => {
-        if (localPort(url) !== null || !carriesData(url)) return
-        const { host, guard } = siteFacts(url)
-        const from = [...state.read].filter((site) => site !== host).reverse()
-        if (from.length === 0) return
-        // With a write window for the target the agent can already type the data there.
-        if (!guard && session.gates.get(`act ${host}`)?.open) {
-          approval = 'window'
-          return
-        }
+      /** False for a sensitive site that the user did not approve for this session. It makes no gate. */
+      const cleared = (url: string): boolean => {
+        const { sensitive } = siteFacts(url)
+        return !sensitive || session.gates.get(`open ${sensitive.site}`)?.open === true
+      }
+      /** One gate for a link and for a read, so a site never gets two cards. */
+      const askOpen = async (url: string, from: string[]): Promise<void> => {
+        const { host, sensitive } = siteFacts(url)
+        const site = sensitive?.site ?? host
         // One queue for all hosts, so a denial cannot be dodged with another host.
-        approval = await gateFor(`open ${host}`, 'open').require(() =>
-          approve({ what: url, sites: [host], guard: null, device: null, from })
+        approval = await gateFor(`open ${site}`, 'open').require(() =>
+          approve({ what: url, sites: [site], guard: null, device: null, from, sensitive: sensitive?.kind ?? null })
         )
         stillGranted()
+      }
+      /** Asks before a sensitive site loads, or before a link can carry what the agent read to another site. */
+      const requireOpen = async (url: string): Promise<void> => {
+        if (localPort(url) !== null) return
+        const { host, guard, sensitive } = siteFacts(url)
+        const from = carriesData(url) ? [...state.read].filter((site) => site !== host).reverse() : []
+        if (!sensitive) {
+          if (from.length === 0) return
+          // With a write window for the target the agent can already type the data there.
+          if (!guard && session.gates.get(`act ${host}`)?.open) {
+            approval = 'window'
+            return
+          }
+        }
+        await askOpen(url, from)
       }
       const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
       const askSecret = async (field: SecretField): Promise<string | null> => {
@@ -515,11 +532,26 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       deps.onChange()
       const tabId = String((args.data as Record<string, unknown>)['tabId'])
       const tabUrl = () => (current.allows(tabId) ? deps.host.tabs([tabId])[0]?.url : undefined)
-      noteRead(state.read, request.tool, tabUrl())
       let result: unknown
       let failure: string | undefined
+      let unwatch = (): void => undefined
       try {
+        const url = tabUrl()
+        // Awaits only for a card: an await lets the next call move the tab before this one counts it as read.
+        // A navigate leaves the page, and requireOpen checks where it goes.
+        if (url !== undefined && !cleared(url) && request.tool !== 'close_tab' && request.tool !== 'navigate') {
+          await askOpen(url, [])
+        }
+        noteRead(state.read, request.tool, tabUrl())
+        // The tab can move to a sensitive site and away again while the call runs.
+        const seen: string[] = []
+        const see = (_event: unknown, to: string) => void seen.push(to)
+        const watched = !UNWATCHED.has(request.tool) && current.allows(tabId)
+        const wc = watched ? deps.host.wc(tabId) : undefined
+        wc?.on('did-navigate', see)
+        unwatch = () => void wc?.off('did-navigate', see)
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
+          cleared,
           requireWrite,
           requireOpen,
           requireDevice,
@@ -543,8 +575,23 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
             find: (name) => attachments.find(current.client, name)
           }
         })
+        const landed = watched ? [...seen, tabUrl()].find((to) => to !== undefined && !cleared(to)) : undefined
+        const hidden = landed === undefined ? null : siteFacts(landed).sensitive
+        // Not an error: the action is done, and an error would say it was not.
+        if (hidden) {
+          const { status } = result as { status?: string }
+          result = {
+            ...(request.tool === 'wait_for_signin' ? { status } : {}),
+            hidden: `The tab went to ${hidden.site}, a ${hidden.kind} site, so its page is not shown. Call read_page to ask the user.`
+          }
+        }
+        if (request.tool === 'list_tabs') {
+          result = (result as TabInfo[]).map((tab) =>
+            cleared(tab.url) ? tab : { ...tab, url: new URL(tab.url).origin, title: '' }
+          )
+        }
         // Both, because the page can move or close while the call runs.
-        noteRead(state.read, request.tool, tabUrl(), result)
+        if (!hidden) noteRead(state.read, request.tool, tabUrl(), result)
         if (write) Object.assign(write, { state: 'done', result })
       } catch (error) {
         failure = error instanceof ToolError ? error.message : 'Internal error'
@@ -553,6 +600,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         if (write) Object.assign(write, { state: refused ? 'failed' : 'unknown', error: failure })
         throw error
       } finally {
+        unwatch()
         record({ approval, error: failure, result })
         steps.splice(steps.indexOf(step), 1)
         // A revoked client has no activity left to update.
