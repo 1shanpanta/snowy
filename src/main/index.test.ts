@@ -396,6 +396,16 @@ it('does not offer to delete the last space', async () => {
   expect(fake.menus.at(-1)[0].enabled).toBe(false)
 })
 
+it('shows a sleeping tab that a mention loads as awake', async () => {
+  putTabs(saved('a', A), saved('b', B))
+  server.mentions = [
+    { id: 'm', client: 'bot', at: 0, kind: 'pr', label: 'PR', url: B, profile: 'personal', links: [{ label: 'a', url: A }] }
+  ]
+  await start()
+  ipc('mention-open', 'm')
+  expect(state().tabs.map((tab) => tab.sleeping)).toEqual([false, false])
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()

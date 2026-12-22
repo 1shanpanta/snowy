@@ -422,6 +422,7 @@ function ensureView(id: string): WebContentsView | undefined {
   })
   win.contentView.addChildView(view)
   views.set(id, view)
+  store.update(id, { sleeping: false })
   layout()
   void wc.loadURL(tab.url).catch(() => undefined)
   return view
@@ -463,7 +464,6 @@ function showActive(): void {
     const view = ensureView(id)
     layout()
     view?.webContents.focus()
-    store.update(id, { sleeping: false })
     lastActive.set(id, Date.now())
     refreshSource(id)
   } else {
@@ -1141,12 +1141,10 @@ const host: Host = {
   wc(id) {
     const tab = store.get(id)
     if (!tab) return undefined
+    const wasAsleep = tab.sleeping
     const view = ensureView(id)
     lastActive.set(id, Date.now())
-    if (tab.sleeping) {
-      store.update(id, { sleeping: false })
-      emit()
-    }
+    if (wasAsleep) emit()
     return view?.webContents
   },
   lastDownload: (client) => downloads.last(client)
