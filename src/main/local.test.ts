@@ -32,6 +32,14 @@ const machine = (): Run =>
     return null
   })
 
+describe('runProgram', () => {
+  it('runs with a UTF-8 locale when the app has none', async () => {
+    for (const name of ['LANG', 'LC_ALL', 'LC_CTYPE']) vi.stubEnv(name, undefined)
+    expect(await runProgram('/usr/bin/printenv', ['LC_ALL'])).toBe('en_US.UTF-8\n')
+    vi.unstubAllEnvs()
+  })
+})
+
 describe('createLocalLookup', () => {
   it('finds the repo name and branch of the listener', async () => {
     const lookup = createLocalLookup(machine(), () => 0)
