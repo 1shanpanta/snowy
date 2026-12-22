@@ -55,10 +55,12 @@ function noteRead(read: Set<string>, tool: ToolName, tabUrl: string | undefined,
   if (tool === 'close_tab' || (tool === 'navigate' && reply === undefined)) return
   const { url, items = [] } = (reply ?? {}) as { url?: string; items?: { url: string }[] }
   const listed = tool === 'list_tabs' && Array.isArray(reply) ? (reply as { url: string }[]) : items
-  const sites = [tabUrl, url, ...listed.map((page) => page.url)].map((page) =>
-    page === undefined || localPort(page) !== null ? '' : siteFacts(page).host
-  )
+  const sites = [tabUrl, url, ...listed.map((page) => page.url)].map((page) => {
+    if (page === undefined || localPort(page) !== null) return ''
+    return page.startsWith('file:') ? 'a local file' : siteFacts(page).host
+  })
   if (tool === 'read_attachment' && reply !== undefined) sites.push('an attached file')
+  if (tool === 'device_screenshot' && reply !== undefined) sites.push('a device screen')
   for (const site of sites.filter(Boolean)) {
     read.delete(site)
     read.add(site)
