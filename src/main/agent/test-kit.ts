@@ -206,6 +206,7 @@ export class Rig {
   async start(deps: Partial<ServerDeps> = {}): Promise<this> {
     const host = {
       devices: this.devices,
+      keepDrawing: () => () => undefined,
       wc: (id: string) => (this.tabs.some((tab) => tab.id === id) ? this.page.wc : undefined),
       readLog: (_id: string, ...read: [string, 'console' | 'network', boolean, (url: string) => boolean]) =>
         this.logs.read(this.page.wc, ...read),

@@ -863,6 +863,16 @@ it('ends the glow of an action that ended while the user was on Home', async () 
   expect(overlay.webContents.sent.at(-1)).toEqual(['agent-event', { kind: 'busy', on: false }])
 })
 
+it('draws a changing pixel for a screenshot, and takes it away after', async () => {
+  await start()
+  const { contentView } = fake.windows[0]
+  const stop = host().keepDrawing()
+  const [pixel] = contentView.pixels
+  await expect.poll(() => new Set(pixel.colours).size).toBe(2)
+  stop()
+  expect(contentView.pixels).toEqual([])
+})
+
 it('drops the repo label when a tab moves to another port and the lookup fails', async () => {
   putTabs(saved('a', 'http://localhost:3000/'))
   await start()

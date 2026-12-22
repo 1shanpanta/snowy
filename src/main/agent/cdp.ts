@@ -104,8 +104,22 @@ export const SHOT_STEPS = [
   { quality: 40, scale: 0.4 }
 ]
 
-/** A JPEG of the page as the agent's viewport sees it, shrunk until it fits one socket line. */
-export async function screenshotPage(wc: WebContents): Promise<{ image: string; width: number; height: number }> {
+const SHOT_TIMEOUT_MS = 10_000
+
+/** A capture that never ends would hold the CDP slot, and with it every later call on the tab. */
+const noPicture = () =>
+  sleep(SHOT_TIMEOUT_MS).then(() => {
+    throw new ToolError('The page gave no picture in 10 seconds. Try again.')
+  })
+
+/**
+ * A JPEG of the page as the agent's viewport sees it, shrunk until it fits one socket line.
+ * `keepDrawing` makes the window draw until the function it returns runs.
+ */
+export async function screenshotPage(
+  wc: WebContents,
+  keepDrawing: () => () => void
+): Promise<{ image: string; width: number; height: number }> {
   return withCdp(wc, async (send) => {
     const metrics = (await send('Page.getLayoutMetrics')) as {
       visualViewport: { clientWidth: number }
@@ -115,18 +129,24 @@ export async function screenshotPage(wc: WebContents): Promise<{ image: string; 
     const { pageX: x, pageY: y, clientWidth: width, clientHeight: height } = metrics.cssVisualViewport
     // Chromium captures screen pixels, so a retina screen gives a picture twice the reported size.
     const density = metrics.visualViewport.clientWidth / (width * wc.getZoomFactor())
-    for (const { quality, scale } of SHOT_STEPS) {
-      const shot = (await send('Page.captureScreenshot', {
-        format: 'jpeg',
-        quality,
-        fromSurface: true,
-        clip: { x, y, width, height, scale: scale / density }
-      })) as { data: string }
-      if (shot.data.length <= MAX_IMAGE_BASE64) {
-        return { image: shot.data, width: Math.round(width * scale), height: Math.round(height * scale) }
+    const stopDrawing = keepDrawing()
+    try {
+      for (const { quality, scale } of SHOT_STEPS) {
+        const capture = send('Page.captureScreenshot', {
+          format: 'jpeg',
+          quality,
+          fromSurface: true,
+          clip: { x, y, width, height, scale: scale / density }
+        }) as Promise<{ data: string }>
+        const shot = await Promise.race([capture, noPicture()])
+        if (shot.data.length <= MAX_IMAGE_BASE64) {
+          return { image: shot.data, width: Math.round(width * scale), height: Math.round(height * scale) }
+        }
       }
+      throw new Error('The screenshot is too large to send')
+    } finally {
+      stopDrawing()
     }
-    throw new Error('The screenshot is too large to send')
   })
 }
 

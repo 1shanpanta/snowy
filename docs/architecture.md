@@ -99,7 +99,7 @@ sequenceDiagram
 
 ## How an agent acts without taking focus
 
-- An agent tab opens in the background. It stays in the window, parked off screen, because Chromium drops mouse input for a hidden view.
+- An agent tab opens in the background. It stays in the window, parked off screen, because Chromium drops mouse input for a hidden view. A screenshot of it needs the window to draw a frame, so one pixel in the corner changes until the picture is there. After 10 seconds with no picture the call fails, and the tab is free again.
 - snowy attaches the Chrome debugger only while one action runs. Then it detaches.
 - A view gets its size before it joins the window, so the page has it at load. An agent tab gets 1280x800. A tab of the user gets the page area.
 - A parked view keeps its size. The page takes the size of the page area when the user opens the tab.

@@ -58,6 +58,8 @@ export type Host = {
   readLog(id: string, client: string, kind: LogKind, errorsOnly: boolean, cleared: (url: string) => boolean): LogResult
   /** The newest finished download of this agent's tabs, and how many are still running. */
   lastDownload(client: string): { path: string | null; pending: number }
+  /** Makes the window draw until the returned function runs. A screenshot needs it. */
+  keepDrawing(): () => void
   /** The simulators and emulators the user opened in the Devices panel. */
   devices: DeviceAccess
 }
@@ -292,7 +294,7 @@ export async function callTool(
     }
     case 'screenshot': {
       const { wc } = tabArg()
-      const shot = await screenshotPage(wc)
+      const shot = await screenshotPage(wc, host.keepDrawing)
       return { url: wc.getURL(), title: wc.getTitle(), ...shot }
     }
     case 'find': {

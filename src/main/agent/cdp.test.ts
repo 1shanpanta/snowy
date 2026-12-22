@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { clickRef, screenshotPage, typeRef } from './cdp'
+import { describe, expect, it, vi } from 'vitest'
+import { clickRef, readOutline, screenshotPage, typeRef } from './cdp'
 import { FakePage } from './test-kit'
 
 const type = (page: FakePage, ref: number, text: string) => typeRef(page.wc, ref, text, false, 'bot', async () => undefined)
@@ -49,7 +49,7 @@ describe('screenshotPage', () => {
   it('shows the part of a scrolled page that is on screen', async () => {
     const page = new FakePage()
     page.scrollY = 4000
-    await screenshotPage(page.wc)
+    await screenshotPage(page.wc, () => () => undefined)
     const shot = page.calls.find((call) => call.method === 'Page.captureScreenshot')
     expect(shot?.params?.['clip']).toMatchObject({ x: 0, y: 4000 })
   })
@@ -57,8 +57,34 @@ describe('screenshotPage', () => {
   it('gives a picture of the reported size on a retina screen', async () => {
     const page = new FakePage()
     page.screenScale = 2
-    await screenshotPage(page.wc)
+    await screenshotPage(page.wc, () => () => undefined)
     const shot = page.calls.find((call) => call.method === 'Page.captureScreenshot')
     expect(shot?.params?.['clip']).toMatchObject({ scale: 0.5 })
+  })
+
+  it('keeps the window drawing only while it takes the picture', async () => {
+    const page = new FakePage()
+    const stop = vi.fn()
+    await screenshotPage(page.wc, () => {
+      expect(page.calls.some((call) => call.method === 'Page.captureScreenshot')).toBe(false)
+      return stop
+    })
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it('gives up on a picture that never comes, and frees the tab for the next call', async () => {
+    vi.useFakeTimers()
+    const page = new FakePage()
+    const send = page.debugger.sendCommand
+    page.debugger.sendCommand = (method, params) =>
+      method === 'Page.captureScreenshot' ? new Promise(() => undefined) : send(method, params)
+    const stop = vi.fn()
+    const shot = expect(screenshotPage(page.wc, () => stop)).rejects.toThrow('gave no picture')
+    const next = readOutline(page.wc)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await shot
+    expect(stop).toHaveBeenCalledOnce()
+    expect((await next).entries).toHaveLength(1)
+    vi.useRealTimers()
   })
 })
