@@ -849,7 +849,9 @@ function wireIpc(): void {
     attached: (client) => agentServer?.attached(client).length ?? 0,
     attach: (client, file) => agentServer?.attach(client, file) ?? { ok: false, error: 'snowy is not ready.' },
     confirm: (data) => askUser(data, new AbortController().signal),
-    openUrl: openUrlTab
+    openUrl: openUrlTab,
+    page: () => (covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents),
+    notify
   })
   wireTabMenu()
   wireSpacesIpc()

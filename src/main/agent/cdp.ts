@@ -256,6 +256,20 @@ export async function uploadFile(
   return outcome
 }
 
+/**
+ * The user's own upload, from the files panel: a file on the first input the selector finds, with no picker.
+ * False when there is none, or when `allowed` says no right before the write.
+ */
+export async function setFileOnSelector(wc: WebContents, selector: string, path: string, allowed: () => boolean): Promise<boolean> {
+  return withCdp(wc, async (send) => {
+    const { root } = (await send('DOM.getDocument', { depth: 0 })) as { root: { nodeId: number } }
+    const { nodeId } = (await send('DOM.querySelector', { nodeId: root.nodeId, selector })) as { nodeId: number }
+    if (!nodeId || !allowed()) return false
+    await send('DOM.setFileInputFiles', { files: [path], nodeId })
+    return true
+  })
+}
+
 /** Selects what the field holds, so the new text replaces it. False when the element takes no focus. */
 const FOCUS_AND_SELECT = `function () {
   this.focus()

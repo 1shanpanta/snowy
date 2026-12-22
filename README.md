@@ -37,7 +37,7 @@ flowchart LR
 | **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes. Reopen the last 5 closed tabs. |
 | **Command bar** | Cmd+K to search, open a tab, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. |
 | **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |
-| **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, open a folder in Cursor or on GitHub, review a video. |
+| **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, add a picture or video to a GitHub pull request comment, open a folder in Cursor or on GitHub, review a video. |
 | **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. A review queue holds the pull requests agents made. |
 | **Send to agent** | Cmd+Shift+S sends a tab. Cmd+Shift+I picks an element and adds a note. |
 | **Sign-in and secrets** | An agent waits while you sign in. It asks for an API key in a masked card, and never sees the value. |
