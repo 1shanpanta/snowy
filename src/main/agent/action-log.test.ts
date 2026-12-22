@@ -118,9 +118,11 @@ describe('what one call leaves', () => {
     await open('https://b.test/?d=1')
     await open('https://b.test/?d=2')
     rig.page.url = 'https://c.test/'
-    await click(live)
+    const read = await live.send('read_page', { tabId: 'tab' })
+    const { ref } = (read as unknown as { result: { outline: { ref: number }[] } }).result.outline[0]!
+    await live.send('click', { tabId: 'tab', ref })
     await open('https://c.test/?d=1')
-    expect(log().slice(1).map((entry) => entry.approval)).toEqual(['card', 'window', 'card', 'window'])
+    expect(log().slice(1).map((entry) => entry.approval)).toEqual(['card', 'window', undefined, 'card', 'window'])
     answers = [false]
     await live.send('navigate', { tabId: 'tab', url: 'https://www.instagram.com/?d=1' })
     expect(last()).toMatchObject({ url: 'https://www.instagram.com/?...', error: 'The user denied this action.' })

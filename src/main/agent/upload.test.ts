@@ -5,7 +5,8 @@ import type { WebContents } from 'electron'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AttachmentStore } from './attachments'
 import { AgentSession, ResultLog } from './session'
-import { callTool, ToolError, type Host, type Hooks } from './tools'
+import { ToolError } from './tool-error'
+import { callTool, type Host, type Hooks } from './tools'
 
 type Call = { method: string; params?: Record<string, unknown> }
 

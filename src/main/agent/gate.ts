@@ -1,4 +1,4 @@
-import { ToolError } from './tools'
+import { ToolError } from './tool-error'
 
 export const WRITE_WINDOW_MS = 10 * 60_000
 const DENY_COOLDOWN_MS = 30_000

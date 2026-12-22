@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { clip } from '../../shared/clip'
+import { plain } from '../plain'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
 import { siteFacts } from './sites'
+import { ToolError } from './tool-error'
 
 type Send = (method: string, params?: object) => Promise<any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -49,10 +51,13 @@ export async function readDocument(send: Send, wc: WebContents): Promise<string>
   return `${frameTree.frame.loaderId} ${siteFacts(wc.getURL()).host}`
 }
 
-export async function readOutline(wc: WebContents): Promise<OutlineEntry[]> {
+/** The outline, with DOM node ids for refs, and the document it is of. */
+export async function readOutline(wc: WebContents): Promise<{ doc: string; entries: OutlineEntry[] }> {
   return withCdp(wc, async (send) => {
+    // Before the tree: when the page changes in between, the entries belong to a document that is gone.
+    const doc = await readDocument(send, wc)
     const tree = (await send('Accessibility.getFullAXTree')) as { nodes: AxNode[] }
-    return outlineFromAx(tree.nodes)
+    return { doc, entries: outlineFromAx(tree.nodes) }
   })
 }
 
@@ -158,14 +163,29 @@ export async function pageState(
   wc: WebContents,
   hide: (outline: OutlineEntry[]) => OutlineEntry[]
 ): Promise<{ url: string; title: string; outlineHash: string }> {
-  const outline = hide(await readOutline(wc))
+  const outline = hide((await readOutline(wc)).entries)
   const outlineHash = createHash('sha1').update(JSON.stringify(outline)).digest('hex').slice(0, 8)
   return { url: wc.getURL(), title: wc.getTitle(), outlineHash }
 }
 
+/** A handle on the element behind a node id. The debugger refuses an id that is no longer in the page. */
+export async function elementOf(send: Send, node: number): Promise<string> {
+  try {
+    const { object } = (await send('DOM.resolveNode', { backendNodeId: node })) as { object: { objectId: string } }
+    return object.objectId
+  } catch {
+    throw new ToolError('That element is gone. Call read_page for fresh refs.')
+  }
+}
+
 /** Runs a function with one element of the page as `this`, and gives back its result. */
-export async function callOn(send: Send, objectId: string, functionDeclaration: string): Promise<unknown> {
-  const out = await send('Runtime.callFunctionOn', { objectId, functionDeclaration, returnByValue: true })
+export async function callOn(send: Send, objectId: string, functionDeclaration: string, args: number[] = []): Promise<unknown> {
+  const out = await send('Runtime.callFunctionOn', {
+    objectId,
+    functionDeclaration,
+    arguments: args.map((value) => ({ value })),
+    returnByValue: true
+  })
   return out.result?.value
 }
 
@@ -185,19 +205,54 @@ async function showPointer(wc: WebContents, at: { x: number; y: number }, who: s
   if (isWatched(wc)) await sleep(CURSOR_GLIDE_MS)
 }
 
+/**
+ * Null when a press at x, y lands on this element, on something inside it or on its label. Otherwise it
+ * describes what is there. It starts from the element's own root, so a closed shadow root works too.
+ */
+const COVER_AT = `function (x, y) {
+  let hit = this.getRootNode().elementFromPoint(x, y)
+  if (!hit) return 'the edge of the window'
+  while (hit.shadowRoot) {
+    const inner = hit.shadowRoot.elementFromPoint(x, y)
+    if (!inner || inner === hit) break
+    hit = inner
+  }
+  for (let node = hit; node; node = node.assignedSlot || node.parentNode || node.host) {
+    if (node === this || node.control === this) return null
+  }
+  const name = (hit.getAttribute('aria-label') || hit.innerText || hit.id || '').trim().slice(0, 200)
+  return hit.localName + (name ? ' "' + name + '"' : '')
+}`
+
+const SCROLL_TO_MIDDLE = `function () { this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }) }`
+
+/** Throws, with nothing pressed, when the press would not land on the element. */
 export async function clickRef(wc: WebContents, ref: number, who: string, confirm: Confirm): Promise<void> {
   await withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
-    await send('DOM.scrollIntoViewIfNeeded', { backendNodeId: ref })
-    const point = await boxCenter(send, ref)
-    if (!point) throw new Error('That element has no visible box')
+    const objectId = await elementOf(send, ref)
+    const coverAt = ({ x, y }: { x: number; y: number }) => callOn(send, objectId, COVER_AT, [x, y])
+    const center = () => boxCenter(send, ref).catch(() => null)
+    await send('DOM.scrollIntoViewIfNeeded', { backendNodeId: ref }).catch(() => undefined)
+    let point = await center()
+    // An element behind a sticky header counts as in view, so the scroll above leaves it there.
+    if (point && (await coverAt(point)) !== null) {
+      await callOn(send, objectId, SCROLL_TO_MIDDLE)
+      point = await center()
+    }
+    if (!point) throw new ToolError('That element is not visible, so nothing was clicked. Call read_page for fresh refs.')
     const { x, y } = point
     await showPointer(wc, point, who)
     await confirm(send)
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
     // Again, because the page can change while the pointer moves.
     await confirm(send)
+    const cover = await coverAt(point)
+    if (cover !== null) {
+      const what = clip(plain(String(cover)), 80, '...')
+      throw new ToolError(`Nothing was clicked, because something else is on top of that element: ${what}`)
+    }
     emitAgentEvent(wc, { kind: 'click' })
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
@@ -206,7 +261,7 @@ export async function clickRef(wc: WebContents, ref: number, who: string, confir
 }
 
 /** What happened to a file given to an input: it took the file, or why it did not. */
-export type UploadOutcome = 'attached' | 'gone' | 'not-a-file-input' | 'not-attached'
+export type UploadOutcome = 'attached' | 'not-a-file-input' | 'not-attached'
 
 /**
  * Sets a file on a file input by ref, with no picker. The debugger sets it on the node itself, so an
@@ -221,14 +276,7 @@ export async function uploadFile(
 ): Promise<UploadOutcome> {
   const outcome = await withCdp(wc, async (send): Promise<UploadOutcome> => {
     await send('DOM.enable')
-    let objectId: string
-    try {
-      const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
-      objectId = object.objectId
-    } catch {
-      // The debugger refuses a node id that no longer exists in the page.
-      return 'gone'
-    }
+    const objectId = await elementOf(send, ref)
     const isFileInput = 'function(){return this instanceof HTMLInputElement && this.type === "file"}'
     if ((await callOn(send, objectId, isFileInput)) !== true) return 'not-a-file-input'
     // A hidden input has no box, and the pointer only decorates the action.
@@ -283,9 +331,9 @@ export async function typeRef(
     await send('DOM.scrollIntoViewIfNeeded', { backendNodeId: ref }).catch(() => undefined)
     const point = await boxCenter(send, ref).catch(() => null)
     if (point) await showPointer(wc, point, who)
-    const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
+    const objectId = await elementOf(send, ref)
     await confirm(send)
-    if ((await callOn(send, object.objectId, FOCUS_AND_SELECT)) !== true) return false
+    if ((await callOn(send, objectId, FOCUS_AND_SELECT)) !== true) return false
     emitAgentEvent(wc, { kind: 'type' })
     await send('Input.insertText', { text })
     if (submit) {

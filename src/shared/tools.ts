@@ -36,7 +36,7 @@ export const TOOLS = {
     input: { tabId, url: z.string().min(1).describe('http or https URL') }
   },
   read_page: {
-    description: 'Outline of the page: links, buttons, fields and headings, each with a stable ref.',
+    description: 'Outline of the page: links, buttons, fields and headings, each with a ref. A ref works until the tab loads another page.',
     input: { tabId }
   },
   get_page_text: {
@@ -62,7 +62,7 @@ export const TOOLS = {
     input: { tabId, errorsOnly: z.boolean().optional() }
   },
   click: {
-    description: 'Click an element by ref. Returns the page state after the click.',
+    description: 'Click an element by ref. Returns the page state after the click. It does nothing when something covers the element, and names the cover.',
     input: { tabId, ref }
   },
   type: {
@@ -170,8 +170,9 @@ export const TOOLS = {
     input: { name: z.string().min(1).max(40), step: z.number().int().min(1).max(100) }
   },
   action_status: {
-    description: 'Result of an earlier call by its action ID. Use it after a dropped connection.',
-    input: { actionId: z.string().min(1) }
+    description:
+      'What happened to earlier actions. With no actionId it gives the last clicks, typing and other input of this session, each with a state: started, done, failed or unknown. Call it after a dropped connection, before you repeat an action. snowy forgets them when it restarts.',
+    input: { actionId: z.string().min(1).optional().describe('Gives the result of that one call') }
   }
 } satisfies Record<string, ToolDef>
 

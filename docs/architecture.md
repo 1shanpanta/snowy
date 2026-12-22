@@ -71,7 +71,7 @@ agent --(MCP stdio or shell)--> snowy command --(Unix socket)--> agent server in
 - Messages are one JSON object per line. A line over 1 MB is refused.
 - `snowy connect <client>` shows a card. After Allow, the client gets a 32-byte key. snowy stores only the SHA-256 hash. The key file is in `clients/<client>.key` with mode 0600. The grant lasts 12 hours. When the grant ends, its open connections close.
 - A stop, for one agent or for all, is saved. It holds after a restart until the user presses Resume.
-- A later connection sends `hello {client, key, session}`. The session id is optional.
+- A later connection sends `hello {client, key, session}`. The session id is optional. A connection takes one `hello`.
 - A session sees only tabs it opened in its granted spaces, and tabs the user shared with its client.
 - `console_log` and `network_log` give only what a page did while the client could use the tab. The logs stay in memory.
 - The tabs a session opened and its write windows are its own. The grant, stop, revoke, shared tabs, site limits and denial cooldown belong to the client. The sessions of a client show one write card at a time for the same thing.
@@ -136,6 +136,12 @@ flowchart TD
 2. **Write gate** (`gate.ts`). The first write on a host shows a card. The user must press and hold for 600 ms. Then the agent may write on that exact host for 10 minutes. Every other host stays read-only until the user allows it too. Ports of localhost are one host. A deny blocks new questions for all ordinary hosts for 30 seconds.
 3. **Guarded sites** (`sites.ts`). Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID have their own gate for each site. A window on one site does not reach another.
 4. **Pacer** (`pacer.ts`). A random pause before each write, and a limit for each minute. Normal sites: 0.3 to 0.9 s and 30 a minute. Guarded sites: 1.5 to 4 s and 8 a minute.
+
+A write lands on the element the agent chose, or nowhere:
+
+- A ref belongs to the page it was read from (`refs.ts`). After a load, a reload or a move to another site, the old ref is refused.
+- Right before a click, snowy looks at the click point. It clicks only the element itself, something inside it, or its label. The error names what covers it.
+- snowy records each write before it runs (`session.ts`). After a dropped connection, `action_status` with no ID tells the session what its last writes did.
 
 `new_tab` and `navigate` show a card when the address has a query, a hash, a user name, a password or a path over 200 characters, and the agent has read something from another site. Pages on this machine are free. An allow covers that host for the session for 10 minutes, and a deny quiets all hosts for 30 seconds. An open write window covers links to its own host only, and a guarded site always asks.
 

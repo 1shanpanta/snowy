@@ -31,7 +31,9 @@
 | `server.ts` | Socket server. Pairing, grants, per-client state, kill switch, per-agent stop. |
 | `tools.ts` | Runs one tool call. Defines `Host`, the app functions a tool may use. |
 | `cdp.ts` | Chrome debugger calls: outline, text, click, type, screenshot. |
-| `outline.ts` | Turns the accessibility tree into a list of refs. |
+| `outline.ts` | Turns the accessibility tree into a list of elements. |
+| `refs.ts` | Gives each element a ref that no later page of the tab uses again. |
+| `tool-error.ts` | The error an agent can read. |
 | `gate.ts` | The 10 minute write window. |
 | `action-log.ts` | What each agent did, in memory. Keeps no typed text and no URL query. |
 | `sites.ts` | The list of guarded sites. |
@@ -40,7 +42,7 @@
 | `grants.ts` | Grants with hashed keys. |
 | `stops.ts` | Reads what the user stopped before the last quit. |
 | `page-log.ts` | Console messages and requests of each page. An agent reads only those from a time it could use the tab. |
-| `session.ts` | One connection: its profiles, the tabs of its session and the shared tabs. |
+| `session.ts` | One connection: its profiles, the tabs of its session, the shared tabs and its last writes. |
 | `pointer.ts` | Events for the pointer overlay. |
 | `inbox.ts`, `selector.ts` | What the user sent to an agent, and the CSS selector of a picked element. |
 | `signin.ts`, `waits.ts` | Login page detection and the "waiting on you" state. |
