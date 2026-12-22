@@ -33,6 +33,7 @@
 | `cdp.ts` | Chrome debugger calls: outline, text, click, type, screenshot. |
 | `outline.ts` | Turns the accessibility tree into a list of refs. |
 | `gate.ts` | The 10 minute write window. |
+| `action-log.ts` | What each agent did, in memory. Keeps no typed text and no URL query. |
 | `sites.ts` | The list of guarded sites. |
 | `pacer.ts` | Random pause and per-minute limit. |
 | `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
@@ -67,6 +68,7 @@
 | --- | --- |
 | `App.tsx` | Sidebar, spaces, tabs, toolbar. |
 | `Home.tsx` | Agents, questions, the Review queue and recipe progress. |
+| `Activity.tsx` | The list of what the agents did, on Home. |
 | `ReviewQueue.tsx`, `RecipeRuns.tsx` | The two Home lists. |
 | `QuestionText.tsx` | The text of a question card. |
 | `CommandLine.tsx` | A terminal command to copy, and the Copy button that question cards use too. |

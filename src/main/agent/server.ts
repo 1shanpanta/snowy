@@ -6,10 +6,12 @@ import { z } from 'zod'
 import { isTool, TOOLS, type ToolName, type WireRequest, type WireResponse } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
+import type { ActivityEntry } from '../../shared/activity'
 import { clip } from '../../shared/clip'
 import { localPort } from '../../shared/local'
 import { CWD_MAX, lineSplitter, MAX_LINE } from '../../shared/socket'
 import type { AgentInfo, Question, Reply } from '../../shared/types'
+import { ActionLog } from './action-log'
 import { type Attachment, type AttachResult, AttachmentStore } from './attachments'
 import { newTurns, type Turns, Unanswered, WRITE_WINDOW_MS, WriteGate } from './gate'
 import { CLIENT_NAME, type GrantStore } from './grants'
@@ -220,6 +222,10 @@ export type AgentServer = {
   mentions(): Mention[]
   /** Where each agent is in each recipe it reported. */
   recipeRuns(): RecipeRun[]
+  /** What the agents did, newest first. */
+  activity(count?: number): ActivityEntry[]
+  /** How many actions were ever logged. */
+  activityTotal(): number
   answer(id: string, reply: Reply): boolean
   /**
    * Puts something the user sent in an agent's inbox. False when the agent has no access to the
@@ -237,6 +243,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const waits = new WaitBoard(() => deps.onChange())
   const mentions = new MentionBoard(() => deps.onChange())
   const runs = new RecipeRuns(() => deps.onChange())
+  const actions = new ActionLog(() => deps.onChange())
   /** `steps` holds one line per call that runs, the newest last. */
   const activity = new Map<string, { steps: string[]; lastAt: number }>()
   // Home lists only agents with a grant, so a stop with no grant left could never be resumed.
@@ -447,16 +454,19 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         if (gone.aborted) throw new Unanswered()
         return allowed
       }
-      const requireWrite: RequireWrite = (describe, guard) =>
-        gateFor(guard ? `site ${guard}` : 'tabs').require(async () => {
+      let approval: ActivityEntry['approval']
+      const requireWrite: RequireWrite = async (describe, guard) => {
+        approval = await gateFor(guard ? `site ${guard}` : 'tabs').require(async () => {
           const what = await describe()
           const sites = guard ? [guard] : tabSites(deps.host.tabs(current.tabs))
           return approve({ what, sites, guard, device: null, from: null })
         })
-      const requireDevice: RequireDevice = (what, device) =>
-        gateFor(`device ${device.id}`).require(() =>
+      }
+      const requireDevice: RequireDevice = async (what, device) => {
+        approval = await gateFor(`device ${device.id}`).require(() =>
           approve({ what, sites: [], guard: null, device: device.name, from: null })
         )
+      }
       /** Asks before a link can carry what the agent read to another site. */
       const requireOpen = async (url: string): Promise<void> => {
         if (localPort(url) !== null || !carriesData(url)) return
@@ -464,9 +474,12 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         const from = [...state.read].filter((site) => site !== host).reverse()
         if (from.length === 0) return
         // With a write window the agent can already type into an ordinary site.
-        if (!guard && session.gates.get('tabs')?.open) return
+        if (!guard && session.gates.get('tabs')?.open) {
+          approval = 'window'
+          return
+        }
         // One queue for all hosts, so a denial cannot be dodged with another host.
-        await gateFor(`open ${host}`, 'open').require(() =>
+        approval = await gateFor(`open ${host}`, 'open').require(() =>
           approve({ what: url, sites: [host], guard: null, device: null, from })
         )
         stillGranted()
@@ -482,12 +495,14 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         try {
           const value = await deps.askSecret({ client: current.client, ...field }, gone)
           if (value === null && !gone.aborted) state.secretCancelledAt = Date.now()
+          if (value !== null) approval = 'card'
           stillGranted()
           return value
         } finally {
           state.secretOpen = false
         }
       }
+      const record = actions.begin(current, request.tool, args.data, deps.host)
       const step = stepText(request.tool, args.data)
       const steps = note(current.client)
       steps.push(step)
@@ -496,6 +511,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       const tabUrl = () => (current.allows(tabId) ? deps.host.tabs([tabId])[0]?.url : undefined)
       noteRead(state.read, request.tool, tabUrl())
       let result: unknown
+      let failure: string | undefined
       try {
         result = await callTool(deps.host, current, state.results, request.tool, args.data, {
           requireWrite,
@@ -523,7 +539,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         })
         // Both, because the page can move or close while the call runs.
         noteRead(state.read, request.tool, tabUrl(), result)
+      } catch (error) {
+        failure = error instanceof ToolError ? error.message : 'Internal error'
+        throw error
       } finally {
+        record({ approval, error: failure, result })
         steps.splice(steps.indexOf(step), 1)
         // A revoked client has no activity left to update.
         if (activity.get(current.client)?.steps === steps) note(current.client)
@@ -673,6 +693,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         questions: () => board.list(),
         mentions: () => mentions.list(),
         recipeRuns: () => runs.list(),
+        activity: (count) => actions.list(count),
+        activityTotal: () => actions.total,
         answer: (id, reply) => board.answer(id, reply),
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {

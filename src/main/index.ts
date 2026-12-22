@@ -241,6 +241,7 @@ const appState = (): AppState => ({
   toast: downloads.toast(),
   mentions: openableMentions(),
   recipeRuns: agentServer?.recipeRuns() ?? [],
+  activity: agentServer?.activityTotal() ?? 0,
   recording: recorder.state()
 })
 
@@ -703,6 +704,21 @@ function syncThrottling(): void {
   }
 }
 
+/** Writes the whole activity log to a file the user picks. */
+async function saveActivity(): Promise<void> {
+  // en-CA writes a date as YYYY-MM-DD, in local time.
+  const day = new Intl.DateTimeFormat('en-CA').format(new Date())
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: join(downloadsDir(), `snowy-activity-${day}.json`)
+  })
+  if (canceled || !filePath) return
+  try {
+    writeFileAtomic(filePath, JSON.stringify(agentServer?.activity() ?? [], null, 2))
+  } catch (error) {
+    notify(`Could not save the activity: ${(error as Error).message}`)
+  }
+}
+
 const fromChrome = (e: { sender: WebContents }) => e.sender === win.webContents
 
 /** Listens to the window UI only. An event from any other page is dropped. */
@@ -1090,6 +1106,8 @@ function wireIpc(): void {
     const mention = openableMentions().find((m) => m.id === id)
     if (mention) openMention(mention)
   })
+  ipcMain.handle('activity', (e) => (fromChrome(e) ? (agentServer?.activity(50) ?? []) : []))
+  onChrome('activity-save', saveActivity)
   onChrome('agent-stop', (client, stop) => {
     if (isStr(client) && typeof stop === 'boolean') agentServer?.setClientStopped(client, stop)
   })

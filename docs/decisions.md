@@ -42,3 +42,4 @@ A decision stays here until it changes. A change adds one line that says what ch
 | An approval on a guarded site covers that site for up to 10 minutes, not one write. | The documents said one approval for each write, but the app never did that. The app stays as it is. |
 | A recording is an MP4 with H.264, not a WebM. | Finder shows no preview of a WebM, and QuickTime cannot play it. |
 | `new_tab` and `navigate` ask before a link with data goes to a site the agent did not read it from. | A page can trick an agent into sending what it read elsewhere. |
+| Home shows a log of what each agent did. It replaces "No action log". The log stays in memory. | After a mistake the user needs to see what the agent did and whether they allowed it. |
