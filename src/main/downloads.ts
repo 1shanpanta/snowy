@@ -85,7 +85,7 @@ export class Downloads {
     let path: string
     try {
       mkdirSync(dir, { recursive: true })
-      const taken = (p: string) => this.reserved.has(p.toLowerCase()) ||existsSync(p) || (isMedia && existsSync(sidecarPath(p)))
+      const taken = (p: string) => this.reserved.has(p.toLowerCase()) || existsSync(p) || (isMedia && existsSync(sidecarPath(p)))
       path = uniquePath(dir, safeFileName(item.getFilename()), taken)
     } catch (error) {
       // No save path would open a Save As dialog, which takes focus.
