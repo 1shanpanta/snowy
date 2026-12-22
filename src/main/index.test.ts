@@ -376,6 +376,26 @@ it('tells the window which space to use when no tab is open', async () => {
   expect(state()).toMatchObject({ activeTabId: null, activeProfileId: 'work' })
 })
 
+it('lists every open tab in the command bar, with a long address cut', async () => {
+  const many = Array.from({ length: 70 }, (_, i) => saved(`t${i}`, `https://site${i}.com/${'x'.repeat(1000)}`))
+  putTabs(...many)
+  await start()
+  fake.appMenu
+    .find((menu) => menu.label === 'File')
+    .submenu.find((item: any) => item.label === 'Command Bar')
+    .click()
+  const { tabs } = JSON.parse(fake.windows.at(-1).query.data)
+  expect(tabs).toHaveLength(70)
+  expect(tabs[0].url.length).toBeLessThan(1000)
+})
+
+it('does not offer to delete the last space', async () => {
+  put('spaces.json', [{ id: 'personal', name: 'Personal' }])
+  await start()
+  ipc('space-menu', 'personal')
+  expect(fake.menus.at(-1)[0].enabled).toBe(false)
+})
+
 describe('deleted spaces', () => {
   it('stays deleted, and its id stays taken, when snowy quits during the wipe', async () => {
     await start()

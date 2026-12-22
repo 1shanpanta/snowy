@@ -568,10 +568,15 @@ function togglePalette(): void {
   const snapshot = store.snapshot()
   const names = Object.fromEntries(snapshot.profiles.map((profile) => [profile.id, profile.name]))
   const recent = (id: string) => (id === store.activeId ? Infinity : (lastActive.get(id) ?? 0))
+  // The list goes to the command bar in its address, so each title and address is cut to keep that loadable.
   const tabs = snapshot.tabs
     .toSorted((a, b) => recent(b.id) - recent(a.id))
-    .slice(0, 60)
-    .map((tab) => ({ id: tab.id, title: tab.title, url: tab.url, profile: names[tab.profileId] ?? tab.profileId }))
+    .map((tab) => ({
+      id: tab.id,
+      title: tab.title.slice(0, 200),
+      url: tab.url.slice(0, 300),
+      profile: names[tab.profileId] ?? tab.profileId
+    }))
   const available = availableCommands({
     canReopen: (snapshot.closedCount[store.activeProfileId()] ?? 0) > 0,
     canOpenLast: openableMentions().length > 0,
@@ -794,7 +799,8 @@ function wireSpacesIpc(): void {
   })
   ipcMain.on('space-menu', (e, id) => {
     if (!fromChrome(e) || !isStr(id)) return
-    Menu.buildFromTemplate([{ label: 'Delete space...', click: () => void deleteSpace(id) }]).popup({ window: win })
+    const enabled = store.snapshot().profiles.length > 1
+    Menu.buildFromTemplate([{ label: 'Delete space...', enabled, click: () => void deleteSpace(id) }]).popup({ window: win })
   })
 }
 
