@@ -188,7 +188,9 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const runs = new RecipeRuns(() => deps.onChange())
   /** `steps` holds one line per call that runs, the newest last. */
   const activity = new Map<string, { steps: string[]; lastAt: number }>()
-  const stopped = new Set(deps.stops.clients)
+  // Home lists only agents with a grant, so a stop with no grant left could never be resumed.
+  const known = new Set(deps.grants.list().map((grant) => grant.client))
+  const stopped = new Set(deps.stops.clients.filter((client) => known.has(client)))
   const saveStops = () => deps.saveStops({ paused, clients: [...stopped] })
   const inbox = new Inbox()
   const attachments = new AttachmentStore()

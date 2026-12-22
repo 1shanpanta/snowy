@@ -180,6 +180,12 @@ describe('a stop and a restart of the app', () => {
     expect(rig.agents.agents()).toMatchObject([{ client: 'bot', stopped: true }])
   })
 
+  it('lets an agent pair again when its grant is gone but its stop was still saved', async () => {
+    saved = { paused: false, clients: ['bot'] }
+    await restart()
+    expect(await hello(await rig.connect('bot'))).toMatchObject({ ok: true })
+  })
+
   it('forgets the stop of a revoked agent', async () => {
     await rig.connect('bot')
     rig.agents.setClientStopped('bot', true)
