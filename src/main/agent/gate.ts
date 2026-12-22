@@ -31,9 +31,14 @@ export class WriteGate {
     private turns: Turns = newTurns()
   ) {}
 
+  /** True while an approval still lasts. */
+  get open(): boolean {
+    return this.now() < this.until
+  }
+
   /** `ask` throws when the question was never answered. That is not a denial. */
   async require(ask: () => Promise<boolean>): Promise<void> {
-    if (this.now() < this.until) return
+    if (this.open) return
     this.refuseAfterDenial()
     if (this.asking) {
       // Another call's question. When its connection goes, this call asks for itself.

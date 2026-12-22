@@ -77,6 +77,7 @@ async function upload(
       asked.push(await describe())
       if (deny) throw new ToolError('The user denied this action.')
     },
+    requireOpen: async () => undefined,
     requireDevice: async () => undefined,
     pace: async () => undefined,
     askUser: async () => ({ kind: 'none', text: '' }),

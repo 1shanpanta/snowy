@@ -11,6 +11,15 @@ const GUARDED: { label: string; domains: string[] }[] = [
 
 export type SiteFacts = { host: string; guard: string | null }
 
+/**
+ * Whether an address hands its site more than the name of a page. A short path never counts: commit hashes
+ * and document ids would ask all the time.
+ */
+export function carriesData(url: string): boolean {
+  const { search, hash, username, password, pathname } = new URL(url)
+  return Boolean(search || hash || username || password) || pathname.length > 200
+}
+
 /** The host of a page and, when the site is guarded, its name. A URL that does not parse has no host. */
 export function siteFacts(url: string): SiteFacts {
   let host = ''

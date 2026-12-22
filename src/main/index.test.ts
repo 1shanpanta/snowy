@@ -415,7 +415,7 @@ describe('closing the main window', () => {
   it('quits, even with an approval card open', async () => {
     await start()
     void (server.deps as ServerDeps).confirmWrite(
-      { client: 'bot', what: 'Click', sites: [], minutes: 10, guard: null, device: null },
+      { client: 'bot', what: 'Click', sites: [], minutes: 10, guard: null, device: null, from: null },
       new AbortController().signal
     )
     main().destroy()

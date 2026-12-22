@@ -77,6 +77,8 @@ export type Attached = { list(): Attachment[]; find(name: string): Attachment | 
 /** What a tool call may ask of the app: the user's permission to write, and the user's answer to a question. */
 export type Hooks = {
   requireWrite: RequireWrite
+  /** Called before an address loads. It resolves at once when nothing needs the user, and throws on a no. */
+  requireOpen: (url: string) => Promise<void>
   attachments: Attached
   /** Called before any use of a device, a read too. The approval covers that device only. */
   requireDevice: RequireDevice
@@ -162,7 +164,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, requireDevice, pace, askUser, beginWait, gone, askSecret, takeInbox, mention, recipes, attachments }: Hooks
+  { requireWrite, requireOpen, requireDevice, pace, askUser, beginWait, gone, askSecret, takeInbox, mention, recipes, attachments }: Hooks
 ): Promise<unknown> {
   const allowedTab = (): string => {
     const id = String(args['tabId'])
@@ -219,7 +221,10 @@ export async function callTool(
           `Profile "${profile}" is not in this grant. The user can run: snowy connect ${session.client} --profiles ${profile}`
         )
       }
-      const id = host.newTab(profile, webUrl(String(args['url'])), session.client)
+      const url = webUrl(String(args['url']))
+      await requireOpen(url)
+      if (gone.aborted || !session.profiles.has(profile)) throw new ToolError('The user ended the access. Nothing was done.')
+      const id = host.newTab(profile, url, session.client)
       if (!id) throw new ToolError('Could not open the tab.')
       session.scope.add(id)
       return { tabId: id }
@@ -235,8 +240,13 @@ export async function callTool(
       return { closed: true }
     }
     case 'navigate': {
+      const { id } = tabArg()
+      const url = webUrl(String(args['url']))
+      await requireOpen(url)
+      stillAllowed(id)
+      // Again, because the user can close the tab while the card waits.
       const { wc } = tabArg()
-      await navigateAndWait(wc, webUrl(String(args['url'])))
+      await navigateAndWait(wc, url)
       return { url: wc.getURL(), title: wc.getTitle() }
     }
     case 'read_page': {
