@@ -51,7 +51,7 @@ flowchart LR
 ## State flow
 
 1. Main holds the state in `TabStore` (`src/main/store.ts`). It has no Electron imports, so tests run it alone.
-2. Main sends `AppState` to the window on every change (`emit()` in `src/main/index.ts`).
+2. Main sends `AppState` to the window on a change (`emit()` in `src/main/index.ts`), at most once a frame (`per-frame.ts`).
 3. The window sends small events back through the preload API (`window.snowy`).
 4. Main checks the sender and the arguments of every event before it acts.
 

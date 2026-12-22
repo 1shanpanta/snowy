@@ -183,6 +183,19 @@ describe('a page that calls window.close()', () => {
   })
 })
 
+it('sends one state for many changes in one frame', async () => {
+  putTabs(saved('a', A))
+  await start()
+  ipc('activate', 'a')
+  vi.advanceTimersByTime(100)
+  const states = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'state')
+  const before = states().length
+  for (let n = 0; n < 50; n++) viewOn(A).webContents.emit('page-title-updated', {}, `Title ${n}`)
+  vi.advanceTimersByTime(100)
+  expect(states().length - before).toBe(2)
+  expect(states().at(-1)[1].tabs[0].title).toBe('Title 49')
+})
+
 describe('a tab of the user that an agent works in', () => {
   it('does not fall asleep right after the agent reads it', async () => {
     putTabs(saved('a', A), saved('b', B))

@@ -39,6 +39,7 @@ import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
 import { wireFileMenu } from './file-menu'
 import { lookupLocal } from './local'
+import { perFrame } from './per-frame'
 import { guardPermissions } from './permissions'
 import { createTabSaver, readTabs, setAside, writeFileAtomic } from './persist'
 import { plain } from './plain'
@@ -224,12 +225,17 @@ function openableMentions(): Mention[] {
   return (agentServer?.mentions() ?? []).filter((mention) => spaces.has(mention.profile))
 }
 
+// A page can change its title or address hundreds of times a second, and each state is a full copy.
+const sendState = perFrame(() => {
+  if (!win.isDestroyed()) win.webContents.send('state', appState())
+})
+
 function emit(): void {
   tabSaver.schedule()
   // Inspect mode belongs to one tab. Leaving that tab, or covering it, ends it.
   const inspected = inspector.tabId()
   if (inspected && (covered() || store.activeId !== inspected)) return inspector.end()
-  if (!win.isDestroyed()) win.webContents.send('state', appState())
+  sendState()
 }
 
 /** Once the user has picked, the note field needs the keyboard, so the window UI takes it back from the page. */
