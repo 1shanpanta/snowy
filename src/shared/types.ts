@@ -51,6 +51,8 @@ export type AgentInfo = {
   client: string
   profiles: string[]
   connected: boolean
+  /** Session ids that are connected now. */
+  sessions: number
   step: string | null
   tabs: number
   lastAt: number

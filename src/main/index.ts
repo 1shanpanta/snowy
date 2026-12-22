@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, WebContentsView, type Rectangle, type Size, type WebContents } from 'electron'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
@@ -51,7 +51,10 @@ import { CLOSED_LIMIT, TabStore } from './store'
 
 const SIDEBAR_W = 240
 const TOOLBAR_H = 48
+/** The size of an agent's tab until the user opens it. */
+const AGENT_VIEWPORT = { width: 1280, height: 800 }
 const SLEEP_AFTER_MS = 10 * 60_000
+const WORKING_MS = 5 * 60_000
 const BACKGROUND_START = process.argv.includes('--background')
 
 // macOS stops painting a window that other windows fully cover, and then no page can be captured.
@@ -294,25 +297,34 @@ function sendInspected(note: string): void {
 /** True while Home or Devices covers the page area. */
 const covered = (): boolean => homeOpen || devicesOpen
 
+function pageArea(): Rectangle {
+  const { width, height } = win.getContentBounds()
+  return { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
+}
+
+/** Left of the window, out of sight. */
+const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: TOOLBAR_H, width, height })
+
 /**
  * The active tab fills the page area, unless Home is open. An agent tab stays visible but sits
  * left of the window, because Chromium drops mouse input for a hidden view. Other tabs are hidden.
+ * A parked view keeps its size: Chromium gives its page no new size until it is on screen again.
  */
 function layout(): void {
-  const { width, height } = win.getContentBounds()
-  const shown = { x: SIDEBAR_W, y: TOOLBAR_H, width: width - SIDEBAR_W, height: height - TOOLBAR_H }
-  const parked = { ...shown, x: -shown.width - 200 }
+  const shown = pageArea()
   for (const [id, view] of views) {
     const front = id === store.activeId && !covered()
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
-    view.setBounds(front ? shown : parked)
+    view.setBounds(front ? shown : parked(view.getBounds()))
   }
   placeOverlay()
 }
 
 const watchedAgentTab = (): WebContentsView | undefined => {
   const active = store.activeId ? store.get(store.activeId) : undefined
+  // A hidden or minimized window has no viewer, so an agent click does not wait for the pointer glide.
+  if (win.isDestroyed() || !win.isVisible()) return undefined
   return !covered() && active && active.owner !== null ? views.get(active.id) : undefined
 }
 
@@ -328,6 +340,7 @@ function onAgentsChanged(): void {
   app.dock?.setBadge(count > 0 ? String(count) : '')
   if (count > seenAttention) app.dock?.bounce('informational')
   seenAttention = count
+  syncThrottling()
   emit()
 }
 
@@ -428,9 +441,12 @@ function ensureView(id: string): WebContentsView | undefined {
     win.contentView.removeChildView(view)
     closeTab(id)
   })
+  // Before the view is added: later, a view that is hidden or parked gives its page no size.
+  view.setBounds(parked(tab.owner === null ? pageArea() : AGENT_VIEWPORT))
   win.contentView.addChildView(view)
   views.set(id, view)
   store.update(id, { sleeping: false })
+  syncThrottling()
   layout()
   void wc.loadURL(tab.url).catch(() => undefined)
   return view
@@ -524,7 +540,21 @@ function sleepIdleTabs(): void {
     store.update(id, { sleeping: true })
     changed = true
   }
+  // An expired grant fires no event.
+  syncThrottling()
   if (changed) emit()
+}
+
+/** A tab of the user runs at full speed while an agent that has it can use it. */
+function syncThrottling(): void {
+  const able = new Set(agentsStopped ? [] : agentServer?.agents().filter((a) => !a.stopped).map((a) => a.client))
+  for (const [id, view] of views) {
+    const wc = view.webContents
+    // A view has no page while snowy quits.
+    if (!wc || store.get(id)?.owner !== null) continue
+    const throttled = !agentServer?.sharedWith(id).some((client) => able.has(client))
+    if (wc.backgroundThrottling !== throttled) wc.backgroundThrottling = throttled
+  }
 }
 
 const isStr = (value: unknown): value is string => typeof value === 'string'
@@ -849,7 +879,9 @@ function wireIpc(): void {
     attached: (client) => agentServer?.attached(client).length ?? 0,
     attach: (client, file) => agentServer?.attach(client, file) ?? { ok: false, error: 'snowy is not ready.' },
     confirm: (data) => askUser(data, new AbortController().signal),
-    openUrl: openUrlTab
+    openUrl: openUrlTab,
+    page: () => (covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents),
+    notify
   })
   wireTabMenu()
   wireSpacesIpc()
@@ -979,11 +1011,53 @@ function wireIpc(): void {
   }
 }
 
+/** An agent thinks or runs other tools between two calls, so a recent call counts as work. */
+function workingAgents(): string[] {
+  const agents = agentsStopped ? [] : (agentServer?.agents() ?? [])
+  return agents.filter((a) => !a.stopped && (a.step || Date.now() - a.lastAt < WORKING_MS)).map((a) => a.client)
+}
+
+let askingToQuit = false
+
+/** Cmd+Q. Only the menu asks, so a logout or a kill signal never waits for an answer. */
+async function quitFromMenu(): Promise<void> {
+  if (askingToQuit) return
+  const names = workingAgents()
+  if (names.length === 0) return app.quit()
+  askingToQuit = true
+  if (win.isMinimized()) win.restore()
+  // Not the sync call, which would stop the agents while the question is open.
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: `${names.length === 1 ? names[0] : `${names.length} agents`} may still be working. Quit anyway?`,
+    detail: 'Quitting closes the tabs that agents opened and stops their work in snowy.',
+    buttons: ['Keep Working', 'Quit'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  askingToQuit = false
+  if (response === 1) app.quit()
+}
+
 function buildMenu(): void {
   menuRecording = recorder.state() !== null
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: 'appMenu' },
+      {
+        label: app.name,
+        // The entries of Electron's appMenu role, with a Quit that asks first.
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          { role: 'services' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { label: `Quit ${app.name}`, accelerator: 'Cmd+Q', click: () => void quitFromMenu() }
+        ]
+      },
       {
         label: 'File',
         submenu: [
@@ -1030,6 +1104,7 @@ function buildMenu(): void {
 function setAgentsStopped(stopped: boolean): void {
   agentsStopped = stopped
   buildMenu()
+  syncThrottling()
   emit()
   // Last, because it throws when the stop cannot be saved, after it has cut the agents.
   agentServer?.setPaused(stopped)
@@ -1065,6 +1140,43 @@ function startUpdateChecks(): void {
   setInterval(() => void checkForUpdate(), UPDATE_EVERY_MS)
 }
 
+/** A shell agent has no connection between calls, so a recent call counts too. */
+function agentInUse(): boolean {
+  if (agentsStopped) return false
+  const agents = agentServer?.agents() ?? []
+  return agents.some((a) => !a.stopped && (a.connected || Date.now() - a.lastAt < SLEEP_AFTER_MS))
+}
+
+let leavingFullScreen = false
+
+/** Hides the window in place of a close, so agents go on. */
+function hideWindow(): void {
+  if (leavingFullScreen) return
+  // Hiding a full-screen window leaves a black Space behind.
+  if (win.isFullScreen()) {
+    leavingFullScreen = true
+    win.once('leave-full-screen', () => {
+      leavingFullScreen = false
+      if (!quitting) hideWindow()
+    })
+    win.setFullScreen(false)
+    return
+  }
+  void recorder.stop()
+  // The simulator capture would run for nobody.
+  if (devicesOpen) {
+    devicesOpen = false
+    homeOpen = true
+    devices.stop()
+    refresh()
+  }
+  win.hide()
+  // The app in front before comes back, and no menu shortcut acts on a window nobody sees.
+  app.hide()
+  // Set only now: a --background start must not take focus.
+  app.once('did-become-active', () => win.show())
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     show: false,
@@ -1084,13 +1196,20 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
-  // An open card or the hidden recording window would keep snowy running with no window.
+  win.on('close', (event) => {
+    if (quitting || !agentInUse()) return
+    event.preventDefault()
+    hideWindow()
+  })
+  // An open card or the hidden recording window would keep snowy running after its window is gone.
   // before-quit saves a recording first.
   win.on('closed', () => app.quit())
   // A reload drops the panel without telling main, so the capture must not keep running.
   win.webContents.on('did-start-loading', () => devices.stop())
   overlay = new Overlay(win)
   win.on('move', placeOverlay)
+  win.on('hide', placeOverlay)
+  win.on('show', placeOverlay)
   setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
   onAgentEvent((wcId, event) => {
     if (event.kind === 'busy') {

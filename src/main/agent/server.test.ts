@@ -35,7 +35,6 @@ class FakePage extends EventEmitter {
     detach: () => undefined,
     isAttached: () => true,
     sendCommand: async (method: string, params?: { text?: string }): Promise<unknown> => {
-      if (method === 'Runtime.evaluate') return { result: { value: 1280 } }
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: '1' } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: 'field' } }
       if (method === 'Runtime.callFunctionOn') return { result: { value: this.fieldFocusable } }

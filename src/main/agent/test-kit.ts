@@ -62,6 +62,7 @@ export class FakePage extends EventEmitter {
   writes: { method: string; url: string }[] = []
   calls: { method: string; params: Record<string, unknown> | undefined }[] = []
   scrollY = 0
+  screenScale = 1
   outlineDelay = 0
   isDestroyed = () => false
   isLoading = () => false
@@ -97,15 +98,14 @@ export class FakePage extends EventEmitter {
       }
       if (method === 'Runtime.evaluate') {
         const editable = [...this.fields.values()].filter((f) => f.isContentEditable).map((f) => f.text)
-        const wantsText = String(params?.['expression']).includes('innerText')
-        return { result: { value: wantsText ? ['Page text', ...editable].join('\n') : 1280 } }
+        return { result: { value: ['Page text', ...editable].join('\n') } }
       }
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: String(this.loaderId) } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }
       if (method === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
       if (method === 'Page.getLayoutMetrics') {
         const cssVisualViewport = { pageX: 0, pageY: this.scrollY, clientWidth: 1280, clientHeight: 800 }
-        return { cssVisualViewport }
+        return { visualViewport: { clientWidth: 1280 * this.screenScale }, cssVisualViewport }
       }
       if (method === 'Page.captureScreenshot') return { data: 'AAAA' }
       if (method === 'Runtime.callFunctionOn') {
@@ -180,7 +180,7 @@ export class Peer {
   }
 }
 
-export type FakeTab = { id: string; profile: string; owner: string | null }
+export type FakeTab = { id: string; profile: string; owner: string | null; url?: string }
 
 export class Rig {
   page = new FakePage()
@@ -188,6 +188,7 @@ export class Rig {
   tabs: FakeTab[] = [{ id: 'tab', profile: 'a', owner: null }]
   grants = new GrantStore()
   agents!: AgentServer
+  private opened = 0
   dir = mkdtempSync('/tmp/snowy-test-')
   path = join(this.dir, 'agent.sock')
 
@@ -199,7 +200,12 @@ export class Rig {
         const wanted = new Set(ids)
         return this.tabs
           .filter((tab) => wanted.has(tab.id))
-          .map((tab) => ({ ...tab, title: tab.id, url: this.page.url, sleeping: false }))
+          .map((tab) => ({ ...tab, title: tab.id, url: tab.url ?? this.page.url, sleeping: false }))
+      },
+      newTab: (profile: string, url: string, owner: string) => {
+        const id = `tab-${++this.opened}`
+        this.tabs.push({ id, profile, owner, url })
+        return id
       },
       // The same rule as the real host in src/main/index.ts.
       closeTab: (id: string) => {
@@ -236,9 +242,9 @@ export class Rig {
     return (granted.result as { key: string }).key
   }
 
-  async hello(client: string, key: string): Promise<Peer> {
+  async hello(client: string, key: string, session?: string): Promise<Peer> {
     const live = await Peer.open(this.path)
-    const response = await live.send('hello', { client, key })
+    const response = await live.send('hello', { client, key, session })
     if (!response.ok) throw new Error(response.error)
     return live
   }

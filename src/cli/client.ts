@@ -79,7 +79,10 @@ export class SnowyClient {
   /** The promise and not the socket, so calls that start together share one connection. */
   private opening: Promise<Socket> | null = null
 
-  constructor(private client: string) {}
+  constructor(
+    private client: string,
+    private session?: string
+  ) {}
 
   private open(): Promise<Socket> {
     this.opening ??= this.signIn().catch((error: unknown) => {
@@ -93,7 +96,7 @@ export class SnowyClient {
     // Read before the dial, so a missing key leaves no connection behind.
     const key = readKey(this.client)
     const socket = new Socket(await dial())
-    const hello = await socket.send('hello', { client: this.client, key })
+    const hello = await socket.send('hello', { client: this.client, key, session: this.session })
     if (!hello.ok) {
       socket.close()
       throw new Error(hello.error)

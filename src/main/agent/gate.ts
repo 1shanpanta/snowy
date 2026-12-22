@@ -11,22 +11,30 @@ export class Unanswered extends ToolError {
 }
 
 /**
- * One per client. After the user allows, the client may click and type until the window ends.
- * A denial blocks new questions for a short time, so a retrying agent cannot spam the user.
+ * What the sessions of one client share for one kind of question. Their cards take turns, and a denial
+ * covers them all, so a new session cannot ask again at once.
+ */
+export type Turns = { deniedAt: number; last?: Promise<unknown> }
+
+export const newTurns = (): Turns => ({ deniedAt: -Infinity })
+
+/**
+ * One per session and kind of question. After the user allows, the session may click and type until the
+ * window ends. A denial blocks new questions for a short time, so a retrying agent cannot spam the user.
  */
 export class WriteGate {
   private until = 0
-  private deniedAt = -Infinity
   private asking: Promise<void> | null = null
 
-  constructor(private now: () => number = Date.now) {}
+  constructor(
+    private now: () => number = Date.now,
+    private turns: Turns = newTurns()
+  ) {}
 
   /** `ask` throws when the question was never answered. That is not a denial. */
   async require(ask: () => Promise<boolean>): Promise<void> {
     if (this.now() < this.until) return
-    if (this.now() - this.deniedAt < DENY_COOLDOWN_MS) {
-      throw new ToolError('The user denied a moment ago. Do not ask again yet.')
-    }
+    this.refuseAfterDenial()
     if (this.asking) {
       // Another call's question. When its connection goes, this call asks for itself.
       return this.asking.catch((error: unknown) => {
@@ -34,15 +42,25 @@ export class WriteGate {
         return this.require(ask)
       })
     }
-    this.asking = this.run(ask).finally(() => {
+    const turn = this.turns.last ? this.turns.last.then(() => this.run(ask)) : this.run(ask)
+    this.turns.last = turn.catch(() => undefined)
+    this.asking = turn.finally(() => {
       this.asking = null
     })
     await this.asking
   }
 
+  private refuseAfterDenial(): void {
+    if (this.now() - this.turns.deniedAt < DENY_COOLDOWN_MS) {
+      throw new ToolError('The user denied a moment ago. Do not ask again yet.')
+    }
+  }
+
   private async run(ask: () => Promise<boolean>): Promise<void> {
+    // Again, because another session may have been denied while this one waited for its turn.
+    this.refuseAfterDenial()
     if (!(await ask())) {
-      this.deniedAt = this.now()
+      this.turns.deniedAt = this.now()
       throw new ToolError('The user denied this action.')
     }
     this.until = this.now() + WRITE_WINDOW_MS

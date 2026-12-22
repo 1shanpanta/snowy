@@ -1,13 +1,16 @@
-/** One connected agent. It can touch only the tabs in its scope, inside the profiles it was granted. */
+/** One connection of an agent session. It can touch only its `tabs`, inside the profiles it was granted. */
 export class AgentSession {
   private granted: Set<string>
 
   constructor(
+    /** The session id the agent sent, or '' for none. */
     readonly id: string,
     readonly client: string,
     profiles: Iterable<string>,
-    /** Shared across reconnects of one client, so a dropped connection does not orphan its tabs. */
-    readonly scope: Set<string> = new Set()
+    /** The tabs this session opened. Kept for its reconnects, so a dropped connection does not orphan them. */
+    readonly scope: Set<string> = new Set(),
+    /** The tabs the user shared with the client. One set for all its sessions. */
+    readonly shared: Set<string> = new Set()
   ) {
     this.granted = new Set(profiles)
   }
@@ -26,8 +29,12 @@ export class AgentSession {
     this.granted = new Set(profiles)
   }
 
+  get tabs(): Set<string> {
+    return new Set([...this.scope, ...this.shared])
+  }
+
   allows(tabId: string): boolean {
-    return this.scope.has(tabId)
+    return this.tabs.has(tabId)
   }
 }
 
