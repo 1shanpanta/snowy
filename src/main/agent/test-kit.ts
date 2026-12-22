@@ -65,6 +65,9 @@ export class FakePage extends EventEmitter {
   focused: FakeField | null = null
   /** The page text before the editable boxes. */
   text = 'Page text'
+  /** The page text a person cannot see, and the node ids of such elements. */
+  hiddenText = ''
+  hiddenNodes: number[] = []
   /** What lies on top of every field. */
   cover: object | null = null
   /** Every call that changes the page, with the address it landed on. */
@@ -114,12 +117,20 @@ export class FakePage extends EventEmitter {
       if (['Input.insertText', 'DOM.setFileInputFiles'].includes(method) || params?.['type'] === 'mousePressed') {
         this.writes.push({ method, url: this.url })
       }
+      // The page scripts need layout, so this answers for them.
       if (method === 'Runtime.evaluate') {
+        const call = /\}\)\((\d+), (\d+), (true|false)\)$/.exec(String(params?.['expression']))
+        if (!call) return { result: { objectId: 'hidden-nodes' } }
+        const [offset, length, onlyHidden] = [Number(call[1]), Number(call[2]), call[3] === 'true']
         const editable = [...this.fields.values()].filter((f) => f.isContentEditable).map((f) => f.text)
-        const document = { body: { innerText: [this.text, ...editable].join('\n') } }
-        const value: unknown = new Function('document', `return ${String(params?.['expression'])}`)(document)
-        return { result: { value } }
+        const all = onlyHidden ? this.hiddenText : [this.text, ...editable].join('\n')
+        const hidden = onlyHidden ? 0 : this.hiddenText.length
+        return { result: { value: { text: all.slice(offset, offset + length), total: all.length, hidden } } }
       }
+      if (method === 'Runtime.getProperties') {
+        return { result: this.hiddenNodes.map((node) => ({ value: { objectId: String(node) } })) }
+      }
+      if (method === 'DOM.describeNode') return { node: { backendNodeId: Number(params?.['objectId']) } }
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: String(this.loaderId) } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }
       if (method === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }

@@ -6,6 +6,7 @@ import { TEXT_MAX } from '../../shared/tools'
 import { plain } from '../plain'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
+import { HIDDEN_CONTROLS_SCRIPT, pageTextScript } from './seen'
 import { siteFacts } from './sites'
 import { ToolError } from './tool-error'
 
@@ -51,34 +52,65 @@ export async function readDocument(send: Send, wc: WebContents): Promise<string>
   return `${frameTree.frame.loaderId} ${siteFacts(wc.getURL()).host}`
 }
 
-/** The outline, with DOM node ids for refs, and the document it is of. */
-export async function readOutline(wc: WebContents): Promise<{ doc: string; entries: OutlineEntry[] }> {
+/** A world of our own, so a page that replaces a function or a getter cannot change the answer. */
+async function evaluateApart(send: Send, expression: string, returnByValue = true) {
+  const { frameTree } = (await send('Page.getFrameTree')) as { frameTree: { frame: { id: string } } }
+  const { executionContextId } = (await send('Page.createIsolatedWorld', {
+    frameId: frameTree.frame.id,
+    worldName: 'snowy'
+  })) as { executionContextId: number }
+  const out = await send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue })
+  if (out.exceptionDetails) throw new Error('The script that reads the page failed')
+  return out.result
+}
+
+/** The node ids of the controls a person cannot see. */
+async function hiddenControls(send: Send): Promise<Set<number>> {
+  const { objectId } = await evaluateApart(send, HIDDEN_CONTROLS_SCRIPT, false)
+  const { result } = (await send('Runtime.getProperties', { objectId, ownProperties: true })) as {
+    result: { value?: { objectId?: string } }[]
+  }
+  const nodes = await Promise.all(
+    result.flatMap(({ value }) =>
+      // The page can drop the element in between.
+      value?.objectId ? [send('DOM.describeNode', { objectId: value.objectId }).catch(() => undefined)] : []
+    )
+  )
+  return new Set(nodes.flatMap((out) => (out ? [out.node.backendNodeId as number] : [])))
+}
+
+/** A field a person cannot see is often the real one behind a styled copy, so it gets no mark. */
+const MARKED = new Set(['button', 'link', 'heading', 'menuitem', 'tab'])
+
+/** The outline, with DOM node ids for refs, and the document it is of. `mark` says which entries are hidden. */
+export async function readOutline(wc: WebContents, mark = false): Promise<{ doc: string; entries: OutlineEntry[] }> {
   return withCdp(wc, async (send) => {
     // Before the tree: when the page changes in between, the entries belong to a document that is gone.
     const doc = await readDocument(send, wc)
     const tree = (await send('Accessibility.getFullAXTree')) as { nodes: AxNode[] }
-    return { doc, entries: outlineFromAx(tree.nodes) }
+    const entries = outlineFromAx(tree.nodes)
+    if (!mark) return { doc, entries }
+    const hidden = await hiddenControls(send)
+    return {
+      doc,
+      entries: entries.map((entry) => (MARKED.has(entry.role) && hidden.has(entry.ref) ? { ...entry, hidden: true } : entry))
+    }
   })
 }
 
 export async function pageText(
   wc: WebContents,
   offset = 0,
-  limit = TEXT_MAX
-): Promise<{ total?: number; next?: number; text: string }> {
+  limit = TEXT_MAX,
+  onlyHidden = false
+): Promise<{ total?: number; next?: number; text: string; hidden?: number }> {
   return withCdp(wc, async (send) => {
-    const out = await send('Runtime.evaluate', {
-      // One unit more than the limit, so the cut here can see a split emoji.
-      expression: `(() => {
-        const text = document.body ? document.body.innerText : ""
-        return { text: text.slice(${offset}, ${offset + limit + 1}), total: text.length }
-      })()`,
-      returnByValue: true
-    })
-    const { text, total } = (out.result?.value ?? { text: '', total: 0 }) as { text: string; total: number }
+    // One unit more than the limit, so the cut here can see a split emoji.
+    const out = await evaluateApart(send, pageTextScript(offset, limit + 1, onlyHidden))
+    const { text, total, hidden } = out.value as { text: string; total: number; hidden: number }
     const page = clip(text, limit)
     const next = offset + page.length
-    return { ...(next < total ? { total, next } : {}), text: page }
+    return { ...(next < total ? { total, next } : {}), text: page, ...(hidden ? { hidden } : {}) }
   })
 }
 
@@ -91,19 +123,7 @@ const SELECTION_JS = `(() => {
 
 /** The text the user has selected in the page, empty when nothing is. A password field never counts. */
 export async function selectedText(wc: WebContents): Promise<string> {
-  return withCdp(wc, async (send) => {
-    const { frameTree } = (await send('Page.getFrameTree')) as { frameTree: { frame: { id: string } } }
-    const { executionContextId } = (await send('Page.createIsolatedWorld', {
-      frameId: frameTree.frame.id,
-      worldName: 'snowy'
-    })) as { executionContextId: number }
-    const out = await send('Runtime.evaluate', {
-      contextId: executionContextId,
-      expression: SELECTION_JS,
-      returnByValue: true
-    })
-    return String(out.result?.value ?? '')
-  })
+  return withCdp(wc, async (send) => String((await evaluateApart(send, SELECTION_JS)).value ?? ''))
 }
 
 /** A socket line may be 1 MB, and base64 is a third larger than the bytes. */

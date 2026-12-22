@@ -104,6 +104,7 @@ The installed app asks GitHub for the latest release every 6 hours. The request 
 - A link that can carry what an agent read to another site asks you first.
 - snowy asks you before an agent opens or reads a bank, payment, health, government or password manager site. The list of these sites is not complete.
 - Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID need their own approval. One approval covers that site for up to 10 minutes.
+- A page can hide an order for an agent in text you cannot see. `get_page_text` leaves such text out unless the agent asks for it, and `read_page` and `find` mark hidden buttons, links and headings. This does not find everything: for example, text behind another element or faint text in a picture passes. The approval before a click or type is what protects you.
 - Clicks and typing get a random pause and a limit per minute for each site.
 - Cmd+Q asks first when an agent used snowy in the last 5 minutes.
 - snowy sends the plain Electron user agent. It does not pretend to be Chrome.

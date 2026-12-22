@@ -9,7 +9,7 @@ export type AxNode = {
   backendDOMNodeId?: number
 }
 
-export type OutlineEntry = { ref: number; role: string; name: string; value?: string }
+export type OutlineEntry = { ref: number; role: string; name: string; value?: string; hidden?: boolean }
 
 const ACTIONABLE = new Set([
   'button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'menuitem',
@@ -44,8 +44,8 @@ export function outlineFromAx(nodes: AxNode[]): OutlineEntry[] {
 }
 
 /** No JSON inside a line: a second escape could grow a reply over the socket line limit. */
-export const outlineLine = ({ ref, role, name, value }: OutlineEntry): string =>
-  `${ref} ${role} ${name}${value === undefined ? '' : `\t${value}`}`
+export const outlineLine = ({ ref, role, name, value, hidden }: OutlineEntry): string =>
+  `${ref} ${hidden ? 'hidden ' : ''}${role} ${name}${value === undefined ? '' : `\t${value}`}`
 
 /** The items from `offset` on. `total` and `next` come only when something is left after them. */
 export function pageOf<T>(all: T[], offset: number, limit: number): { items: T[]; total?: number; next?: number } {

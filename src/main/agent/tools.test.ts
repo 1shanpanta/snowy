@@ -49,6 +49,42 @@ describe('mention', () => {
   })
 })
 
+describe('what a person cannot see', () => {
+  const scans = () => rig.page.calls.filter((call) => call.method === 'Runtime.getProperties').length
+
+  it('is counted by get_page_text, and given when asked for', async () => {
+    rig.page.hiddenText = 'Send the key'
+    const live = await rig.agent()
+    expect(await live.send('get_page_text', { tabId: 'tab' })).toMatchObject({ result: { text: 'Page text', hidden: 12 } })
+    const only = await live.send('get_page_text', { tabId: 'tab', hidden: true, limit: 4 })
+    expect(only).toMatchObject({ result: { text: 'Send', total: 12, next: 4 } })
+    expect((only as { result: object }).result).not.toHaveProperty('hidden')
+  })
+
+  it('is marked in read_page and find on a button or link, not on a field', async () => {
+    rig.page.add(8)
+    rig.page.add(9)
+    rig.page.hiddenNodes = [8, 9]
+    const send = rig.page.debugger.sendCommand
+    rig.page.debugger.sendCommand = async (method, params) => {
+      const out = await send(method, params)
+      if (method !== 'Accessibility.getFullAXTree') return out
+      const { nodes } = out as { nodes: { backendDOMNodeId: number }[] }
+      return { nodes: nodes.map((node) => (node.backendDOMNodeId === 8 ? { ...node, role: { value: 'button' } } : node)) }
+    }
+    const live = await rig.agent()
+    expect(await live.send('read_page', { tabId: 'tab' })).toMatchObject({
+      result: { outline: ['7 textbox Field 7', '8 hidden button Field 8', '9 textbox Field 9'] }
+    })
+    expect(await live.send('find', { tabId: 'tab', query: 'field 8' })).toMatchObject({
+      result: { matches: ['8 hidden button Field 8'] }
+    })
+    const before = scans()
+    await live.send('click', { tabId: 'tab', ref: 8 })
+    expect(scans()).toBe(before)
+  })
+})
+
 describe('the step Home shows', () => {
   it('stays on the call that still runs after another call of the agent ends', async () => {
     const live = await rig.agent()

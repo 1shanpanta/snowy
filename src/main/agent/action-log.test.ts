@@ -288,6 +288,21 @@ describe('the name of the element', () => {
     expect(last().target).toBeUndefined()
   })
 
+  it('comes from a line marked as hidden too, and the log says the agent asked for hidden text', async () => {
+    const live = await rig.agent()
+    const send = rig.page.debugger.sendCommand
+    rig.page.debugger.sendCommand = async (method, params) => {
+      if (method !== 'Accessibility.getFullAXTree') return send(method, params)
+      return { nodes: [{ role: { value: 'link' }, name: { value: 'Delete' }, backendDOMNodeId: 7 }] }
+    }
+    rig.page.hiddenNodes = [7]
+    await live.send('read_page', { tabId: 'tab' })
+    await click(live)
+    expect(last().target).toBe('Delete')
+    await live.send('get_page_text', { tabId: 'tab', hidden: true })
+    expect(last().args['hidden']).toBe(true)
+  })
+
   it('does not keep the value of a field', async () => {
     rig.page.add(8).text = 'typed before'
     const live = await rig.agent()

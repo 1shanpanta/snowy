@@ -10,7 +10,7 @@ const KEPT = 1000
 /** An allowlist, so an argument of a new tool is hidden until someone adds it here. */
 const AS_IS = new Set([
   'tabId', 'ref', 'profile', 'deviceId', 'submit', 'errorsOnly', 'name', 'kind', 'key', 'step', 'timeout', 'ms',
-  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'actionId', 'offset', 'limit'
+  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'actionId', 'offset', 'limit', 'hidden'
 ])
 
 const safe = (text: string, max: number): string => clip(plain(text), max, '...')
@@ -108,7 +108,7 @@ export class ActionLog {
     const byRef = add && old?.url === url ? old.byRef : new Map<number, string>()
     for (const line of lines) {
       // Stops at the tab, so a value is never kept.
-      const [, ref, name] = /^(\d+) \S+ ([^\t]*)/.exec(line) ?? []
+      const [, ref, name] = /^(\d+) (?:hidden )?\S+ ([^\t]*)/.exec(line) ?? []
       if (name) byRef.set(Number(ref), safe(name, 60))
     }
     this.names.set(tabId, { url, byRef })
