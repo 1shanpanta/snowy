@@ -80,6 +80,13 @@ export class FakePage extends EventEmitter {
     }
   }
   outlineDelay = 0
+  /** The node ids the page script finds as secret fields. */
+  secretRefs: number[] = []
+  /** Boxes of the filled secret fields, by debugger session. '' is the top page. */
+  boxes: Record<string, number[][]> = {}
+  /** A frame of another site, as the debugger announces it. */
+  otherSite?: { sessionId: string; targetInfo: { type: string; targetId: string } }
+  private events = new EventEmitter()
   isDestroyed = () => false
   isLoading = () => false
   getURL = () => this.url
@@ -107,12 +114,29 @@ export class FakePage extends EventEmitter {
     attach: () => undefined,
     detach: () => undefined,
     isAttached: () => true,
-    sendCommand: async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+    on: (event: string, listener: (...args: unknown[]) => void) => this.events.on(event, listener),
+    off: (event: string, listener: (...args: unknown[]) => void) => this.events.off(event, listener),
+    sendCommand: async (method: string, params?: Record<string, unknown>, sessionId = ''): Promise<unknown> => {
       this.calls.push({ method, params })
       if (['Input.insertText', 'DOM.setFileInputFiles'].includes(method) || params?.['type'] === 'mousePressed') {
         this.writes.push({ method, url: this.url })
       }
+      if (method === 'Target.setAutoAttach' && this.otherSite && !sessionId) {
+        // Chromium announces each frame once.
+        this.events.emit('message', {}, 'Target.attachedToTarget', this.otherSite, '')
+        this.otherSite = undefined
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 }
+      if (method === 'Runtime.getProperties') {
+        return { result: this.secretRefs.map((ref, i) => ({ name: String(i), value: { objectId: String(ref) } })) }
+      }
+      if (method === 'DOM.describeNode') return { node: { backendNodeId: Number(params?.['objectId']) } }
+      if (method === 'DOM.getFrameOwner') return { backendNodeId: 1 }
+      if (method === 'DOM.getBoxModel') return { model: { content: [100, 200] } }
       if (method === 'Runtime.evaluate') {
+        const expression = String(params?.['expression'])
+        if (expression.includes('getBoundingClientRect')) return { result: { value: this.boxes[sessionId] ?? [] } }
+        if (params?.['returnByValue'] === false) return { result: { objectId: 'fields' } }
         const editable = [...this.fields.values()].filter((f) => f.isContentEditable).map((f) => f.text)
         return { result: { value: ['Page text', ...editable].join('\n') } }
       }
@@ -120,7 +144,7 @@ export class FakePage extends EventEmitter {
       if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }
       if (method === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
       if (method === 'Page.getLayoutMetrics') {
-        const cssVisualViewport = { pageX: 0, pageY: this.scrollY, clientWidth: 1280, clientHeight: 800 }
+        const cssVisualViewport = { offsetX: 0, offsetY: 0, pageX: 0, pageY: this.scrollY, clientWidth: 1280, clientHeight: 800 }
         return { visualViewport: { clientWidth: 1280 * this.screenScale }, cssVisualViewport }
       }
       if (method === 'Page.captureScreenshot') return { data: 'AAAA' }
