@@ -263,7 +263,10 @@ export async function callTool(
       stillAllowed(id)
       await pace(site.host, site.guard !== null)
       stillAllowed(id)
-      await typeRef(wc, Number(args['ref']), String(args['text']), args['submit'] === true, session.client, confirm)
+      const submit = args['submit'] === true
+      if (!(await typeRef(wc, Number(args['ref']), String(args['text']), submit, session.client, confirm))) {
+        throw new ToolError('That element takes no focus, so nothing was typed. Call read_page for the refs.')
+      }
       return stateOf(wc)
     }
     case 'last_download':

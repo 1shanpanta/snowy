@@ -25,6 +25,13 @@ describe('outlineFromAx', () => {
     const out = outlineFromAx([node('textbox', 'Name', 5, { value: { value: 'Ishan' } })])
     expect(out[0]?.value).toBe('Ishan')
   })
+  it('includes the value of a number field and a slider, which Chromium gives as numbers', () => {
+    const out = outlineFromAx([
+      node('spinbutton', 'Quantity', 1, { value: { value: 5 } }),
+      node('slider', 'Volume', 2, { value: { value: 0 } })
+    ])
+    expect(out.map((e) => e.value)).toEqual(['5', '0'])
+  })
   it('stops at the limit', () => {
     const many = Array.from({ length: 10 }, (_, n) => node('link', `L${n}`, n + 1))
     expect(outlineFromAx(many, 3)).toHaveLength(3)

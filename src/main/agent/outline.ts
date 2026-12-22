@@ -26,7 +26,9 @@ export function outlineFromAx(nodes: AxNode[], limit = 400): OutlineEntry[] {
     const name = text(node.name?.value)
     if (!name && !FIELDS.has(role)) continue
     const entry: OutlineEntry = { ref: node.backendDOMNodeId, role, name }
-    const value = text(node.value?.value)
+    // A number field and a slider give their value as a number.
+    const raw = node.value?.value
+    const value = typeof raw === 'number' ? String(raw) : text(raw)
     if (value) entry.value = value
     entries.push(entry)
     if (entries.length >= limit) break

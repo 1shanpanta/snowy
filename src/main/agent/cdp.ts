@@ -111,14 +111,17 @@ export const SHOT_STEPS = [
 /** A JPEG of the page as the agent's viewport sees it, shrunk until it fits one socket line. */
 export async function screenshotPage(wc: WebContents): Promise<{ image: string; width: number; height: number }> {
   return withCdp(wc, async (send) => {
-    const metrics = (await send('Page.getLayoutMetrics')) as { cssVisualViewport: { clientWidth: number; clientHeight: number } }
-    const { clientWidth: width, clientHeight: height } = metrics.cssVisualViewport
+    const metrics = (await send('Page.getLayoutMetrics')) as {
+      cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
+    }
+    // The clip counts from the top of the document, so it starts where the page is scrolled to.
+    const { pageX: x, pageY: y, clientWidth: width, clientHeight: height } = metrics.cssVisualViewport
     for (const { quality, scale } of SHOT_STEPS) {
       const shot = (await send('Page.captureScreenshot', {
         format: 'jpeg',
         quality,
         fromSurface: true,
-        clip: { x: 0, y: 0, width, height, scale }
+        clip: { x, y, width, height, scale }
       })) as { data: string }
       if (shot.data.length <= MAX_IMAGE_BASE64) {
         return { image: shot.data, width: Math.round(width * scale), height: Math.round(height * scale) }
@@ -250,6 +253,16 @@ export async function uploadFile(
   return outcome
 }
 
+/** Selects what the field holds, so the new text replaces it. False when the element takes no focus. */
+const FOCUS_AND_SELECT = `function () {
+  this.focus()
+  if (!this.matches(':focus')) return false
+  if (typeof this.select === 'function') this.select()
+  else if (this.isContentEditable) getSelection().selectAllChildren(this)
+  return true
+}`
+
+/** False, with nothing typed, when the element takes no focus: the text would land in another field. */
 export async function typeRef(
   wc: WebContents,
   ref: number,
@@ -257,8 +270,8 @@ export async function typeRef(
   submit: boolean,
   who: string,
   confirm: Confirm
-): Promise<void> {
-  await withCdp(wc, async (send) => {
+): Promise<boolean> {
+  const typed = await withCdp(wc, async (send) => {
     await send('DOM.enable')
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
     // Only the pointer needs the box, so a field without one still gets its text.
@@ -267,10 +280,12 @@ export async function typeRef(
     if (point) await showPointer(wc, point, who)
     const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object: { objectId: string } }
     await confirm(send)
-    await send('Runtime.callFunctionOn', {
+    const focused = await send('Runtime.callFunctionOn', {
       objectId: object.objectId,
-      functionDeclaration: 'function(){this.focus(); if (typeof this.select === "function") this.select()}'
+      functionDeclaration: FOCUS_AND_SELECT,
+      returnByValue: true
     })
+    if (focused.result?.value !== true) return false
     emitAgentEvent(wc, { kind: 'type' })
     await send('Input.insertText', { text })
     if (submit) {
@@ -278,6 +293,8 @@ export async function typeRef(
       await send('Input.dispatchKeyEvent', { type: 'keyDown', ...key })
       await send('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
     }
+    return true
   })
   await settle(wc)
+  return typed
 }
