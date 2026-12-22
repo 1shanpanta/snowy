@@ -596,22 +596,31 @@ async function stopAndReport(server: { port: number; root: string }): Promise<vo
   }
 }
 
-/** Closes the tabs of a group. A local server that only this group shows is asked about first. */
+/** Closes the tabs of a group. It asks first about a local server that only this group shows, and about tabs that Reopen cannot bring back. */
 async function closeGroup(id: string): Promise<void> {
-  const name = store.snapshot().groups.find((group) => group.id === id)?.name
   const servers = await stoppableServers(id)
+  const { groups, tabs } = store.snapshot()
+  const name = groups.find((group) => group.id === id)?.name
+  const count = tabs.filter((tab) => tab.groupId === id).length
+  const losesTabs = count > CLOSED_LIMIT
   let stop = false
-  if (servers.length) {
+  if (servers.length || losesTabs) {
+    const detail = servers.map(({ port, source }) => serverLine(port, source))
+    if (losesTabs) detail.push(`Reopen can bring back only ${CLOSED_LIMIT} of its ${count} tabs.`)
+    const buttons = servers.length
+      ? [`Close and Stop Server${servers.length === 1 ? '' : 's'}`, 'Close Only', 'Cancel']
+      : ['Close Group', 'Cancel']
+    const cancelId = buttons.length - 1
     const { response } = await dialog.showMessageBox(win, {
       type: 'question',
       message: `Close the group "${name}"?`,
-      detail: servers.map(({ port, source }) => serverLine(port, source)).join('\n'),
-      buttons: [`Close and Stop Server${servers.length === 1 ? '' : 's'}`, 'Close Only', 'Cancel'],
-      defaultId: 1,
-      cancelId: 2
+      detail: detail.join('\n'),
+      buttons,
+      defaultId: losesTabs ? cancelId : cancelId - 1,
+      cancelId
     })
-    if (response === 2) return
-    stop = response === 0
+    if (response === cancelId) return
+    stop = servers.length > 0 && response === 0
   }
   // Read again: an agent can open a tab on one of these ports while the box is up.
   const unused = new Set(groupServers(store.snapshot().tabs, id).map((server) => server.port))

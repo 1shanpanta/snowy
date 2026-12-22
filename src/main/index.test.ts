@@ -805,6 +805,20 @@ describe('Close Group', () => {
     expect(notices().at(-1)).toEqual(['notice', 'The server on :3000 still runs'])
   })
 
+  it('asks before it closes more tabs than Reopen can bring back', async () => {
+    ipc('close', 'a')
+    for (let n = 0; n < 6; n++) ipc('open', `${B}?n=${n}`, 'personal', 'personal-main', false)
+    fake.response = 1
+    await closeGroup()
+    expect(fake.boxes.at(-1)).toMatchObject({ buttons: ['Close Group', 'Cancel'], defaultId: 1, cancelId: 1 })
+    expect(fake.boxes.at(-1).detail).toContain('only 5 of its 6 tabs')
+    expect(state().tabs).toHaveLength(6)
+    fake.response = 0
+    await closeGroup()
+    expect(state().tabs).toEqual([])
+    expect(stopped).toEqual([])
+  })
+
   it('asks nothing when no tab of the group is local', async () => {
     ipc('close', 'a')
     await closeGroup()
