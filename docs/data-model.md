@@ -77,7 +77,7 @@ For each client the server keeps:
 - the mentions, the last 50, and the recipe step it reported
 - a write window for each device it uses
 
-`AgentInfo` carries `inbox` (the unread count) and `waiting` (`'signin'` or `null`). `AppState` carries `inspect`, `find`, `toast`, `mentions`, `recipeRuns`, `devices`, `sidebar` and `recording`.
+`AgentInfo` carries `inbox` (the unread count) and `waiting` (`'signin'` or `null`). `AppState` carries `inspect`, `find`, `addressFocus`, `toast`, `mentions`, `recipeRuns`, `devices`, `sidebar` and `recording`.
 
 ## Files written outside the app data folder
 

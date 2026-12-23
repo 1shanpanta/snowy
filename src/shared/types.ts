@@ -94,6 +94,8 @@ export type AppState = TabState & {
   inspect: InspectState
   /** Null while the find bar is closed. */
   find: FindState | null
+  /** Goes up on each Cmd+L, which puts the keyboard in the address field. */
+  addressFocus: number
   /** The Devices panel is open. It fills the page area, like Home. */
   devices: boolean
   /** False when the user hid the sidebar. The page area then takes the whole window width. */
