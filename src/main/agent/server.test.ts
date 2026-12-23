@@ -19,10 +19,15 @@ let saves: number
 let secretReply: () => Promise<string | null>
 let secretRequests: SecretRequest[]
 let secretGone: AbortSignal | undefined
+/** What the user does with a write card, and how many cards opened. */
+let writeReply: () => Promise<boolean>
+let writeCards: number
 
 beforeEach(async () => {
   secretReply = async () => 'hunter2'
   secretRequests = []
+  writeReply = async () => true
+  writeCards = 0
   saves = 0
   library = { recipes: [], skipped: [] }
   rig = new Rig()
@@ -34,6 +39,10 @@ beforeEach(async () => {
   field = page.fields.get(7)!
   await rig.start({
     saveGrants: () => saves++,
+    confirmWrite: () => {
+      writeCards++
+      return writeReply()
+    },
     askSecret: (request, gone) => {
       secretRequests.push(request)
       secretGone = gone
@@ -615,5 +624,282 @@ describe('attached files', () => {
     agents.setPaused(true)
     expect(agents.attached('first-agent')).toEqual([])
     expect(agents.attached('second-agent')).toEqual([])
+  })
+})
+
+describe('taking over a tab', () => {
+  const TAKEN = 'The user took over this tab. Nothing was done. Call request_human with only this tabId to wait until they hand it back.'
+  const refused = { ok: false, error: TAKEN }
+  const click = (live: Peer, tabId = 'one') => live.send('click', { tabId, ref: 7 })
+  const help = (live: Peer, extra: object = {}, tabId = 'one') => live.send('request_human', { tabId, ...extra })
+  const card = () => agents.questions()[0]!
+  const choose = (text: string, id = card().id) => agents.answer(id, { kind: 'choice', text })
+
+  /** An agent that may use the user's tabs `one` and `two`. */
+  async function twoTabs(client = 'claude-code'): Promise<Peer> {
+    rig.tabs = ['one', 'two'].map((id) => ({ id, profile: 'a', owner: null }))
+    hasPassword = false
+    const { live } = await pair(client)
+    agents.setShared(client, 'one', true)
+    agents.setShared(client, 'two', true)
+    return live
+  }
+
+  it('refuses reads and writes on that tab only, with no card and no input', async () => {
+    const live = await twoTabs()
+    expect(agents.setTaken('one', true)).toBe(true)
+    for (const tool of ['read_page', 'screenshot', 'console_log', 'wait_for_signin', 'close_tab']) {
+      expect(await live.send(tool, { tabId: 'one' })).toMatchObject(refused)
+    }
+    expect(await click(live)).toMatchObject(refused)
+    expect([writeCards, page.writes]).toEqual([0, []])
+    expect(await live.send('read_page', { tabId: 'two' })).toMatchObject({ ok: true })
+    agents.setTaken('one', false)
+    expect(await live.send('read_page', { tabId: 'one' })).toMatchObject({ ok: true })
+  })
+
+  it('gives the usual refusal for a tab the agent may not use', async () => {
+    await twoTabs()
+    agents.setTaken('one', true)
+    const { live } = await pair('codex')
+    const response = await live.send('read_page', { tabId: 'one' })
+    expect(response).toMatchObject({ ok: false, error: expect.stringContaining('not available') })
+  })
+
+  it('takes nothing when no agent can use the tab', async () => {
+    userTab('mine')
+    await pair('claude-code')
+    expect(agents.setTaken('mine', true)).toBe(false)
+    expect(agents.isTaken('mine')).toBe(false)
+  })
+
+  it('does not run a click whose card was open, even after a hand back', async () => {
+    const live = await twoTabs()
+    let allow!: (yes: boolean) => void
+    writeReply = () => new Promise((resolve) => (allow = resolve))
+    const clicked = click(live)
+    await tick()
+    agents.setTaken('one', true)
+    agents.setTaken('one', false)
+    allow(true)
+    expect(await clicked).toMatchObject(refused)
+    expect(page.writes).toEqual([])
+  })
+
+  it('opens no card for a tab taken while its element is read, and the next tab asks for itself', async () => {
+    const live = await twoTabs()
+    page.outlineDelay = 100
+    const first = click(live, 'one')
+    const second = click(live, 'two')
+    await tick(30)
+    agents.setTaken('one', true)
+    expect(await first).toMatchObject(refused)
+    expect(await second).toMatchObject({ ok: true })
+    expect(writeCards).toBe(1)
+  })
+
+  it('hides the address and title of the tab in list_tabs', async () => {
+    const live = await twoTabs()
+    agents.setTaken('one', true)
+    expect(await live.send('list_tabs', {})).toMatchObject({
+      result: [
+        { id: 'one', url: '', title: '' },
+        { id: 'two', url: page.url, title: 'two' }
+      ]
+    })
+  })
+
+  it('gives no page data to a read that runs while the user takes over, even for a moment', async () => {
+    const live = await twoTabs()
+    page.outlineDelay = 100
+    const read = live.send('read_page', { tabId: 'one' })
+    await tick(30)
+    agents.setTaken('one', true)
+    agents.setTaken('one', false)
+    expect(await read).toEqual({ id: expect.any(Number), ...refused })
+  })
+
+  it('saves no picture when the user takes over while it is taken', async () => {
+    const live = await twoTabs()
+    const send = page.debugger.sendCommand
+    page.debugger.sendCommand = async (method, params) => {
+      if (method === 'Page.captureScreenshot') agents.setTaken('one', true)
+      return send(method, params)
+    }
+    expect(await live.send('screenshot', { tabId: 'one', save: 'card' })).toMatchObject(refused)
+    expect(rig.saved).toEqual([])
+  })
+
+  it('hides the page of a write that ran while the user took over', async () => {
+    const live = await twoTabs()
+    const send = page.debugger.sendCommand
+    page.debugger.sendCommand = async (method, params) => {
+      if (method === 'Input.insertText') agents.setTaken('one', true)
+      return send(method, params)
+    }
+    const typed = await live.send('type', { tabId: 'one', ref: 7, text: 'hi' })
+    const hidden = { hidden: 'The user took over this tab, so its page is not shown. The action ran.' }
+    expect(typed).toMatchObject({ ok: true, result: hidden })
+    const { actionId } = typed as { actionId: string }
+    expect(await live.send('action_status', { actionId })).toMatchObject({ result: { result: hidden } })
+    expect(await live.send('action_status', {})).toMatchObject({ result: { writes: [{ state: 'done', result: hidden }] } })
+  })
+
+  it('says that a navigate ran, and keeps the reply of a cancelled secret', async () => {
+    const live = await twoTabs()
+    const load = page.loadURL
+    page.loadURL = async (url: string) => {
+      agents.setTaken('one', true)
+      return load(url)
+    }
+    expect(await live.send('navigate', { tabId: 'one', url: 'https://b.test/' })).toMatchObject({ result: { hidden: expect.stringContaining('ran') } })
+    agents.setTaken('one', false)
+    secretReply = async () => {
+      agents.setTaken('one', true)
+      return null
+    }
+    expect(await live.send('request_secret', { tabId: 'one', ref: 7, label: 'key' })).toMatchObject({ result: { filled: false } })
+  })
+
+  it('refuses it for every agent on a shared tab, and keeps their connections and grants', async () => {
+    const one = await twoTabs()
+    const { live: two } = await pair('codex')
+    agents.setShared('codex', 'one', true)
+    agents.setTaken('one', true)
+    expect(agents.activeClients('one')).toEqual([])
+    expect(await click(one)).toMatchObject(refused)
+    expect(await click(two)).toMatchObject(refused)
+    agents.setTaken('one', false)
+    expect(await click(two)).toMatchObject({ ok: true })
+  })
+
+  it('ends a sign-in wait with no script in the taken tab', async () => {
+    const live = await twoTabs()
+    hasPassword = true
+    let scripts = 0
+    page.executeJavaScript = async () => {
+      scripts++
+      return true
+    }
+    const waited = live.send('wait_for_signin', { tabId: 'one' })
+    await tick()
+    agents.setTaken('one', true)
+    page.emit('did-stop-loading')
+    expect(await waited).toMatchObject(refused)
+    expect(scripts).toBe(1)
+  })
+
+  it('stays when the agent is stopped, and the user can still hand it back', async () => {
+    await twoTabs()
+    agents.setTaken('one', true)
+    agents.setClientStopped('claude-code', true)
+    expect(agents.isTaken('one')).toBe(true)
+    expect(agents.setTaken('one', false)).toBe(true)
+    expect(agents.isTaken('one')).toBe(false)
+  })
+
+  it('asks for help with a card, and Done hands a taken tab back', async () => {
+    const live = await twoTabs()
+    const asked = help(live, { instructions: 'Solve the CAPTCHA' })
+    await tick()
+    expect(card()).toMatchObject({ client: 'claude-code', text: 'Solve the CAPTCHA', options: ['Done', 'Decline'], tabId: 'one' })
+    expect(agents.answer(card().id, { kind: 'typed', text: 'Done' })).toBe(false)
+    agents.setTaken('one', true)
+    expect(choose('Done')).toBe(true)
+    expect(await asked).toMatchObject({ ok: true, result: { status: 'completed' } })
+    expect(agents.isTaken('one')).toBe(false)
+  })
+
+  it('says declined after Decline', async () => {
+    const live = await twoTabs()
+    const asked = help(live, { instructions: 'Pay' })
+    await tick()
+    choose('Decline')
+    expect(await asked).toMatchObject({ result: { status: 'declined' } })
+  })
+
+  it('completes on a hand back, with and without instructions', async () => {
+    const live = await twoTabs()
+    const asked = help(live, { instructions: 'Pick one' })
+    await tick()
+    agents.setTaken('one', true)
+    const waiting = help(live)
+    await tick()
+    agents.setTaken('one', false)
+    expect(await asked).toMatchObject({ result: { status: 'completed' } })
+    expect(await waiting).toMatchObject({ result: { status: 'completed' } })
+    expect(agents.questions()).toEqual([])
+  })
+
+  it('completes at once with only a tab the user does not have', async () => {
+    const live = await twoTabs()
+    expect(await help(live)).toMatchObject({ result: { status: 'completed' } })
+    expect(agents.questions()).toEqual([])
+  })
+
+  it('times out, and the user keeps the tab', async () => {
+    const live = await twoTabs()
+    agents.setTaken('one', true)
+    const [asked, waiting] = await Promise.all([help(live, { instructions: 'Pay', timeout: 1 }), help(live, { timeout: 1 })])
+    expect(asked).toMatchObject({ result: { status: 'timed_out' } })
+    expect(waiting).toMatchObject({ result: { status: 'timed_out' } })
+    expect(agents.isTaken('one')).toBe(true)
+  })
+
+  it.each([
+    ['with instructions', { instructions: 'Pay' }],
+    ['with only the tab', {}]
+  ])('says the tab is gone when it closes, %s', async (_name, extra) => {
+    const live = await twoTabs()
+    agents.setTaken('one', true)
+    const asked = help(live, extra)
+    await tick()
+    rig.tabs = rig.tabs.filter((tab) => tab.id !== 'one')
+    agents.tabClosed('one')
+    expect(await asked).toMatchObject({ ok: false, error: 'That tab no longer exists.' })
+    expect([agents.questions(), agents.isTaken('one')]).toEqual([[], false])
+  })
+
+  it('drops the card when the agent goes, and the user keeps the tab', async () => {
+    const live = await twoTabs()
+    agents.setTaken('one', true)
+    void help(live, { instructions: 'Pay' })
+    await tick()
+    live.close()
+    await tick()
+    expect([agents.questions(), agents.isTaken('one')]).toEqual([[], true])
+  })
+
+  it('answers one card at a time, and hands back after the last one', async () => {
+    const live = await twoTabs()
+    const first = help(live, { instructions: 'One' })
+    const second = help(live, { instructions: 'Two' })
+    await tick()
+    agents.setTaken('one', true)
+    choose('Done')
+    expect(await first).toMatchObject({ result: { status: 'completed' } })
+    expect([agents.questions().length, agents.isTaken('one')]).toEqual([1, true])
+    choose('Decline')
+    expect(await second).toMatchObject({ result: { status: 'declined' } })
+    expect(agents.isTaken('one')).toBe(false)
+  })
+
+  it('drops the card when the user stops sharing the tab', async () => {
+    const live = await twoTabs()
+    const asked = help(live, { instructions: 'Pay' })
+    await tick()
+    agents.setShared('claude-code', 'one', false)
+    expect(await asked).toMatchObject({ ok: false, error: 'The user ended the access.' })
+    expect(agents.questions()).toEqual([])
+  })
+
+  it('logs nothing of the page for the agent while the user has the tab', async () => {
+    const live = await twoTabs()
+    rig.logs.watch(page.wc, () => agents.activeClients('one'))
+    agents.setTaken('one', true)
+    page.emit('console-message', { level: 'info', message: 'private', sourceId: '', lineNumber: 1 })
+    page.emit('did-navigate', {}, 'https://a.test/paid')
+    agents.setTaken('one', false)
+    expect(await live.send('console_log', { tabId: 'one' })).toMatchObject({ result: { entries: [] } })
   })
 })

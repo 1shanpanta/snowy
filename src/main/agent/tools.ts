@@ -1,3 +1,4 @@
+import { once } from 'node:events'
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { WebContents } from 'electron'
@@ -25,6 +26,7 @@ import {
   type ShotTarget
 } from './cdp'
 import { callDeviceTool, type DeviceAccess, type RequireDevice } from './device-tools'
+import { Unanswered } from './gate'
 import type { InboxItem } from './inbox'
 import { prepareMention, type MentionDraft, type MentionInput } from './mentions'
 import type { LogKind, LogResult } from './page-log'
@@ -95,7 +97,11 @@ export type Hooks = {
   requireDevice: RequireDevice
   /** Resolves after a random pause, or throws when the site is over its per-minute cap. */
   pace: (site: string, guarded: boolean) => Promise<void>
-  askUser: (question: string, options: string[]) => Promise<Reply>
+  askUser: (question: string, options: string[], card?: { tabId: string; timeoutMs: number }) => Promise<Reply>
+  /** Throws when the user has the tab of this call, or had it since the call started. */
+  refuseTaken: () => void
+  /** Aborts when the user hands the tab back. Undefined when the user does not have it. */
+  takenSignal: (tabId: string) => AbortSignal | undefined
   /** Shows the agent as waiting on the user until `end` runs. `released` fires when the user presses Continue. */
   beginWait: () => { released: AbortSignal; end: () => void }
   /** Fires when the agent's connection closes. */
@@ -118,6 +124,7 @@ export type Hooks = {
 export type SecretField = { site: string; field: string; label: string }
 
 const SIGNIN_DEFAULT_S = 300
+const HUMAN_DEFAULT_S = 600
 const SIGNIN_RECHECK_MS = 2000
 
 /** Whether the page is a login wall now. Null while it loads, because a half-loaded page says nothing. */
@@ -175,7 +182,7 @@ export async function callTool(
   results: ResultLog,
   tool: ToolName,
   args: Record<string, unknown>,
-  { requireWrite, requireOpen, cleared, requireDevice, pace, askUser, beginWait, gone, askSecret, takeInbox, mention, recipes, attachments }: Hooks
+  { requireWrite, requireOpen, cleared, requireDevice, pace, askUser, refuseTaken, takenSignal, beginWait, gone, askSecret, takeInbox, mention, recipes, attachments }: Hooks
 ): Promise<unknown> {
   const allowedTab = (): string => {
     const id = String(args['tabId'])
@@ -190,9 +197,10 @@ export async function callTool(
     if (!wc) throw new ToolError('That tab no longer exists.')
     return { id, wc }
   }
-  /** An action can wait a long time, and the user can stop, revoke or unshare in that time. */
+  /** An action can wait a long time, and the user can stop, revoke, unshare or take over in that time. */
   const stillAllowed = (tabId: string): void => {
     if (gone.aborted || !session.allows(tabId)) throw new ToolError('The user ended the access. Nothing was done.')
+    refuseTaken()
   }
   /**
    * Finds the element of the ref, and holds the document and site of the tab as the call starts. The write
@@ -407,12 +415,39 @@ export async function callTool(
       }
       return { filled: true }
     }
+    case 'request_human': {
+      // Not tabArg, which wakes a sleeping tab.
+      const id = allowedTab()
+      const stillThere = (): void => {
+        if (gone.aborted) throw new Unanswered()
+        if (!host.tabs([id])[0]) throw new ToolError('That tab no longer exists.')
+        if (!session.allows(id)) throw new ToolError('The user ended the access.')
+      }
+      stillThere()
+      const timeoutMs = Number(args['timeout'] ?? HUMAN_DEFAULT_S) * 1000
+      if (args['instructions'] !== undefined) {
+        const reply = await askUser(String(args['instructions']), ['Done', 'Decline'], { tabId: id, timeoutMs })
+        stillThere()
+        if (reply.kind === 'none') return { status: 'timed_out' }
+        return { status: reply.text === 'Done' ? 'completed' : 'declined' }
+      }
+      const handBack = takenSignal(id)
+      if (!handBack) return { status: 'completed' }
+      const over = AbortSignal.any([handBack, gone, AbortSignal.timeout(timeoutMs)])
+      if (!over.aborted) await once(over, 'abort')
+      stillThere()
+      return { status: handBack.aborted ? 'completed' : 'timed_out' }
+    }
     case 'wait_for_signin': {
-      const { wc } = tabArg()
+      const { id, wc } = tabArg()
       const wait = beginWait()
       try {
         const outcome = await waitForSignin({
-          isWall: () => wallOnPage(wc),
+          isWall: async () => {
+            // No script runs in a tab the user took.
+            stillAllowed(id)
+            return wallOnPage(wc)
+          },
           onPageChange: (cb) => onPageChange(wc, cb),
           released: wait.released,
           gone,
@@ -420,6 +455,7 @@ export async function callTool(
           recheckMs: SIGNIN_RECHECK_MS
         })
         const status = outcome === 'clear' ? 'signed-in' : outcome
+        stillAllowed(id)
         return { status, url: withoutQuery(wc.getURL()) }
       } finally {
         wait.end()

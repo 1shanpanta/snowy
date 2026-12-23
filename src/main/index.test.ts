@@ -18,6 +18,9 @@ const server = vi.hoisted(() => ({
   activity: [] as any[],
   /** Tab id to the agents that may use it. */
   shared: new Map<string, string[]>(),
+  /** The tabs the user took over. */
+  taken: new Set<string>(),
+  closed: [] as string[],
   deviceStops: 0,
   /** Spaces whose agent access was cut. */
   dropped: [] as string[],
@@ -51,7 +54,15 @@ vi.mock('./agent/server', () => ({
       activity: (count?: number) => server.activity.slice(0, count),
       activityTotal: () => server.activity.length,
       sharedWith: (tabId: string) => server.shared.get(tabId) ?? [],
-      activeClients: (tabId: string) => server.shared.get(tabId) ?? [],
+      activeClients: (tabId: string) => (server.taken.has(tabId) ? [] : (server.shared.get(tabId) ?? [])),
+      setTaken: (tabId: string, on: boolean) => {
+        if (on && !server.shared.has(tabId)) return false
+        if (on) server.taken.add(tabId)
+        else server.taken.delete(tabId)
+        return true
+      },
+      isTaken: (tabId: string) => server.taken.has(tabId),
+      tabClosed: (tabId: string) => void server.closed.push(tabId),
       setPaused: () => undefined,
       dropProfile: (id: string) => {
         server.dropped.push(id)
@@ -119,7 +130,7 @@ beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'snowy-main-')))
   resetFake(fake, dir)
   Object.assign(server, {
-    deps: null, agents: [], mentions: [], questions: [], activity: [], shared: new Map(), deviceStops: 0, dropped: [], dropFails: false
+    deps: null, agents: [], mentions: [], questions: [], activity: [], shared: new Map(), taken: new Set(), closed: [], deviceStops: 0, dropped: [], dropFails: false
   })
   put('spaces.json', [
     { id: 'personal', name: 'Personal' },
@@ -1311,5 +1322,74 @@ describe('the activity log', () => {
     ipc('activity-save')
     await settle()
     expect(notices().at(-1)?.[1]).toContain('Could not save the activity')
+  })
+})
+
+describe('taking over a tab', () => {
+  async function shownTab(): Promise<void> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+  }
+  const key = () => menuItem('Agents', 'Take Over or Hand Back Tab')
+
+  it('takes over and hands back with the shortcut and the button', async () => {
+    server.shared.set('a', ['bot'])
+    await shownTab()
+    expect(key().accelerator).toBe('CmdOrCtrl+Shift+H')
+    expect(state().control).toBe('agent')
+    key().click()
+    expect(server.taken.has('a')).toBe(true)
+    ipc('takeover')
+    expect(server.taken.has('a')).toBe(false)
+  })
+
+  it('says why it cannot take over', async () => {
+    await shownTab()
+    expect(state().control).toBeNull()
+    ipc('takeover')
+    ipc('home', true)
+    ipc('takeover')
+    expect(notices().map(([, text]: [string, string]) => text)).toEqual(['No agent uses this tab', 'Open the tab to take it over'])
+  })
+
+  it('opens the tab of a help card, takes it and gives it the keyboard', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    server.shared.set('a', ['bot'])
+    server.questions = [{ id: 'q1', client: 'bot', text: 'Pay', options: ['Done', 'Decline'], askedAt: 0, tabId: 'a' }]
+    fake.ipc.get('help-open')!({ sender: {} }, 'q1')
+    ipc('help-open', 5)
+    expect([state().home, server.taken.size]).toEqual([true, 0])
+    ipc('help-open', 'q1')
+    expect(state()).toMatchObject({ home: false, activeTabId: 'a', control: 'user' })
+    expect(viewOn(A)!.webContents.focused).toBe(1)
+  })
+
+  it('tells the agent server when the tab closes', async () => {
+    await shownTab()
+    ipc('close', 'a')
+    expect(server.closed).toEqual(['a'])
+  })
+
+  it('saves a download in a taken agent tab as the user\'s own', async () => {
+    await start()
+    const id = host().newTab('personal', B, 'bot')!
+    const page = viewOn(B)!.webContents
+    const paths: string[] = []
+    const download = () =>
+      page.session.emit(
+        'will-download',
+        {},
+        { getURLChain: () => [A], getURL: () => A, getFilename: () => 'a.zip', setSavePath: (path: string) => paths.push(path), once: () => undefined },
+        page
+      )
+    page.emit('did-navigate', {}, B)
+    download()
+    server.shared.set(id, ['bot'])
+    ipc('activate', id)
+    ipc('takeover')
+    download()
+    expect(paths).toEqual([join(dir, 'downloads/snowy/bot/a.zip'), join(dir, 'downloads/a.zip')])
   })
 })

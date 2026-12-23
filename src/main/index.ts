@@ -204,7 +204,8 @@ function onDownload(source: WebContents, url: string): void {
 
 const downloads = new Downloads({
   downloadsDir,
-  ownerOf,
+  // A download in a tab the user took over is the user's.
+  ownerOf: (wc) => ([...views].some(([id, view]) => view.webContents === wc && agentServer?.isTaken(id)) ? null : ownerOf(wc)),
   window: () => win,
   onChange: () => emit()
 })
@@ -237,6 +238,21 @@ function toggleRecording(): void {
   void recorder.start(wc, id)
 }
 
+/** Takes over the tab on screen, or hands it back. */
+function toggleTakeover(): void {
+  const id = store.activeId
+  if (!id || covered()) return notify('Open the tab to take it over')
+  // Asked first: a tab whose agent was stopped or revoked can still be handed back.
+  if (!agentServer?.setTaken(id, !agentServer.isTaken(id))) notify('No agent uses this tab')
+}
+
+function control(): AppState['control'] {
+  const id = store.activeId
+  if (!id || covered() || !agentServer) return null
+  if (agentServer.isTaken(id)) return 'user'
+  return agentServer.activeClients(id).length > 0 ? 'agent' : null
+}
+
 const appState = (): AppState => ({
   ...store.snapshot(),
   agentsStopped,
@@ -252,7 +268,8 @@ const appState = (): AppState => ({
   mentions: openableMentions(),
   recipeRuns: agentServer?.recipeRuns() ?? [],
   activity: agentServer?.activityTotal() ?? 0,
-  recording: recorder.state()
+  recording: recorder.state(),
+  control: control()
 })
 
 /** Newest first. A mention of a deleted space has nowhere to open, so it is left out. */
@@ -593,6 +610,7 @@ function forgetTab(id: string): void {
   replaced.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
+  agentServer?.tabClosed(id)
 }
 
 /** `focus` is false when an agent caused the change, so the keyboard stays where the user types. */
@@ -1152,6 +1170,15 @@ function wireIpc(): void {
     const { kind, text } = reply as { kind?: unknown; text?: unknown }
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
+  onChrome('takeover', toggleTakeover)
+  onChrome('help-open', (id) => {
+    if (!isStr(id)) return
+    const tabId = agentServer?.questions().find((q) => q.id === id)?.tabId
+    if (!tabId || !store.activate(tabId)) return
+    // Before the page shows, so a tab that wakes does not log its load for the agent.
+    agentServer?.setTaken(tabId, true)
+    showActive()
+  })
   // The page names a question and a block. Main builds the content from the question's own text.
   ipcMain.handle('question-copy', async (e, id, block) => {
     const question = fromChrome(e) && isStr(id) ? agentServer?.questions().find((q) => q.id === id) : undefined
@@ -1351,7 +1378,9 @@ function buildMenu(): void {
             enabled: !agentsStopped,
             click: () => setAgentsStopped(true)
           },
-          { label: 'Resume Agents', enabled: agentsStopped, click: () => setAgentsStopped(false) }
+          { label: 'Resume Agents', enabled: agentsStopped, click: () => setAgentsStopped(false) },
+          { type: 'separator' },
+          { label: 'Take Over or Hand Back Tab', accelerator: 'CmdOrCtrl+Shift+H', click: toggleTakeover }
         ]
       },
       { role: 'windowMenu' }

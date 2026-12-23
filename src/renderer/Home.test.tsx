@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { byText, event, findAll, mount, propsOf } from './test-dom'
 import type { AgentInfo, AppState } from '../shared/types'
 import Home from './Home'
@@ -20,6 +20,20 @@ describe('Home', () => {
     expect(page.container.textContent).not.toContain('session')
     await page.render(<Home {...props([{ ...agent('codex'), sessions: 2 }])} />)
     expect(page.container.textContent).toContain('2 sessions')
+  })
+  it('shows a help request with its tab and no answer field', async () => {
+    const openHelp = vi.fn()
+    const answerQuestion = vi.fn()
+    Object.assign(window.snowy, { openHelp, answerQuestion })
+    const question = { id: 'q1', client: 'codex', text: 'Pay the bill', options: ['Done', 'Decline'], askedAt: 0, tabId: 't1' }
+    const { state, ...rest } = props([])
+    const page = await mount(<Home {...rest} state={{ ...state, questions: [question] }} />)
+    expect(page.container.textContent).toContain('codex needs your help')
+    expect(findAll(page.container, (n) => n.nodeName === 'INPUT')).toEqual([])
+    await page.act(() => propsOf(byText(page.container, 'button', 'Open tab')).onClick(event()))
+    await page.act(() => propsOf(byText(page.container, 'button', 'Decline')).onClick(event()))
+    expect(openHelp).toHaveBeenCalledWith('q1')
+    expect(answerQuestion).toHaveBeenCalledWith('q1', { kind: 'choice', text: 'Decline' })
   })
   it('keeps the agent kind the user picked when that agent connects', async () => {
     const page = await mount(<Home {...props([])} />)

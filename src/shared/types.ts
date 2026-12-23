@@ -41,8 +41,8 @@ export type TabState = {
 
 export type FileEntry = { name: string; path: string; dir: boolean }
 
-/** A question an agent asked. The text and options are the agent's own words. */
-export type Question = { id: string; client: string; text: string; options: string[]; askedAt: number }
+/** A question an agent asked, in the agent's own words. With a `tabId` it asks the user to do a step in that tab. */
+export type Question = { id: string; client: string; text: string; options: string[]; askedAt: number; tabId?: string }
 
 /** The user's answer: one of the options, free text, or none when it timed out or the agent left. */
 export type Reply = { kind: 'choice' | 'typed' | 'none'; text: string }
@@ -104,6 +104,8 @@ export type AppState = TabState & {
   activity: number
   /** The tab recording that runs now, or null. */
   recording: Recording | null
+  /** Who works in the tab on screen. Null when no tab is on screen, or no agent can use it. */
+  control: 'agent' | 'user' | null
 }
 
 /** `path` means installed, but the terminal does not look in that folder until the user runs `line`. */
@@ -129,6 +131,10 @@ export type SnowyApi = {
   /** Gives the keyboard to the page of the tab in front. */
   focusPage(): void
   answerQuestion(id: string, reply: Reply): void
+  /** Brings the tab of a help request to the front, and takes it over. */
+  openHelp(questionId: string): void
+  /** Takes over the tab on screen, or hands it back. */
+  toggleTakeover(): void
   /**
    * Puts the text of an open question on the clipboard, or one code block or table of it, named by its
    * place in `parseBlocks`. Gives false when the question or the block is gone.

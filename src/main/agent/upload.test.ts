@@ -85,6 +85,8 @@ async function upload(
     requireDevice: async () => undefined,
     pace: async () => undefined,
     askUser: async () => ({ kind: 'none', text: '' }),
+    refuseTaken: () => undefined,
+    takenSignal: () => undefined,
     beginWait: () => ({ released: new AbortController().signal, end: () => undefined }),
     gone: new AbortController().signal,
     askSecret: async () => null,
