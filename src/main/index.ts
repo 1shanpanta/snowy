@@ -9,7 +9,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
-import type { AppState, Profile } from '../shared/types'
+import type { AppState, Profile, Tab } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
@@ -47,6 +47,7 @@ import { wireFileDrag } from './file-drag'
 import { wireFileMenu } from './file-menu'
 import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
 import { perFrame } from './per-frame'
+import { guardCertificates } from './certificates'
 import { guardPermissions } from './permissions'
 import { createTabSaver, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
 import { plain } from './plain'
@@ -159,11 +160,16 @@ const devices = startDevices(() => win)
 
 const downloadsDir = ()=> downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
 
-/** The agent that owns the tab showing this page, or null. */
-function ownerOf(wc: WebContents): string | null {
+/** The tab showing this page. */
+function tabOf(wc: WebContents): Tab | undefined {
   const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
-  return (id && store.get(id)?.owner) || null
+  return id ? store.get(id) : undefined
 }
+
+/** The agent that owns the tab showing this page, or null. */
+const ownerOf = (wc: WebContents): string | null => tabOf(wc)?.owner ?? null
+
+guardCertificates({ window: () => win, tabOf, front: () => (win.isVisible() ? frontPage() : undefined) })
 
 // Every session passes here once, so each space gets the handlers before its first page loads.
 app.on('session-created', (created) => {

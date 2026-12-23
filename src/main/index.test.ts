@@ -1025,6 +1025,107 @@ describe('web page permissions', () => {
   })
 })
 
+describe('a certificate that is not trusted', () => {
+  const APP = 'https://app.test/'
+  const open = (page: any, url: string, { cert = 'c1', main = true } = {}) =>
+    new Promise<boolean>((resolve) =>
+      fake.app.emit('certificate-error', { preventDefault: () => undefined }, page, url, 'net::ERR_CERT', { fingerprint: cert }, resolve, main)
+    )
+
+  async function pageOf(owner: string | null = null): Promise<any> {
+    if (owner) host().newTab('personal', B, owner)
+    else ipc('open', A, 'personal', 'personal-main', false)
+    return viewOn(owner ? B : A).webContents
+  }
+
+  beforeEach(() => start())
+
+  it.each(['https://localhost:3000/', 'https://api.localhost/', 'https://127.0.0.1/', 'https://127.1.2.3/', 'https://[::1]/', 'wss://localhost/hmr'])(
+    'opens %s with no question, for an agent too',
+    async (url) => {
+      expect(await open(await pageOf('bot'), url)).toBe(true)
+      expect(fake.boxes).toEqual([])
+    }
+  )
+
+  it.each([
+    'https://example.com/', 'https://app.test.example.com/', 'https://mytest/', 'https://localhost.example.com/',
+    'https://8.8.8.8/', 'https://172.32.0.1/', 'https://10.0.0.1.example.com/', 'https://[2606:4700::1]/'
+  ])('refuses %s with no question', async (url) => {
+    expect(await open(await pageOf(), url)).toBe(false)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it.each(['https://app.test/', 'https://nas.local/', 'https://10.0.0.5/', 'https://172.16.4.4/', 'https://192.168.1.1:8443/', 'https://[fd00::1]/', 'https://app.test./'])(
+    'asks about %s',
+    async (url) => {
+      fake.response = 0
+      expect(await open(await pageOf(), url)).toBe(false)
+      expect(fake.boxes).toHaveLength(1)
+    }
+  )
+
+  it('asks again after a no, and keeps a yes for the host, its other ports and its sockets', async () => {
+    const page = await pageOf()
+    fake.response = 0
+    expect(await open(page, APP)).toBe(false)
+    fake.response = 1
+    expect(await open(page, APP)).toBe(true)
+    expect(await open(page, 'wss://app.test:4000/hmr', { main: false })).toBe(true)
+    expect(fake.boxes).toHaveLength(2)
+    expect(fake.boxes[0].message).toBe('Open app.test with a certificate that is not trusted?')
+  })
+
+  it('asks again for another certificate, host or space', async () => {
+    const page = await pageOf()
+    await open(page, APP)
+    await open(page, APP, { cert: 'c2' })
+    await open(page, 'https://other.test/')
+    ipc('open', 'https://work.example/', 'work', 'work-main', false)
+    await open(viewOn('https://work.example/').webContents, APP)
+    expect(fake.boxes).toHaveLength(4)
+  })
+
+  it('shows one question at a time', async () => {
+    const page = await pageOf()
+    expect(await Promise.all([open(page, APP), open(page, APP), open(page, 'https://b.test/')])).toEqual([true, true, false])
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it('asks nothing for a tab that is not in front, such as one an agent moves', async () => {
+    const page = await pageOf()
+    ipc('home', true)
+    expect(await open(page, APP)).toBe(false)
+    ipc('home', false)
+    main().hide()
+    expect(await open(page, APP)).toBe(false)
+    main().show()
+    ipc('open', B, 'personal', 'personal-main', false)
+    expect(await open(page, APP)).toBe(false)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('does not let a public page reach a server on this machine, and lets a local page', async () => {
+    const page = await pageOf()
+    expect(await open(page, 'wss://localhost:5173/hmr', { main: false })).toBe(false)
+    page.emit('did-navigate', {}, 'http://localhost:3000/')
+    expect(await open(page, 'https://localhost:4000/api', { main: false })).toBe(true)
+    page.emit('did-navigate', {}, APP)
+    expect(await open(page, 'https://localhost:4000/api', { main: false })).toBe(true)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('asks nothing for an agent tab or a part of a page, and both follow the yes of the user', async () => {
+    const [page, agent] = [await pageOf(), await pageOf('bot')]
+    expect(await open(agent, APP)).toBe(false)
+    expect(await open(page, APP, { main: false })).toBe(false)
+    expect(fake.boxes).toEqual([])
+    await open(page, APP)
+    expect(await open(agent, APP)).toBe(true)
+    expect(fake.boxes).toHaveLength(1)
+  })
+})
+
 describe('Cmd+Q', () => {
   const quit = () =>
     fake.appMenu
