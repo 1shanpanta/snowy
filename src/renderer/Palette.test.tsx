@@ -4,7 +4,7 @@ import Palette from './Palette'
 
 describe('Palette', () => {
   it('keeps the selected row in view', async () => {
-    Object.assign(window, { snowyPalette: { run() {}, close() {}, searchBookmarks: async () => [] } })
+    Object.assign(window, { snowyPalette: { run() {}, close() {}, search: async () => ({ bookmarks: [], history: [] }) } })
     const tabs = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, title: `Tab ${i}`, url: 'https://example.com/', profile: 'Personal' }))
     const page = await mount(<Palette data={{ tabs, available: ['new-tab', 'reopen-tab', 'open-last', 'home', 'stop-agents'] }} />)
     // 13 rows of 36 px in a 420 px window. Arrow up from the first row selects the last one.

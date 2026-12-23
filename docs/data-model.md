@@ -56,13 +56,14 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 | `files-roots.json` | Folders shown in the files panel. The default is Downloads. | default |
 | `bookmarks.json` | The imported bookmarks: `title`, `url` and `folder` (a list of names). Only http and https. At most 20000. | 0600 |
 | `tabs.json` | The user's tabs and the active tab. A bad file gives an empty restore. | 0600 |
+| `history.json` | The pages the user visited: `url`, `title` and `profileId`, newest first. Only http and https. At most 5000. | 0600 |
 | `sidebar.json` | `false` when the user hid the sidebar. A missing or bad file shows it. | 0600 |
 | `recipes/<name>.json` | One recipe: `name`, `site`, and `steps` with `text` and `stop`. The user writes these. | default |
 | `agent.sock` | The agent socket. | 0600 |
 | `clients/<client>.key` | The key of one client. | 0600 |
 | `Partitions/<space id>` | Cookies and storage of one space. | Electron |
 
-When `spaces.json`, `tabs.json` or `bookmarks.json` cannot be read, snowy renames it to `<name>.bad` and shows a notice.
+When `spaces.json`, `tabs.json`, `bookmarks.json` or `history.json` cannot be read, snowy renames it to `<name>.bad` and shows a notice. Clear History and Delete space remove `history.json.bad`.
 
 ## Agent state in memory
 

@@ -1,4 +1,5 @@
 import type { Bookmark } from './bookmarks'
+import type { Visit } from './history'
 import { SEARCH, toUrl } from './url'
 
 export type PaletteTab = { id: string; title: string; url: string; profile: string }
@@ -33,11 +34,14 @@ export type PaletteItem = { id: string; label: string; hint: string; action: Pal
 /** What the command bar window starts with. */
 export type PaletteData = { tabs: PaletteTab[]; available: CommandName[] }
 
+/** What main found for the typed text. */
+export type PaletteMatches = { bookmarks: Bookmark[]; history: Visit[] }
+
 export type PaletteApi = {
   run(action: PaletteAction): void
   close(): void
-  /** The bookmarks that match the typed text. Main searches them, so the list never travels in the window address. */
-  searchBookmarks(query: string): Promise<Bookmark[]>
+  /** The bookmarks and visited pages that match the typed text. Main searches them, so the lists never travel in the window address. */
+  search(query: string): Promise<PaletteMatches>
 }
 
 /** `!gh react` searches GitHub. `%s` is the encoded query. */
@@ -52,6 +56,7 @@ export const BANGS: Record<string, { name: string; url: string }> = {
 
 const MAX_TABS = 5
 const MAX_BOOKMARKS = 4
+const MAX_HISTORY = 5
 const MAX_COMMANDS = 3
 const MAX_IDLE_TABS = 8
 
@@ -72,8 +77,14 @@ export function expandBang(text: string): { name: string; url: string; query: st
  * What the command bar lists for a query. The first item is what Enter does for the typed text,
  * then matching tabs, then matching commands. An empty query lists tabs and commands.
  */
-export function buildResults(query: string, tabs: PaletteTab[], available: CommandName[], bookmarks: Bookmark[] = []): PaletteItem[] {
-  // `bookmarks` are the matches main found for this query. An empty query lists none.
+export function buildResults(
+  query: string,
+  tabs: PaletteTab[],
+  available: CommandName[],
+  bookmarks: Bookmark[] = [],
+  history: Visit[] = []
+): PaletteItem[] {
+  // `bookmarks` and `history` are the matches main found for this query. An empty query lists none.
   const q = query.trim()
   const items: PaletteItem[] = []
 
@@ -112,6 +123,15 @@ export function buildResults(query: string, tabs: PaletteTab[], available: Comma
       label: bookmark.title,
       hint: bookmark.folder.at(-1) ?? 'Bookmark',
       action: { type: 'open', input: bookmark.url }
+    })
+  })
+
+  history.slice(0, MAX_HISTORY).forEach((visit, index) => {
+    items.push({
+      id: `history:${index}:${visit.url}`,
+      label: visit.title || visit.url,
+      hint: 'History',
+      action: { type: 'open', input: visit.url }
     })
   })
 

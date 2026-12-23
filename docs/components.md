@@ -13,7 +13,7 @@
 | `src/main/palette.ts` | The Cmd+K window. |
 | `src/main/overlay.ts` | The agent pointer window. |
 | `window-page.ts` | The web preferences and the page load that snowy's small windows share. |
-| `persist.ts` | Saves and restores the user's tabs. Sets a damaged file aside. |
+| `persist.ts` | Saves and restores the user's tabs. Saves a file after a quiet period. Sets a damaged file aside. |
 | `per-frame.ts` | Limits the state messages to one for each frame. |
 | `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs. |
 | `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
@@ -65,6 +65,7 @@
 | `args.ts` | Turns `key=value` words into tool arguments. |
 | `socket.ts` | Socket path and the line splitter. |
 | `palette.ts` | Command bar results and bangs. |
+| `history.ts` | Which visited pages are kept, and the search in them. |
 | `image.ts` | Splits the image off a tool result. |
 | `url.ts` | Turns typed text into a URL or a search. |
 | `blocks.ts` | Finds the code blocks and tables in an agent's text, and builds their clipboard content. |
