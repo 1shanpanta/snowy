@@ -1393,3 +1393,69 @@ describe('taking over a tab', () => {
     expect(paths).toEqual([join(dir, 'downloads/snowy/bot/a.zip'), join(dir, 'downloads/a.zip')])
   })
 })
+
+describe('find in page', () => {
+  const press = (label: string) => menuItem('View', label).click()
+  const count = (page: any, requestId: number, at: number, of: number, finalUpdate = true) =>
+    page.emit('found-in-page', {}, { requestId, activeMatchOrdinal: at, matches: of, finalUpdate })
+
+  async function searching() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    press('Find in Page')
+    ipc('find', 'cat')
+    return viewOn(A)!.webContents
+  }
+
+  it('starts a search for new text, goes on with it, and starts again after a navigation', async () => {
+    const page = await searching()
+    press('Find Next')
+    ipc('find-step', false)
+    page.emit('did-navigate', {}, B)
+    press('Find Next')
+    expect(page.finds).toEqual([
+      { text: 'cat', forward: true, findNext: true },
+      { text: 'cat', forward: true, findNext: false },
+      { text: 'cat', forward: false, findNext: false },
+      { text: 'cat', forward: true, findNext: true }
+    ])
+  })
+
+  it('shows the count of the last text only', async () => {
+    const page = await searching()
+    ipc('find', 'cats')
+    count(page, 1, 1, 9)
+    count(page, 2, 1, 1, false)
+    expect(state().find).toMatchObject({ of: null })
+    count(page, 2, 1, 4)
+    expect(state().find).toMatchObject({ at: 1, of: 4 })
+    ipc('find', '')
+    expect(state().find).toMatchObject({ of: null })
+    expect(page.finds.at(-1)).toBe('clearSelection')
+  })
+
+  it('closes on Esc and gives the page the keyboard, with the match still selected', async () => {
+    const page = await searching()
+    const before = page.focused
+    ipc('find-close')
+    expect([state().find, page.finds.at(-1), page.focused]).toEqual([null, 'keepSelection', before + 1])
+  })
+
+  it.each([
+    ['another tab', () => ipc('activate', 'b')],
+    ['Home', () => ipc('home', true)],
+    ['the closed tab', () => ipc('close', 'a')]
+  ])('closes when the user goes to %s', async (_what, go) => {
+    await searching()
+    go()
+    expect(state().find).toBeNull()
+  })
+
+  it('says why nothing opens on Home', async () => {
+    await start()
+    press('Find in Page')
+    expect(state().find).toBeNull()
+    expect(notices().at(-1)[1]).toBe('Open a tab to search it')
+  })
+})

@@ -45,6 +45,7 @@ import { Inspector } from './inspect'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
+import { Finder } from './find'
 import { wireFileMenu } from './file-menu'
 import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
 import { perFrame } from './per-frame'
@@ -213,6 +214,7 @@ const downloads = new Downloads({
 const pageLogs = new PageLogs()
 
 const inspector = new Inspector(onInspectChange, notify)
+const finder = new Finder(emit)
 
 let menuRecording = false
 
@@ -260,6 +262,7 @@ const appState = (): AppState => ({
   home: homeOpen,
   activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
+  find: finder.state(),
   devices: devicesOpen,
   sidebar: sidebarShown,
   agents: agentServer?.agents() ?? [],
@@ -288,6 +291,8 @@ function emit(): void {
   // Inspect mode belongs to one tab. Leaving that tab, or covering it, ends it.
   const inspected = inspector.tabId()
   if (inspected && (covered() || store.activeId !== inspected)) return inspector.end()
+  const searched = finder.tabId()
+  if (searched && (covered() || store.activeId !== searched || inspected)) return finder.end()
   sendState()
 }
 
@@ -339,6 +344,17 @@ async function toggleInspect(): Promise<void> {
     notify('Could not inspect this page. Close DevTools on it first')
   }
 }
+
+/** Opens the find bar for the page in front. */
+function startFind(): void {
+  const wc = frontPage()
+  if (!wc || !store.activeId) return notify('Open a tab to search it')
+  inspector.end()
+  finder.start(wc, store.activeId)
+  win.webContents.focus()
+}
+
+const stepFind = (forward: boolean) => (finder.tabId() ? finder.step(forward) : startFind())
 
 /** Sends the picked element, with the page address, the size of the page and the user's words. */
 function sendInspected(note: string): void {
@@ -503,8 +519,10 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
   wc.on('page-title-updated', (_e, title) => {
     if (store.update(id, { title })) emit()
   })
+  wc.on('found-in-page', (_e, result) => finder.found(wc, result))
   wc.on('did-navigate', (_e, url) => {
     loaded.add(wc)
+    finder.reset(wc)
     replaced.delete(id)
     // The title of the new history entry, so a page with no title does not keep the one before it.
     const history = wc.navigationHistory
@@ -1214,6 +1232,16 @@ function wireIpc(): void {
   onChrome('inspect-send', (note) => {
     if (isStr(note)) sendInspected(note)
   })
+  onChrome('find', (text) => {
+    if (isStr(text)) finder.search(text)
+  })
+  onChrome('find-step', (forward) => {
+    if (typeof forward === 'boolean') finder.step(forward)
+  })
+  onChrome('find-close', () => {
+    finder.end()
+    frontPage()?.focus()
+  })
   onChrome('mention-open', (id) => {
     const mention = openableMentions().find((m) => m.id === id)
     if (mention) openMention(mention)
@@ -1361,6 +1389,10 @@ function buildMenu(): void {
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
           { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
           { role: 'toggleDevTools' },
+          { type: 'separator' },
+          { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: startFind },
+          { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => stepFind(true) },
+          { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', click: () => stepFind(false) },
           { type: 'separator' },
           { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoomPage(null) },
           { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomPage(0.5) },

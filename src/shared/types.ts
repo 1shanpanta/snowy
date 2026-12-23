@@ -80,6 +80,9 @@ export type DownloadToast = {
 /** Inspect mode: picking an element, then the user's note about the one picked. */
 export type InspectState = { phase: 'off' } | { phase: 'picking' } | { phase: 'note'; target: string }
 
+/** Find in page: match `at` of `of`. `of` is null before a search. `opened` goes up on each Cmd+F. */
+export type FindState = { at: number; of: number | null; opened: number }
+
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */
 export type AppState = TabState & {
   agentsStopped: boolean
@@ -89,6 +92,8 @@ export type AppState = TabState & {
   /** The space of the tab in front, or the last one used when no tab is open. */
   activeProfileId: string
   inspect: InspectState
+  /** Null while the find bar is closed. */
+  find: FindState | null
   /** The Devices panel is open. It fills the page area, like Home. */
   devices: boolean
   /** False when the user hid the sidebar. The page area then takes the whole window width. */
@@ -206,6 +211,10 @@ export type SnowyApi = {
   toggleInspect(): void
   /** Sends the picked element with the user's note to an agent. */
   sendInspect(note: string): void
+  /** Searches the page in front for new text. */
+  find(text: string): void
+  findStep(forward: boolean): void
+  closeFind(): void
   /** Short confirmations from main, such as "Sent to claude-code". */
   onNotice(cb: (text: string) => void): () => void
 }

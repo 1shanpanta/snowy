@@ -20,6 +20,7 @@
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
+| `find.ts` | Find in page. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
@@ -82,6 +83,7 @@
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
 | `VideoViewer.tsx` | The video review page. |
+| `FindBar.tsx` | The find bar, in the place of the address field. |
 | `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
@@ -117,5 +119,7 @@
 | Cmd+Shift+I | Point at an element and send it |
 | Cmd+Shift+H | Take over a tab, or hand it back |
 | Cmd+Option+R | Record tab, or stop |
+| Cmd+F | Find in page |
+| Cmd+G, Cmd+Shift+G | Next match, previous match |
 | Ctrl+Cmd+S | Hide or show the sidebar |
 | Cmd+Shift+. | Stop all agents |

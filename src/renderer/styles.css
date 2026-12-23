@@ -131,6 +131,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .inspect-hint { display: flex; align-items: center; height: 30px; padding: 0 12px; color: var(--dim); }
 .inspect-note { display: flex; align-items: center; gap: 8px; height: 30px; padding-left: 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--ice); }
 .inspect-target { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ice); font-weight: 600; }
+.find { display: flex; align-items: center; gap: 2px; height: 30px; padding-right: 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--ice); }
+.find input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; }
+.find-count { flex: none; padding-right: 4px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .inspect-note input { flex: 1; min-width: 0; height: 100%; padding: 0 12px 0 0; border: 0; background: none; }
 
 /* Above the download toast, which stays longer than a notice. */

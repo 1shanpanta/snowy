@@ -105,6 +105,9 @@ export function fakeElectron(fake: FakeElectron) {
       restore: async ({ entries }: { entries: { url: string }[] }) => void (this.loaded = entries.map((entry) => entry.url))
     }
     reloads = 0
+    finds: unknown[] = []
+    findInPage = (text: string, options: object) => this.finds.push({ text, ...options })
+    stopFindInPage = (action: string) => void this.finds.push(action)
     debugger = Object.assign(new EventEmitter(), {
       attach: () => undefined,
       detach: () => undefined,

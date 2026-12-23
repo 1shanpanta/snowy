@@ -6,6 +6,8 @@ const navigate = vi.fn()
 const setSidebar = vi.fn()
 const resumeAgents = vi.fn()
 const focusPage = vi.fn()
+const findStep = vi.fn()
+const closeFind = vi.fn()
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -15,7 +17,7 @@ async function openApp(state: AppState) {
   Object.assign(window, {
     snowy: {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
-      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind
     },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
@@ -170,5 +172,22 @@ describe('toolbar buttons', () => {
   it('Record is off for a sleeping tab, which has no page to record', async () => {
     const page = await openApp(appState({ home: true, tabs: [tab({ sleeping: true })] }))
     expect(propsOf(byClass(page.container, 'record')[0]!).disabled).toBe(true)
+  })
+})
+
+describe('find bar', () => {
+  it('takes the place of the address field, shows the count and reads Enter, Shift+Enter and Esc', async () => {
+    const page = await openApp(appState({ find: { at: 2, of: 5, opened: 1 } }))
+    expect(byClass(page.container, 'find-count')[0]!.textContent).toBe('2 of 5')
+    const key = (key: string, shiftKey = false) => page.act(() => propsOf(addressInput(page.container)).onKeyDown(event({ key, shiftKey })))
+    await key('Enter')
+    await key('Enter', true)
+    await key('Escape')
+    expect(findStep.mock.calls).toEqual([[true], [false]])
+    expect(closeFind).toHaveBeenCalledOnce()
+    await page.act(() => publish(appState({ find: { at: 0, of: 0, opened: 1 } })))
+    expect(byClass(page.container, 'find-count')[0]!.textContent).toBe('No matches')
+    await page.act(() => publish(appState({})))
+    expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/')
   })
 })
