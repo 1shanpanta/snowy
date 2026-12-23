@@ -1417,6 +1417,9 @@ function wireIpc(): void {
   onChrome('activate', (id) => {
     if (isStr(id) && store.activate(id)) showActive()
   })
+  onChrome('tab-move', (id, beforeId) => {
+    if (isStr(id) && (beforeId === null || isStr(beforeId)) && store.move(id, beforeId)) emit()
+  })
   onChrome('tab-mute', (id, muted) => {
     if (!isStr(id) || typeof muted !== 'boolean') return
     const wc = views.get(id)?.webContents

@@ -134,6 +134,8 @@ export type SnowyApi = {
   back(tabId: string): void
   forward(tabId: string): void
   reload(tabId: string): void
+  /** Puts a tab before another one of its group, or last when `beforeId` is null. */
+  moveTab(tabId: string, beforeId: string | null): void
   setTabMuted(tabId: string, muted: boolean): void
   /** Lets agents connect again after the user stopped them. */
   resumeAgents(): void

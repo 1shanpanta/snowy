@@ -176,6 +176,17 @@ export class TabStore {
     return created
   }
 
+  /** Puts a tab before another one of its group, or last when `beforeId` is null. */
+  move(id: string, beforeId: string | null): boolean {
+    const tab = this.get(id)
+    const before = beforeId === null ? undefined : this.get(beforeId)
+    if (!tab || tab === before || (beforeId !== null && before?.groupId !== tab.groupId)) return false
+    const rest = this.tabs.filter((other) => other !== tab)
+    rest.splice(before ? rest.indexOf(before) : rest.length, 0, tab)
+    this.tabs = rest
+    return true
+  }
+
   update(id: string, patch: TabPatch): boolean {
     const tab = this.get(id)
     if (!tab) return false

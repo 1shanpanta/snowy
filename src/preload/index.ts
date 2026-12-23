@@ -24,6 +24,7 @@ const api: SnowyApi = {
   installCommand: () => ipcRenderer.invoke('command-install'),
   copyPathCommand: () => ipcRenderer.invoke('command-path-copy'),
   copyAgentCommand: (kind, step) => ipcRenderer.invoke('agent-command-copy', kind, step),
+  moveTab: (tabId, beforeId) => ipcRenderer.send('tab-move', tabId, beforeId),
   setTabMuted: (tabId, muted) => ipcRenderer.send('tab-mute', tabId, muted),
   resumeAgents: () => ipcRenderer.send('resume-agents'),
   setHome: (open) => ipcRenderer.send('home', open),
