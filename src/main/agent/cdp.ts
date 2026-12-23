@@ -113,26 +113,61 @@ const noPicture = () =>
 
 const SHOT_TRIES = 3
 
-/** One JPEG of the page, with the secret fields black. The page is never changed, so it cannot see this. */
+const notVisible = () => new ToolError('That element is not visible, so there is no picture of it.')
+
+type Viewport = { offsetX: number; offsetY: number; pageX: number; pageY: number; clientWidth: number; clientHeight: number }
+type Area = { left: number; top: number; width: number; height: number; cut?: boolean }
+
+/** The part of an element that is on screen, in CSS pixels of the layout viewport, as the secret boxes are. */
+async function areaOnScreen(send: Send, node: number, view: Viewport): Promise<Area> {
+  const reply = await send('DOM.getContentQuads', { backendNodeId: node }).catch(() => null)
+  const quads = (reply?.quads ?? []) as number[][]
+  // With no quads these are infinite, and nothing is on screen.
+  const xs = quads.flatMap((quad) => quad.filter((_, i) => i % 2 === 0))
+  const ys = quads.flatMap((quad) => quad.filter((_, i) => i % 2 === 1))
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  const { offsetX, offsetY } = view
+  const [right, bottom] = [offsetX + view.clientWidth, offsetY + view.clientHeight]
+  if (Math.min(x1, right) - Math.max(x0, offsetX) < 1 || Math.min(y1, bottom) - Math.max(y0, offsetY) < 1) {
+    throw notVisible()
+  }
+  const left = Math.max(Math.floor(x0), offsetX)
+  const top = Math.max(Math.floor(y0), offsetY)
+  return {
+    left,
+    top,
+    width: Math.min(Math.ceil(x1), right) - left,
+    height: Math.min(Math.ceil(y1), bottom) - top,
+    cut: x0 < offsetX - 1 || y0 < offsetY - 1 || x1 > right + 1 || y1 > bottom + 1
+  }
+}
+
+/** One JPEG of the page or of one area of it, with the secret fields black. The page is never changed. */
 async function capture(
   send: Send,
   wc: WebContents,
   scan: () => Promise<Box[]>,
   quality: number,
-  scale: number
-): Promise<{ data: string; width: number; height: number }> {
+  scale: number,
+  area?: (view: Viewport) => Promise<Area>
+): Promise<{ data: string; width: number; height: number; cut?: true }> {
   const viewport = async () => (await send('Page.getLayoutMetrics')) as {
     visualViewport: { clientWidth: number }
-    cssVisualViewport: { offsetX: number; offsetY: number; pageX: number; pageY: number; clientWidth: number; clientHeight: number }
+    cssVisualViewport: Viewport
   }
   for (let tries = 0; tries < SHOT_TRIES; tries++) {
     const view = await viewport()
-    // The clip counts from the top of the document, so it starts where the page is scrolled to.
-    const { pageX: x, pageY: y, clientWidth: width, clientHeight: height } = view.cssVisualViewport
+    const { pageX, pageY, offsetX, offsetY, clientWidth, clientHeight } = view.cssVisualViewport
     // Chromium captures screen pixels, so a retina screen gives a picture twice the reported size.
     const zoom = wc.getZoomFactor()
-    const density = view.visualViewport.clientWidth / (width * zoom)
+    const density = view.visualViewport.clientWidth / (clientWidth * zoom)
     const before = await scan()
+    const part = await area?.(view.cssVisualViewport)
+    const shown = part ?? { left: offsetX, top: offsetY, width: clientWidth, height: clientHeight }
+    const { width, height } = shown
+    // The clip counts from the top of the document, so the scroll of the page is added.
+    const x = pageX - offsetX + shown.left
+    const y = pageY - offsetY + shown.top
     const picture = send('Page.captureScreenshot', {
       format: 'jpeg',
       quality,
@@ -142,33 +177,75 @@ async function capture(
     }) as Promise<{ data: string }>
     const { data } = await Promise.race([picture, noPicture()])
     const after = await scan()
-    const size = { width: Math.round(width * scale), height: Math.round(height * scale) }
+    const size = { width: Math.round(width * scale), height: Math.round(height * scale), ...(part?.cut ? { cut: true as const } : {}) }
     if (!before.length && !after.length) return { data, ...size }
     // A field that moved while the picture was taken could be outside its box.
-    if (JSON.stringify([before, view]) !== JSON.stringify([after, await viewport()])) continue
-    const shown = { left: view.cssVisualViewport.offsetX, top: view.cssVisualViewport.offsetY, width, height }
+    const now = [after, await viewport(), await area?.(view.cssVisualViewport)]
+    if (JSON.stringify([before, view, part]) !== JSON.stringify(now)) continue
     return { data: paintBoxes(data, before, shown, quality), ...size }
   }
   throw new ToolError('The page keeps moving, so no screenshot was taken. Try again.')
 }
 
+/** One element for a picture: a node id from a ref, or a CSS selector in the main document. */
+export type ShotTarget = ({ node: number } | { selector: string }) & { confirm: Confirm }
+
+/** A selector the browser refuses and one with no match look the same as a hidden element. */
+async function nodeOf(send: Send, selector: string): Promise<number> {
+  const found = async () => {
+    const { root } = await send('DOM.getDocument', { depth: 0 })
+    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector })
+    // A nodeId is not a backend node id.
+    return nodeId ? ((await send('DOM.describeNode', { nodeId })).node.backendNodeId as number) : null
+  }
+  const node = await found().catch(() => null)
+  if (node === null) throw notVisible()
+  return node
+}
+
+/** A taller element starts at the top, or its middle would be all the picture shows. */
+const SCROLL_FOR_PICTURE = `function (height) {
+  this.scrollIntoView({ block: this.getBoundingClientRect().height > height ? 'start' : 'center', inline: 'nearest', behavior: 'instant' })
+}`
+
+/** Scrolls to the element, also when it is in view, so two pictures of it match. */
+async function bringOnScreen(send: Send, target: ShotTarget): Promise<(view: Viewport) => Promise<Area>> {
+  await target.confirm(send)
+  const node = 'node' in target ? target.node : await nodeOf(send, target.selector)
+  const objectId = await elementOf(send, node)
+  const { cssVisualViewport } = await send('Page.getLayoutMetrics')
+  // The height of the window, because innerHeight is that of the frame.
+  await callOn(send, objectId, SCROLL_FOR_PICTURE, [cssVisualViewport.clientHeight])
+  // A page can load or fade things in when they come on screen.
+  await sleep(200)
+  await target.confirm(send)
+  return (view) => areaOnScreen(send, node, view)
+}
+
 /**
- * A JPEG of the page as the agent's viewport sees it, shrunk until it fits one socket line.
+ * A JPEG of the page as the agent's viewport sees it, or of one element, shrunk until it fits one socket line.
  * `keepDrawing` makes the window draw until the function it returns runs.
  */
 export async function screenshotPage(
   wc: WebContents,
-  keepDrawing: () => () => void
-): Promise<{ image: string; width: number; height: number }> {
+  keepDrawing: () => () => void,
+  target?: ShotTarget
+): Promise<{ image: string; width: number; height: number; cut?: true }> {
   return withCdp(wc, async (send) => {
+    if (target) await send('DOM.enable')
     const secrets = watchSecretBoxes(wc, send)
     const stopDrawing = keepDrawing()
     try {
+      const area = target && (await bringOnScreen(send, target))
       for (const { quality, scale } of SHOT_STEPS) {
-        const { data, width, height } = await capture(send, wc, secrets.scan, quality, scale)
-        if (data.length <= MAX_IMAGE_BASE64) return { image: data, width, height }
+        const { data, ...size } = await capture(send, wc, secrets.scan, quality, scale, area)
+        if (data.length <= MAX_IMAGE_BASE64) return { image: data, ...size }
       }
       throw new Error('The screenshot is too large to send')
+    } catch (error) {
+      // An error can tell what is on a page that came in between, so the confirm speaks first.
+      await target?.confirm(send)
+      throw error
     } finally {
       secrets.stop()
       stopDrawing()

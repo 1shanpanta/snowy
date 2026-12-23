@@ -21,7 +21,8 @@ import {
   typeRef,
   uploadFile,
   withCdp,
-  type Confirm
+  type Confirm,
+  type ShotTarget
 } from './cdp'
 import { callDeviceTool, type DeviceAccess, type RequireDevice } from './device-tools'
 import type { InboxItem } from './inbox'
@@ -31,6 +32,7 @@ import { checkStep, type Recipe, type RecipeLibrary } from './recipes'
 import { findInOutline, type OutlineEntry } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { fillSecret, hideSecrets, isTextField } from './secret'
+import { isSimpleSelector } from './selector'
 import { looksLikeSignin, PASSWORD_FIELD_PROBE, waitForSignin, withoutQuery } from './signin'
 import { siteFacts, type SiteFacts } from './sites'
 import { ToolError } from './tool-error'
@@ -60,6 +62,8 @@ export type Host = {
   lastDownload(client: string): { path: string | null; pending: number }
   /** Makes the window draw until the returned function runs. A screenshot needs it. */
   keepDrawing(): () => void
+  /** Saves a picture in the agent's download folder, and gives the path. It never replaces a file. */
+  saveShot(client: string, name: string, image: string): string
   /** The simulators and emulators the user opened in the Devices panel. */
   devices: DeviceAccess
 }
@@ -207,6 +211,22 @@ export async function callTool(
     }
     return { node, confirm }
   }
+  /** The one element a screenshot is of, or nothing for the whole window. */
+  const shotTarget = async (tabId: string, wc: WebContents): Promise<ShotTarget | undefined> => {
+    const { ref, selector } = args
+    if (ref !== undefined && selector !== undefined) throw new ToolError('Give a ref or a selector, not both.')
+    if (ref !== undefined) return targetOf(tabId, wc)
+    if (selector === undefined) return undefined
+    if (!isSimpleSelector(String(selector))) {
+      throw new ToolError('Use a simple CSS selector: tag, #id, .class, [data-testid="x"] or :nth-of-type(n).')
+    }
+    // A selector fits any page, so nothing of a sensitive one that came in between is scrolled or measured.
+    const confirm: Confirm = async () => {
+      stillAllowed(tabId)
+      if (!cleared(wc.getURL())) throw new ToolError('The page changed. Try again.')
+    }
+    return { selector: String(selector), confirm }
+  }
   /** The outline an agent may see: no secrets, and a ref in place of each node id. */
   const outlineFor = async (tabId: string, wc: WebContents): Promise<OutlineEntry[]> => {
     const { doc, entries } = await readOutline(wc)
@@ -293,8 +313,8 @@ export async function callTool(
       return { url: wc.getURL(), text }
     }
     case 'screenshot': {
-      const { wc } = tabArg()
-      const shot = await screenshotPage(wc, host.keepDrawing)
+      const { id, wc } = tabArg()
+      const shot = await screenshotPage(wc, host.keepDrawing, await shotTarget(id, wc))
       return { url: wc.getURL(), title: wc.getTitle(), ...shot }
     }
     case 'find': {

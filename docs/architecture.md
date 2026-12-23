@@ -178,6 +178,7 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 
 ## Agent input and output
 
+- **Screenshots.** `screenshot` with a `ref` or a selector scrolls to that element and clips the picture to it. With `save`, `server.ts` writes the picture to the agent's download folder, only when the reply is not hidden.
 - **Inbox.** Cmd+Shift+S sends the active tab to an agent. Cmd+Shift+I starts inspect mode: the user picks an element and adds a note. The item goes to `agent/inbox.ts`, and the agent reads it with `inbox`. Inspect attaches the debugger, so it can clash with DevTools on the same tab.
 - **Questions.** `ask_user` puts a card on Home. `blocks.ts` splits its text into plain text, fenced code blocks and pipe tables, all shown as text. The card names a question and a block, and main builds the clipboard content. A table goes as tab-separated text and as HTML. The answer field is never copied.
 - **Sign-in.** `wait_for_signin` shows "waiting on you" on Home until the page leaves the login screen or the user presses Continue. snowy never reads a password.

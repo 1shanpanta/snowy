@@ -44,6 +44,9 @@ export class FakeField extends FakeInput {
     return { elementFromPoint: () => this.page.cover ?? this }
   }
   scrollIntoView() {}
+  getBoundingClientRect() {
+    return { height: 10 }
+  }
   /** The page scripts ask about focus only. */
   matches(selector: string) {
     return selector === ':focus' && this.page.focused === this
@@ -70,6 +73,9 @@ export class FakePage extends EventEmitter {
   calls: { method: string; params: Record<string, unknown> | undefined }[] = []
   scrollY = 0
   screenScale = 1
+  /** The quads of every element, and the node id each selector finds. */
+  quads = [[0, 0, 10, 0, 10, 10, 0, 10]]
+  selectors: Record<string, number> = { '#field': 7 }
   /** The request listeners snowy put on the session of the page. */
   completed?: (details: object) => void
   errored?: (details: object) => void
@@ -130,7 +136,9 @@ export class FakePage extends EventEmitter {
       if (method === 'Runtime.getProperties') {
         return { result: this.secretRefs.map((ref, i) => ({ name: String(i), value: { objectId: String(ref) } })) }
       }
-      if (method === 'DOM.describeNode') return { node: { backendNodeId: Number(params?.['objectId']) } }
+      if (method === 'DOM.describeNode') return { node: { backendNodeId: Number(params?.['objectId'] ?? params?.['nodeId']) } }
+      if (method === 'DOM.getDocument') return { root: { nodeId: 1 } }
+      if (method === 'DOM.querySelector') return { nodeId: this.selectors[String(params?.['selector'])] ?? 0 }
       if (method === 'DOM.getFrameOwner') return { backendNodeId: 1 }
       if (method === 'DOM.getBoxModel') return { model: { content: [100, 200] } }
       if (method === 'Runtime.evaluate') {
@@ -142,7 +150,7 @@ export class FakePage extends EventEmitter {
       }
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: String(this.loaderId) } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }
-      if (method === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
+      if (method === 'DOM.getContentQuads') return { quads: this.quads }
       if (method === 'Page.getLayoutMetrics') {
         const cssVisualViewport = { offsetX: 0, offsetY: 0, pageX: 0, pageY: this.scrollY, clientWidth: 1280, clientHeight: 800 }
         return { visualViewport: { clientWidth: 1280 * this.screenScale }, cssVisualViewport }
@@ -220,6 +228,8 @@ export class Rig {
   tabs: FakeTab[] = [{ id: 'tab', profile: 'a', owner: null }]
   grants = new GrantStore()
   logs = new PageLogs()
+  /** Every picture the server asked to save. */
+  saved: string[][] = []
   /** Set it before `start` for a test of the device tools. */
   devices?: DeviceAccess
   agents!: AgentServer
@@ -231,6 +241,10 @@ export class Rig {
     const host = {
       devices: this.devices,
       keepDrawing: () => () => undefined,
+      saveShot: (client: string, name: string, image: string) => {
+        this.saved.push([client, name, image])
+        return `/saved/${name}.jpg`
+      },
       wc: (id: string) => (this.tabs.some((tab) => tab.id === id) ? this.page.wc : undefined),
       readLog: (_id: string, ...read: [string, 'console' | 'network', boolean, (url: string) => boolean]) =>
         this.logs.read(this.page.wc, ...read),

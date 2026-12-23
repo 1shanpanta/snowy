@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -78,4 +78,18 @@ it('gives two running downloads different files when the names differ only in ca
   const first = begin('https://a.test/1', 'Report.pdf')
   const second = begin('https://a.test/2', 'report.pdf')
   expect(basename(second).toLowerCase()).not.toBe(basename(first).toLowerCase())
+})
+
+it("saves a screenshot in the agent's folder, and never over a file", () => {
+  const { downloads, begin } = setup('bot')
+  const first = downloads.save('bot', 'card-before', Buffer.from('one'))
+  const second = downloads.save('bot', 'card-before', Buffer.from('two'))
+  expect([relative(dir, first), relative(dir, second)]).toEqual([
+    join('snowy', 'bot', 'card-before.jpg'),
+    join('snowy', 'bot', 'card-before (1).jpg')
+  ])
+  expect(readFileSync(first, 'utf8')).toBe('one')
+  // A running download holds its name before it is on disk.
+  begin('https://a.test/x', 'x-after.jpg')
+  expect(basename(downloads.save('bot', 'x-after', Buffer.from('')))).toBe('x-after (1).jpg')
 })

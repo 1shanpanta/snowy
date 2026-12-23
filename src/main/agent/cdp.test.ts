@@ -151,3 +151,108 @@ describe('secret fields', () => {
     expect(page.calls.filter((call) => call.method === 'Page.captureScreenshot')).toHaveLength(3)
   })
 })
+
+const box = (x: number, y: number, width: number, height: number) => [x, y, x + width, y, x + width, y + height, x, y + height]
+const shoot = (page: FakePage, target: object = { node: 7 }, confirm = async () => undefined) =>
+  screenshotPage(page.wc, still, { ...(target as { node: number }), confirm })
+const clipOf = (page: FakePage) => page.calls.find((call) => call.method === 'Page.captureScreenshot')?.params?.['clip']
+const hidden = 'That element is not visible, so there is no picture of it.'
+
+describe('a picture of one element', () => {
+  it.each([
+    ['a ref', { node: 7 }],
+    ['a selector', { selector: '#field' }]
+  ])('clips to the box of %s', async (_what, target) => {
+    const page = new FakePage()
+    page.quads = [box(100.5, 50, 200, 40)]
+    expect(await shoot(page, target)).toEqual({ image: 'AAAA', width: 201, height: 40 })
+    expect(clipOf(page)).toMatchObject({ x: 100, y: 50, width: 201, height: 40 })
+    expect(page.calls.find((call) => call.method === 'DOM.getContentQuads')?.params).toEqual({ backendNodeId: 7 })
+  })
+
+  it('counts the scroll and the zoom of the page', async () => {
+    const page = new FakePage()
+    page.scrollY = 1000
+    page.getZoomFactor = () => 1.5
+    page.screenScale = 1.5
+    page.quads = [box(10, 20, 30, 40)]
+    await shoot(page)
+    expect(clipOf(page)).toMatchObject({ x: 15, y: 1530, width: 45, height: 60, scale: 1 / 1.5 })
+  })
+
+  it('takes the box around all lines of an inline element', async () => {
+    const page = new FakePage()
+    page.quads = [box(300, 10, 100, 20), box(10, 30, 390, 20), box(10, 50, 50, 20)]
+    await shoot(page)
+    expect(clipOf(page)).toMatchObject({ x: 10, y: 10, width: 390, height: 60 })
+  })
+
+  it('cuts to the window, and says so', async () => {
+    const page = new FakePage()
+    page.quads = [box(-20, 700, 100, 300)]
+    expect(await shoot(page)).toMatchObject({ width: 80, height: 100, cut: true })
+    expect(clipOf(page)).toMatchObject({ x: 0, y: 700 })
+  })
+
+  it.each([
+    ['has no box', { node: 7 }, []],
+    ['is off screen', { node: 7 }, [box(0, 900, 10, 10)]],
+    ['does not exist', { selector: '#none' }, [box(0, 0, 10, 10)]]
+  ])('gives the same error when the element %s', async (_what, target, quads) => {
+    const page = new FakePage()
+    page.quads = quads
+    await expect(shoot(page, target)).rejects.toThrow(hidden)
+    expect(clipOf(page)).toBeUndefined()
+  })
+
+  it('gives that error for a selector the browser refuses', async () => {
+    const page = new FakePage()
+    const send = page.debugger.sendCommand
+    page.debugger.sendCommand = async (method, params) => {
+      if (method === 'DOM.querySelector') throw new Error('DOM Error while querying')
+      return send(method, params)
+    }
+    await expect(shoot(page, { selector: '#' })).rejects.toThrow(hidden)
+  })
+
+  it('tells only that the page changed when the confirm fails, also with no match', async () => {
+    let calls = 0
+    const confirm = async () => {
+      if (++calls > 1) throw new Error('The page changed')
+      return undefined
+    }
+    await expect(shoot(new FakePage(), { selector: '#none' }, confirm)).rejects.toThrow('page changed')
+  })
+
+  it('draws before the scroll, and stops after an error', async () => {
+    const page = new FakePage()
+    page.quads = []
+    const stop = vi.fn()
+    const scrolled = () => page.calls.some((call) => call.method === 'Runtime.callFunctionOn')
+    const keepDrawing = () => {
+      expect(scrolled()).toBe(false)
+      return stop
+    }
+    await expect(screenshotPage(page.wc, keepDrawing, { node: 7, confirm: async () => undefined })).rejects.toThrow(hidden)
+    expect(scrolled()).toBe(true)
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it('paints a secret field black where it is inside the element', async () => {
+    const page = new FakePage()
+    page.quads = [box(100, 200, 640, 400)]
+    page.boxes = { '': [[110, 210, 20, 10]] }
+    await shoot(page)
+    // The fake picture is 1280x800, twice the area.
+    expect([isBlack(20, 20), isBlack(59, 39), isBlack(19, 20), isBlack(60, 20)]).toEqual([true, true, false, false])
+  })
+
+  it('takes the picture again when the element moved', async () => {
+    const page = new FakePage()
+    page.boxes = { '': [[0, 0, 5, 5]] }
+    let reads = 0
+    Object.defineProperty(page, 'quads', { get: () => [box(0, reads++ ? 20 : 10, 10, 10)] })
+    await shoot(page)
+    expect(page.calls.filter((call) => call.method === 'Page.captureScreenshot')).toHaveLength(2)
+  })
+})

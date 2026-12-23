@@ -1512,6 +1512,7 @@ const host: Host = {
   },
   lastDownload: (client) => downloads.last(client),
   keepDrawing,
+  saveShot: (client, name, image) => downloads.save(client, name, Buffer.from(image, 'base64')),
   readLog(id, client, kind, errorsOnly, cleared) {
     // Not wc(), which wakes a sleeping tab.
     const wc = views.get(id)?.webContents
