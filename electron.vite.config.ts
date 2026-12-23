@@ -15,6 +15,7 @@ export default defineConfig({
           prompt: 'src/preload/prompt.ts',
           overlay: 'src/preload/overlay.ts',
           palette: 'src/preload/palette.ts',
+          'agent-page': 'src/preload/agent-page.ts',
           recorder: 'src/preload/recorder.ts'
         }
       }

@@ -441,6 +441,20 @@ it('makes an agent tab that takes no focus and opens no dialog', async () => {
   expect(viewOn(B).options.webPreferences).toMatchObject({ focusOnNavigation: false, disableDialogs: true })
 })
 
+it('gives only an agent tab the preload that stops its page from printing, in every frame', async () => {
+  putTabs(saved('a', A))
+  await start()
+  ipc('activate', 'a')
+  host().newTab('personal', B, 'bot')
+  expect(viewOn(B).options.webPreferences).toMatchObject({
+    preload: expect.stringMatching(/preload\/agent-page\.js$/),
+    nodeIntegrationInSubFrames: true,
+    sandbox: true,
+    contextIsolation: true
+  })
+  expect(viewOn(A).options.webPreferences).not.toHaveProperty('preload')
+})
+
 describe('the size of a page', () => {
   const agentSize = { width: 1280, height: 800 }
   const pageArea = { width: 1040, height: 752 }
