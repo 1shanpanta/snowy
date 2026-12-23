@@ -31,6 +31,7 @@ import BookmarksPanel from './BookmarksPanel'
 import DeviceScreen from './DeviceScreen'
 import DevicesPanel from './DevicesPanel'
 import DownloadToast from './DownloadToast'
+import ErrorPage from './ErrorPage'
 import FilesPanel from './FilesPanel'
 import FindBar from './FindBar'
 import Home, { type Drafts } from './Home'
@@ -61,6 +62,7 @@ function Shell({ state }: { state: AppState }) {
       <Toolbar state={state} active={active} profileId={state.activeProfileId} />
       {state.home && <Home state={state} drafts={drafts} onDrafts={setDrafts} />}
       {state.devices && <DeviceScreen />}
+      {active && state.problem && !state.home && !state.devices && <ErrorPage problem={state.problem} tabId={active.id} />}
       <Toast />
       <DownloadToast toast={state.toast} />
     </div>

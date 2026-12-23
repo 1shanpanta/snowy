@@ -83,6 +83,7 @@
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
 | `VideoViewer.tsx` | The video review page. |
+| `ErrorPage.tsx` | Says why a page did not load or crashed, with Try again. |
 | `FindBar.tsx` | The find bar, in the place of the address field. |
 | `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |

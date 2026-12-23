@@ -9,7 +9,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
-import type { AppState, Profile, Tab } from '../shared/types'
+import type { AppState, Problem, Profile, Tab } from '../shared/types'
 import { NEW_TAB_URL, toUrl } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
@@ -146,6 +146,9 @@ type SleepingHistory = { entries: NavigationEntry[]; index: number }
 const asleep = new Map<string, SleepingHistory>()
 /** The tabs whose page was asked to close for sleep, until it closes or refuses. */
 const fallingAsleep = new Map<string, SleepingHistory | null>()
+/** The tabs whose page did not load or crashed. */
+const problems = new Map<string, Problem>()
+let lastProblem = 0
 let shownId: string | null = null
 let quitting = false
 
@@ -265,6 +268,7 @@ const appState = (): AppState => ({
   inspect: inspector.state(),
   find: finder.state(),
   addressFocus,
+  problem: problems.get(store.activeId ?? '') ?? null,
   devices: devicesOpen,
   sidebar: sidebarShown,
   agents: agentServer?.agents() ?? [],
@@ -404,6 +408,7 @@ const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: TO
 /**
  * The active tab fills the page area, unless Home is open. An agent tab stays visible but sits
  * left of the window, because Chromium drops mouse input for a hidden view. Other tabs are hidden.
+ * A page that did not load is parked too, so snowy can say why, and a retry still finds the keyboard there.
  * A parked view keeps its size: Chromium gives its page no new size until it is on screen again.
  */
 function layout(): void {
@@ -412,7 +417,7 @@ function layout(): void {
     const front = id === store.activeId && !covered()
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
-    view.setBounds(front ? shown : parked(view.getBounds()))
+    view.setBounds(front && !problems.has(id) ? shown : parked(view.getBounds()))
   }
   placeOverlay()
 }
@@ -531,8 +536,28 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
     if (store.update(id, { title })) emit()
   })
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
+  const failed = (code: string, url: string, crashed: boolean) => {
+    problems.set(id, { id: ++lastProblem, code, url, crashed })
+    layout()
+    emit()
+  }
+  wc.on('did-fail-load', (_e, _code, name, url, isMainFrame) => {
+    if (!isMainFrame) return
+    // Chromium moves to the address that failed, but sends no did-navigate for it.
+    const source = localPort(store.get(id)?.url ?? '') === localPort(url) ? {} : { source: null }
+    store.update(id, { url, title: '', favicon: null, ...source })
+    failed(name, url, false)
+  })
+  wc.on('render-process-gone', (_e, { reason }) => {
+    // The process of a page that closes ends too.
+    if (reason !== 'clean-exit' && views.get(id) === view && !fallingAsleep.has(id)) failed(reason, wc.getURL(), true)
+  })
   wc.on('did-navigate', (_e, url) => {
     loaded.add(wc)
+    if (problems.delete(id)) {
+      layout()
+      emit()
+    }
     finder.reset(wc)
     replaced.delete(id)
     // The title of the new history entry, so a page with no title does not keep the one before it.
@@ -599,6 +624,7 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
   store.update(id, { sleeping: false })
   syncThrottling()
   layout()
+  problems.delete(id)
   const past = asleep.get(id)
   asleep.delete(id)
   if (past) wake(wc, past, fresh)
@@ -637,6 +663,7 @@ function forgetTab(id: string): void {
   destroyView(id)
   lastActive.delete(id)
   replaced.delete(id)
+  problems.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
   agentServer?.tabClosed(id)

@@ -1503,3 +1503,56 @@ describe('tab and address shortcuts', () => {
     expect(main().webContents.focused).toBe(before + 1)
   })
 })
+
+describe('a page that did not load', () => {
+  const X = 'https://down.example/x'
+  const fail = (page: any, url: string, name = 'ERR_NAME_NOT_RESOLVED', isMainFrame = true) =>
+    page.emit('did-fail-load', {}, -105, name, url, isMainFrame)
+  const onScreen = (view: any) => view.bounds.x >= 0
+
+  async function shown() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const view = viewOn(A)!
+    return { view, page: view.webContents }
+  }
+
+  it('gives the reason and the address that failed, and makes room for it', async () => {
+    const { view, page } = await shown()
+    fail(page, X)
+    expect(state()).toMatchObject({ problem: { code: 'ERR_NAME_NOT_RESOLVED', url: X, crashed: false } })
+    expect(state().tabs[0]).toMatchObject({ url: X, title: '', favicon: null })
+    expect(onScreen(view)).toBe(false)
+  })
+
+  it('shows the page again once it loads, and gives each failure its own id', async () => {
+    const { view, page } = await shown()
+    fail(page, X)
+    const first = state().problem!.id
+    fail(page, X)
+    expect(state().problem!.id).not.toBe(first)
+    page.emit('did-navigate', {}, X)
+    expect([state().problem, onScreen(view)]).toEqual([null, true])
+  })
+
+  it('says nothing about a frame in the page, and nothing on another tab', async () => {
+    const { page } = await shown()
+    fail(page, X, 'ERR_CONNECTION_REFUSED', false)
+    expect(state().problem).toBeNull()
+    fail(page, X)
+    ipc('activate', 'b')
+    expect(state().problem).toBeNull()
+    ipc('activate', 'a')
+    expect(state().problem).toMatchObject({ url: X })
+  })
+
+  it('tells a crash from a page that closed', async () => {
+    const { page } = await shown()
+    page.emit('render-process-gone', {}, { reason: 'clean-exit' })
+    expect(state().problem).toBeNull()
+    page.emit('render-process-gone', {}, { reason: 'oom' })
+    expect(state().problem).toMatchObject({ code: 'oom', url: A, crashed: true })
+    expect(state().tabs[0]!.url).toBe(A)
+  })
+})

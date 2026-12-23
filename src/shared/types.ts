@@ -80,6 +80,9 @@ export type DownloadToast = {
 /** Inspect mode: picking an element, then the user's note about the one picked. */
 export type InspectState = { phase: 'off' } | { phase: 'picking' } | { phase: 'note'; target: string }
 
+/** Why a tab shows no page. `id` differs for each failure, so a second one of the same kind counts as new. */
+export type Problem = { id: number; code: string; url: string; crashed: boolean }
+
 /** Find in page: match `at` of `of`. `of` is null before a search. `opened` goes up on each Cmd+F. */
 export type FindState = { at: number; of: number | null; opened: number }
 
@@ -94,6 +97,8 @@ export type AppState = TabState & {
   inspect: InspectState
   /** Null while the find bar is closed. */
   find: FindState | null
+  /** Why the tab in front shows no page, or null. */
+  problem: Problem | null
   /** Goes up on each Cmd+L, which puts the keyboard in the address field. */
   addressFocus: number
   /** The Devices panel is open. It fills the page area, like Home. */
