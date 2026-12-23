@@ -167,6 +167,10 @@ A copy gets the cookie, local storage and IndexedDB files of the first space. Ea
 
 Main keeps the pages the user visited in `history.json`, and Cmd+K searches those of the space in front. A page is not recorded in an agent tab, or while an agent can use the tab. `historyUrl` in `shared/history.ts` keeps only http and https addresses, and drops one that holds a token or a return from a sign-in. No agent tool gives the history. Deleting a space removes its pages, and Go, Clear History removes all of them.
 
+## Links from other apps
+
+`electron-builder.yml` declares http, https and HTML files, so macOS offers snowy as a browser. macOS sends `open-url` or `open-file`, and main opens a tab in the space in front. A link that starts snowy waits until the window has loaded. Only http and https links and HTML files are taken.
+
 ## Files
 
 `src/main/files.ts` lists and searches folders. A path must stay inside a chosen root. It checks `..` and symlinks.

@@ -847,6 +847,34 @@ function openUrlTab(url: string, reuse = true): void {
 
 const newTab = () => openUrlTab(NEW_TAB_URL, false)
 
+/** Links from other apps that came before the window could show them. Null once it can. */
+let waitingLinks: string[] | null = []
+
+/** Opens an address that another app sent, in the space in front. */
+function openLink(url: string): void {
+  if (waitingLinks) return void waitingLinks.push(url)
+  if (win.isMinimized()) win.restore()
+  openUrlTab(url)
+}
+
+// Not after whenReady: the link that starts the app comes before it.
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  if (/^https?:/i.test(url)) openLink(url)
+})
+// macOS gives the default browser the HTML files too.
+app.on('open-file', (event, path) => {
+  event.preventDefault()
+  if (/\.x?html?$/i.test(path)) openLink(pathToFileURL(path).href)
+})
+
+/** macOS asks the user itself. A second request while it asks fails, so each call makes one. */
+function setDefaultBrowser(): void {
+  const scheme = ['http', 'https'].find((name) => !app.isDefaultProtocolClient(name))
+  if (scheme) app.setAsDefaultProtocolClient(scheme)
+  else notify('snowy is your default browser')
+}
+
 /** The tabs of the space in front, in the order of the sidebar. */
 function spaceTabs(): Tab[] {
   const { groups, tabs } = store.snapshot()
@@ -1491,6 +1519,8 @@ function buildMenu(): void {
         // The entries of Electron's appMenu role, with a Quit that asks first.
         submenu: [
           { role: 'about' },
+          // In development this would make Electron itself the default browser.
+          { label: 'Set as Default Browser...', enabled: app.isPackaged, click: setDefaultBrowser },
           { type: 'separator' },
           { role: 'services' },
           { type: 'separator' },
@@ -1737,6 +1767,9 @@ function createWindow(): void {
     if (badFiles.length) {
       notify(`Could not read ${badFiles.splice(0).join(' and ')}. The old file is kept with .bad at the end.`)
     }
+    const links = waitingLinks ?? []
+    waitingLinks = null
+    links.forEach(openLink)
   })
 }
 
