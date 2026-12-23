@@ -11,7 +11,7 @@ const KEPT = 1000
 /** An allowlist, so an argument of a new tool is hidden until someone adds it here. */
 const AS_IS = new Set([
   'tabId', 'ref', 'profile', 'deviceId', 'submit', 'errorsOnly', 'name', 'kind', 'key', 'step', 'timeout', 'ms',
-  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'actionId'
+  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'actionId', 'save'
 ])
 
 const safe = (text: string, max: number): string => clip(plain(text), max, '...')

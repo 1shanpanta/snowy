@@ -22,6 +22,8 @@ function fakePage(opts: { fileInput?: boolean; stale?: boolean; heldNames?: stri
     }
     if (method === 'DOM.getContentQuads') return { quads: [] }
     if (method === 'Accessibility.getFullAXTree') return { nodes: [] }
+    if (method === 'Runtime.evaluate') return { result: { objectId: 'fields' } }
+    if (method === 'Runtime.getProperties') return { result: [] }
     if (method === 'Runtime.callFunctionOn') {
       const fn = String(params?.['functionDeclaration'])
       return { result: { value: fn.includes('HTMLInputElement') ? fileInput : heldNames } }

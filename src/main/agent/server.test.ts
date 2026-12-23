@@ -719,6 +719,17 @@ describe('taking over a tab', () => {
     expect(await read).toEqual({ id: expect.any(Number), ...refused })
   })
 
+  it('saves no picture when the user takes over while it is taken', async () => {
+    const live = await twoTabs()
+    const send = page.debugger.sendCommand
+    page.debugger.sendCommand = async (method, params) => {
+      if (method === 'Page.captureScreenshot') agents.setTaken('one', true)
+      return send(method, params)
+    }
+    expect(await live.send('screenshot', { tabId: 'one', save: 'card' })).toMatchObject(refused)
+    expect(rig.saved).toEqual([])
+  })
+
   it('hides the page of a write that ran while the user took over', async () => {
     const live = await twoTabs()
     const send = page.debugger.sendCommand

@@ -45,4 +45,6 @@ A decision stays here until it changes. A change adds one line that says what ch
 | Home shows a log of what each agent did. It replaces "No action log". The log stays in memory. | After a mistake the user needs to see what the agent did and whether they allowed it. |
 | A write approval covers the exact host of that page, not every ordinary site. | A tricked agent with a window for localhost could type into a webmail that it opened next. |
 | An agent gets no page of a bank, payment, health, government or password manager site until the user approves that site. | Agent tabs use the user's cookies, so an agent could read the user's accounts without a question. |
+| A filled password, one-time code or card field reads as `[filled]` and is black in a screenshot, also when the agent or the user did not type it through snowy. | The agent does not need the value, and it must not reach the model. |
+| `screenshot` takes only a simple CSS selector. | A free selector such as `[value^="a"]` or `:has()` reads hidden values letter by letter. |
 | The user can take over a tab. No agent can read or act on it until the user hands it back. | Before, only Stop kept an agent off a tab, and it cut the agent and dropped its questions. |

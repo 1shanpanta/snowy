@@ -133,7 +133,8 @@ async function main(argv: string[]): Promise<number> {
       return 1
     }
     const { rest, image } = splitImage(response.result)
-    if (image) {
+    // A saved picture has a file already.
+    if (image && !(rest as { path?: string }).path) {
       // The CLI prints text, so the picture goes to a user-only file and the JSON names it.
       const dir = mkdtempSync(join(tmpdir(), 'snowy-shot-'))
       const file = join(dir, 'screenshot.jpg')
