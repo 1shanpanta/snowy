@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -325,6 +325,13 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
     setDraft(shownAddress(active))
     setTyping(false)
   }
+  const address = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!state.addressFocus) return
+    address.current?.focus()
+    // An address that already has the keyboard gets no focus event, which selects its text.
+    address.current?.select()
+  }, [state.addressFocus])
   const closedCount = state.closedCount[profileId] ?? 0
   const filePath = active ? localPath(active.url) : null
 
@@ -361,6 +368,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       ) : state.inspect.phase === 'off' ? (
         <form className="address" onSubmit={submit}>
           <input
+            ref={address}
             value={draft}
             spellCheck={false}
             placeholder="Search or enter address"

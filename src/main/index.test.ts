@@ -1459,3 +1459,47 @@ describe('find in page', () => {
     expect(notices().at(-1)[1]).toBe('Open a tab to search it')
   })
 })
+
+describe('tab and address shortcuts', () => {
+  const press = (label: string) => menuItem('Go', label).click()
+
+  /** Three tabs of one space in two groups, and one of another space. `c` is last in the sidebar, but not in the list. */
+  async function openTabs(activeTabId = 'a') {
+    put('tabs.json', {
+      version: 1,
+      groups: [{ id: 'g2', profileId: 'personal', name: 'Later' }],
+      tabs: [saved('a', A), { ...saved('c', 'https://c.com/'), groupId: 'g2' }, saved('b', B), saved('w', 'https://w.com/', 'work')],
+      activeTabId
+    })
+    await start()
+  }
+
+  it('goes round the tabs of the space in the order of the sidebar', async () => {
+    await openTabs()
+    const seen = ['Next Tab', 'Next Tab', 'Next Tab', 'Previous Tab'].map((label) => {
+      press(label)
+      return state().activeTabId
+    })
+    expect(seen).toEqual(['b', 'c', 'a', 'c'])
+    expect(state().home).toBe(false)
+  })
+
+  it('opens a tab by its place, 9 for the last one, and does nothing for a place with no tab', async () => {
+    await openTabs()
+    const seen = [2, 9, 5, 1].map((n) => {
+      press(`Tab ${n}`)
+      return state().activeTabId
+    })
+    expect(seen).toEqual(['b', 'c', 'c', 'a'])
+  })
+
+  it('Cmd+L closes the find bar and gives the window the keyboard', async () => {
+    await openTabs()
+    ipc('activate', 'a')
+    menuItem('View', 'Find in Page').click()
+    const before = main().webContents.focused
+    menuItem('File', 'Open Address').click()
+    expect(state()).toMatchObject({ find: null, addressFocus: 1 })
+    expect(main().webContents.focused).toBe(before + 1)
+  })
+})

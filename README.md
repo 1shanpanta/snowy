@@ -34,7 +34,7 @@ flowchart LR
 | | |
 | --- | --- |
 | **Spaces** | Make your own: work, personal, a side project. Each keeps its own logins and cookies. Copy a space to start a second one with the same logins. |
-| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. Ctrl+Cmd+S hides the sidebar, and the page takes the whole width. |
+| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. Cmd+1 to Cmd+9 and Ctrl+Tab go through the tabs of the space. Ctrl+Cmd+S hides the sidebar, and the page takes the whole width. |
 | **Command bar** | Cmd+K to search, open a tab, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. |
 | **Find in page** | Cmd+F searches the page. Enter or Cmd+G goes to the next match, and Shift goes back. |
 | **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |

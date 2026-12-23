@@ -217,6 +217,7 @@ const inspector = new Inspector(onInspectChange, notify)
 const finder = new Finder(emit)
 
 let menuRecording = false
+let addressFocus = 0
 
 const recorder = new Recorder({
   recordingsDir: () => recordingsDir(downloadsDir()),
@@ -263,6 +264,7 @@ const appState = (): AppState => ({
   activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
   find: finder.state(),
+  addressFocus,
   devices: devicesOpen,
   sidebar: sidebarShown,
   agents: agentServer?.agents() ?? [],
@@ -355,6 +357,15 @@ function startFind(): void {
 }
 
 const stepFind = (forward: boolean) => (finder.tabId() ? finder.step(forward) : startFind())
+
+/** Puts the keyboard in the address field. Point and Find take its place, so they end. */
+function focusAddress(): void {
+  inspector.end()
+  finder.end()
+  addressFocus++
+  win.webContents.focus()
+  emit()
+}
 
 /** Sends the picked element, with the page address, the size of the page and the user's words. */
 function sendInspected(note: string): void {
@@ -745,6 +756,26 @@ function openUrlTab(url: string, reuse = true): void {
 }
 
 const newTab = () => openUrlTab(NEW_TAB_URL, false)
+
+/** The tabs of the space in front, in the order of the sidebar. */
+function spaceTabs(): Tab[] {
+  const { groups, tabs } = store.snapshot()
+  const profileId = store.activeProfileId()
+  return groups.filter((group) => group.profileId === profileId).flatMap((group) => tabs.filter((tab) => tab.groupId === group.id))
+}
+
+function showTab(tab: Tab | undefined): void {
+  if (tab && store.activate(tab.id)) showActive()
+}
+
+/** 9 is the last tab, as in other browsers. */
+const goToTab = (n: number) => showTab(spaceTabs().at(n === 9 ? -1 : n - 1))
+
+function stepTab(by: 1 | -1): void {
+  const tabs = spaceTabs()
+  const at = tabs.findIndex((tab) => tab.id === store.activeId)
+  showTab(tabs[(at + by + tabs.length) % tabs.length])
+}
 
 function sleepIdleTabs(): void {
   const busy = new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
@@ -1356,6 +1387,7 @@ function buildMenu(): void {
         submenu: [
           { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
           { label: 'Command Bar', accelerator: 'CmdOrCtrl+K', click: togglePalette },
+          { label: 'Open Address', accelerator: 'CmdOrCtrl+L', click: focusAddress },
           {
             label: 'Close Tab',
             accelerator: 'CmdOrCtrl+W',
@@ -1399,6 +1431,23 @@ function buildMenu(): void {
           { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomPage(-0.5) },
           { type: 'separator' },
           { role: 'togglefullscreen' }
+        ]
+      },
+      {
+        label: 'Go',
+        submenu: [
+          { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => frontPage()?.navigationHistory.goBack() },
+          { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => frontPage()?.navigationHistory.goForward() },
+          { type: 'separator' },
+          { label: 'Next Tab', accelerator: 'Ctrl+Tab', click: () => stepTab(1) },
+          { label: 'Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: () => stepTab(-1) },
+          // macOS runs the shortcut of a hidden item too.
+          ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+            label: `Tab ${n}`,
+            accelerator: `CmdOrCtrl+${n}`,
+            visible: false,
+            click: () => goToTab(n)
+          }))
         ]
       },
       {
