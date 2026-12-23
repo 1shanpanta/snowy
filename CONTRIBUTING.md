@@ -29,7 +29,7 @@ Devices need `idb` and `idb_companion` for iOS input, and the Android SDK for An
 - Add a test for new logic. A test must fail when the code is wrong.
 - Pin every dependency to an exact version. Add a dependency only when the standard library or the platform cannot do the job.
 - Keep comments short. Delete dead code.
-- A page view must never get a preload script or the app IPC.
+- A page view must never get the app IPC. It gets no preload script either, except `agent-page.ts` in an agent tab, which only turns off `window.print()`.
 - Check the sender and the arguments of every IPC event in main.
 - An agent action must never take the user's focus.
 - Do not put personal paths, host names, e-mail addresses or tokens in code, tests or docs.

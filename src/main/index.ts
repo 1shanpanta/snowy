@@ -555,7 +555,7 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
   if (existing) return existing
   const tab = store.get(id)
   if (!tab) return undefined
-  // Page views get no preload and a sandbox, so a page cannot reach the app's IPC.
+  // Page views have a sandbox, and no preload gives them anything, so a page cannot reach the app's IPC.
   // An agent tab keeps running in the background, so its throttling is off. It also takes no focus
   // on a navigation and opens no dialog over the window.
   const view = new WebContentsView({
@@ -565,7 +565,9 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
       contextIsolation: true,
       backgroundThrottling: tab.owner === null,
       focusOnNavigation: tab.owner === null,
-      disableDialogs: tab.owner !== null
+      disableDialogs: tab.owner !== null,
+      // disableDialogs does not stop window.print().
+      ...(tab.owner !== null && { preload: join(__dirname, '../preload/agent-page.js'), nodeIntegrationInSubFrames: true })
     }
   })
   const wc = view.webContents
