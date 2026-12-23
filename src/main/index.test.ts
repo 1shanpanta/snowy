@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '../shared/types'
+import { NEW_TAB_URL } from '../shared/url'
 import type { ServerDeps } from './agent/server'
 import { resetFake, type FakeElectron } from './fake-electron'
 
@@ -836,7 +837,9 @@ it('does not offer to delete the last space', async () => {
   put('spaces.json', [{ id: 'personal', name: 'Personal' }])
   await start()
   ipc('space-menu', 'personal')
-  expect(fake.menus.at(-1)[0].enabled).toBe(false)
+  const item = (label: string) => fake.menus.at(-1).find((entry: any) => entry.label === label)
+  expect(item('Delete space...').enabled).toBe(false)
+  expect(item('Copy space').enabled).not.toBe(false)
 })
 
 it('shows a sleeping tab that a mention loads as awake', async () => {
@@ -961,6 +964,86 @@ describe('deleted spaces', () => {
     logged.mockRestore()
     expect(server.dropped).toEqual(['work'])
     expect(wipe).toHaveBeenCalled()
+  })
+})
+
+describe('copy space', () => {
+  const copy = (id = 'work') => {
+    ipc('space-menu', id)
+    fake.menus.at(-1).find((item: any) => item.label === 'Copy space').click()
+  }
+  const names = () => state().profiles.map((profile) => profile.name)
+  // The copy reads and writes real files, so `settle` may be too short.
+  const until = async (done: () => boolean) => {
+    while (!done()) await new Promise((resolve) => setImmediate(resolve))
+    await settle()
+  }
+  /** Holds every copy of the Work space at its first step. */
+  const hold = () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    fake.sessions.get('persist:work').cookies.flushStore = () => held
+    return release
+  }
+
+  beforeEach(async () => {
+    mkdirSync(file('Partitions/work'), { recursive: true })
+    put('Partitions/work/Cookies', 'jar')
+    putTabs(saved('w', A, 'work'))
+    await start()
+    ipc('activate', 'w')
+  })
+
+  it('makes a saved space with the logins and one new tab', async () => {
+    fake.sessions.get('persist:work').jar.push({ name: 'sid', value: '1', domain: 'a.com', hostOnly: true, session: true })
+    copy()
+    await until(() => state().tabs.length === 2)
+    expect(JSON.parse(readFileSync(file('spaces.json'), 'utf8')).at(-1)).toEqual({ id: 'work-copy', name: 'Work copy' })
+    expect(state().tabs.at(-1)).toMatchObject({ profileId: 'work-copy', url: NEW_TAB_URL })
+    expect(readFileSync(file('Partitions/work-copy/Cookies'), 'utf8')).toBe('jar')
+    expect(existsSync(file('Partitions/.copying'))).toBe(false)
+    expect(fake.sessions.get('persist:work-copy').jar).toMatchObject([{ name: 'sid', url: 'http://a.com/' }])
+  })
+
+  it('shows nothing before the files are copied, and a second click makes no second space', async () => {
+    const release = hold()
+    copy()
+    copy()
+    await settle()
+    expect(names()).toEqual(['Personal', 'Work'])
+    release()
+    await until(() => state().tabs.length === 2)
+    expect(names()).toEqual(['Personal', 'Work', 'Work copy'])
+  })
+
+  it('keeps "copy" at the end of a long name', async () => {
+    ipc('space-rename', 'work', 'a'.repeat(40))
+    copy()
+    await until(() => state().tabs.length === 2)
+    expect(names().at(-1)).toBe(`${'a'.repeat(35)} copy`)
+  })
+
+  it('leaves no space and says why when the copy fails', async () => {
+    fake.sessions.get('persist:work').cookies.flushStore = async () => {
+      throw new Error('disk full')
+    }
+    copy()
+    await settle()
+    expect(names()).toEqual(['Personal', 'Work'])
+    expect(notices().at(-1)).toEqual(['notice', 'Could not copy the space: disk full'])
+  })
+
+  it('gives no agent the new space', async () => {
+    server.deps.grants.create('bot', ['work'], 60_000)
+    copy()
+    await until(() => state().tabs.length === 2)
+    expect(server.deps.grants.list().flatMap((grant: any) => grant.profiles)).not.toContain('work-copy')
+  })
+
+  it('removes what a crash left of a copy', async () => {
+    mkdirSync(file('Partitions/.copying'))
+    await start()
+    expect(existsSync(file('Partitions/.copying'))).toBe(false)
   })
 })
 

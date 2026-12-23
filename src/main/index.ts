@@ -3,7 +3,7 @@ import {
   type NavigationEntry, type Rectangle, type Size, type WebContents
 } from 'electron'
 import { randomInt } from 'node:crypto'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -20,6 +20,7 @@ import { agentCommand } from '../shared/agents'
 import { blockClip, parseBlocks } from '../shared/blocks'
 import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
 import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
+import { addCookies, copyFiles, memoryCookies } from './copy-space'
 import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
 import { opensInTab } from '../shared/filetype'
 import { groupServers, localPort, sameSource, serverLine } from '../shared/local'
@@ -925,6 +926,38 @@ async function deleteSpace(id: string): Promise<void> {
   await session.fromPartition(`persist:${id}`).clearStorageData()
 }
 
+const partitionFolder = (name: string) => join(app.getPath('userData'), 'Partitions', name)
+// No space id has a dot, so this is the folder of no space.
+const copyTemp = () => partitionFolder('.copying')
+let copying = false
+
+/** Makes a new space with the logins of this one, and none of its tabs. */
+async function copySpace(id: string): Promise<void> {
+  const find = () => store.snapshot().profiles.find((p) => p.id === id)
+  if (copying || !find()) return
+  copying = true
+  try {
+    const source = session.fromPartition(`persist:${id}`)
+    const cookies = await memoryCookies(source)
+    await copyFiles(source.getStoragePath()!, copyTemp())
+    const space = find()
+    if (!space || quitting) return
+    // In the store only now, because agents read it. No await from here to the rename.
+    const copy = store.addProfile(`${space.name.slice(0, 35).trimEnd()} copy`)!
+    // Saved first: after a crash, the logins must not lie under an id that is free.
+    saveSpaces()
+    rmSync(partitionFolder(copy.id), { recursive: true, force: true })
+    renameSync(copyTemp(), partitionFolder(copy.id))
+    await addCookies(session.fromPartition(`persist:${copy.id}`), cookies)
+    openTab(NEW_TAB_URL, copy.id, `${copy.id}-main`, false)
+  } catch (error) {
+    notify(`Could not copy the space: ${(error as Error).message}`)
+  } finally {
+    rmSync(copyTemp(), { recursive: true, force: true })
+    copying = false
+  }
+}
+
 /** Reads one file, merges it into the saved bookmarks and tells the panel. A failure shows as a notice. */
 function importBookmarks(path: string, from: string): void {
   try {
@@ -1015,7 +1048,10 @@ function wireSpacesIpc(): void {
   onChrome('space-menu', (id) => {
     if (!isStr(id)) return
     const enabled = store.snapshot().profiles.length > 1
-    Menu.buildFromTemplate([{ label: 'Delete space...', enabled, click: () => void deleteSpace(id) }]).popup({ window: win })
+    Menu.buildFromTemplate([
+      { label: 'Copy space', click: () => void copySpace(id) },
+      { label: 'Delete space...', enabled, click: () => void deleteSpace(id) }
+    ]).popup({ window: win })
   })
   onChrome('group-menu', (id) => {
     if (!isStr(id)) return
@@ -1580,6 +1616,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.whenReady().then(async () => {
+    // A crash during a space copy leaves this, with logins in it.
+    rmSync(copyTemp(), { recursive: true, force: true })
     await loadRoots()
     wireIpc()
     buildMenu()
