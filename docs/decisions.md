@@ -46,3 +46,5 @@ A decision stays here until it changes. A change adds one line that says what ch
 | A write approval covers the exact host of that page, not every ordinary site. | A tricked agent with a window for localhost could type into a webmail that it opened next. |
 | An agent gets no page of a bank, payment, health, government or password manager site until the user approves that site. | Agent tabs use the user's cookies, so an agent could read the user's accounts without a question. |
 | `read_page` and `find` give one line for each element, and they and `get_page_text` give a long result in pages. | A long page was cut without a word, and nothing past the first 400 elements could be found. |
+| A filled password, one-time code or card field reads as `[filled]` and is black in a screenshot, also when the agent or the user did not type it through snowy. | The agent does not need the value, and it must not reach the model. |
+| `screenshot` takes only a simple CSS selector. | A free selector such as `[value^="a"]` or `:has()` reads hidden values letter by letter. |

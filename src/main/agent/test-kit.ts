@@ -44,6 +44,9 @@ export class FakeField extends FakeInput {
     return { elementFromPoint: () => this.page.cover ?? this }
   }
   scrollIntoView() {}
+  getBoundingClientRect() {
+    return { height: 10 }
+  }
   /** The page scripts ask about focus only. */
   matches(selector: string) {
     return selector === ':focus' && this.page.focused === this
@@ -72,6 +75,9 @@ export class FakePage extends EventEmitter {
   calls: { method: string; params: Record<string, unknown> | undefined }[] = []
   scrollY = 0
   screenScale = 1
+  /** The quads of every element, and the node id each selector finds. */
+  quads = [[0, 0, 10, 0, 10, 10, 0, 10]]
+  selectors: Record<string, number> = { '#field': 7 }
   /** The request listeners snowy put on the session of the page. */
   completed?: (details: object) => void
   errored?: (details: object) => void
@@ -82,6 +88,13 @@ export class FakePage extends EventEmitter {
     }
   }
   outlineDelay = 0
+  /** The node ids the page script finds as secret fields. */
+  secretRefs: number[] = []
+  /** Boxes of the filled secret fields, by debugger session. '' is the top page. */
+  boxes: Record<string, number[][]> = {}
+  /** A frame of another site, as the debugger announces it. */
+  otherSite?: { sessionId: string; targetInfo: { type: string; targetId: string } }
+  private events = new EventEmitter()
   isDestroyed = () => false
   isLoading = () => false
   getURL = () => this.url
@@ -109,12 +122,31 @@ export class FakePage extends EventEmitter {
     attach: () => undefined,
     detach: () => undefined,
     isAttached: () => true,
-    sendCommand: async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+    on: (event: string, listener: (...args: unknown[]) => void) => this.events.on(event, listener),
+    off: (event: string, listener: (...args: unknown[]) => void) => this.events.off(event, listener),
+    sendCommand: async (method: string, params?: Record<string, unknown>, sessionId = ''): Promise<unknown> => {
       this.calls.push({ method, params })
       if (['Input.insertText', 'DOM.setFileInputFiles'].includes(method) || params?.['type'] === 'mousePressed') {
         this.writes.push({ method, url: this.url })
       }
+      if (method === 'Target.setAutoAttach' && this.otherSite && !sessionId) {
+        // Chromium announces each frame once.
+        this.events.emit('message', {}, 'Target.attachedToTarget', this.otherSite, '')
+        this.otherSite = undefined
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 }
+      if (method === 'Runtime.getProperties') {
+        return { result: this.secretRefs.map((ref, i) => ({ name: String(i), value: { objectId: String(ref) } })) }
+      }
+      if (method === 'DOM.describeNode') return { node: { backendNodeId: Number(params?.['objectId'] ?? params?.['nodeId']) } }
+      if (method === 'DOM.getDocument') return { root: { nodeId: 1 } }
+      if (method === 'DOM.querySelector') return { nodeId: this.selectors[String(params?.['selector'])] ?? 0 }
+      if (method === 'DOM.getFrameOwner') return { backendNodeId: 1 }
+      if (method === 'DOM.getBoxModel') return { model: { content: [100, 200] } }
       if (method === 'Runtime.evaluate') {
+        const expression = String(params?.['expression'])
+        if (expression.includes('getBoundingClientRect')) return { result: { value: this.boxes[sessionId] ?? [] } }
+        if (params?.['returnByValue'] === false) return { result: { objectId: 'fields' } }
         const editable = [...this.fields.values()].filter((f) => f.isContentEditable).map((f) => f.text)
         const document = { body: { innerText: [this.text, ...editable].join('\n') } }
         const value: unknown = new Function('document', `return ${String(params?.['expression'])}`)(document)
@@ -122,9 +154,9 @@ export class FakePage extends EventEmitter {
       }
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: String(this.loaderId) } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }
-      if (method === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
+      if (method === 'DOM.getContentQuads') return { quads: this.quads }
       if (method === 'Page.getLayoutMetrics') {
-        const cssVisualViewport = { pageX: 0, pageY: this.scrollY, clientWidth: 1280, clientHeight: 800 }
+        const cssVisualViewport = { offsetX: 0, offsetY: 0, pageX: 0, pageY: this.scrollY, clientWidth: 1280, clientHeight: 800 }
         return { visualViewport: { clientWidth: 1280 * this.screenScale }, cssVisualViewport }
       }
       if (method === 'Page.captureScreenshot') return { data: 'AAAA' }
@@ -200,6 +232,8 @@ export class Rig {
   tabs: FakeTab[] = [{ id: 'tab', profile: 'a', owner: null }]
   grants = new GrantStore()
   logs = new PageLogs()
+  /** Every picture the server asked to save. */
+  saved: string[][] = []
   /** Set it before `start` for a test of the device tools. */
   devices?: DeviceAccess
   agents!: AgentServer
@@ -210,6 +244,11 @@ export class Rig {
   async start(deps: Partial<ServerDeps> = {}): Promise<this> {
     const host = {
       devices: this.devices,
+      keepDrawing: () => () => undefined,
+      saveShot: (client: string, name: string, image: string) => {
+        this.saved.push([client, name, image])
+        return `/saved/${name}.jpg`
+      },
       wc: (id: string) => (this.tabs.some((tab) => tab.id === id) ? this.page.wc : undefined),
       readLog: (_id: string, ...read: [string, 'console' | 'network', boolean, (url: string) => boolean]) =>
         this.logs.read(this.page.wc, ...read),

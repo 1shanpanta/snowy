@@ -60,8 +60,18 @@ export const TOOLS = {
     input: { tabId, query: z.string().min(1), offset, limit: entryLimit.describe(`Default ${FIND_DEFAULT}, at most ${OUTLINE_MAX}`) }
   },
   screenshot: {
-    description: 'A JPEG of the tab as the agent sees it. Costs more than read_page, so use it to check layout or images.',
-    input: { tabId }
+    description:
+      'A JPEG of the tab as the agent sees it, or of one element by ref or selector. Costs more than read_page, so use it to check layout or images. An element is scrolled into view, and cut is true when a part is outside the window. save keeps the picture in Downloads/snowy/<agent> and returns path. For before and after pictures, take the same element twice and save x-before and x-after.',
+    input: {
+      tabId,
+      ref: ref.optional(),
+      selector: z.string().min(1).max(1000).optional().describe('CSS selector of one element in the main document. Not with ref.'),
+      save: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'save takes a to z, 0 to 9 and hyphens, up to 40 characters')
+        .optional()
+        .describe('File name without .jpg')
+    }
   },
   console_log: {
     description:

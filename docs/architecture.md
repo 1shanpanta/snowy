@@ -99,7 +99,7 @@ sequenceDiagram
 
 ## How an agent acts without taking focus
 
-- An agent tab opens in the background. It stays in the window, parked off screen, because Chromium drops mouse input for a hidden view.
+- An agent tab opens in the background. It stays in the window, parked off screen, because Chromium drops mouse input for a hidden view. A screenshot of it needs the window to draw a frame, so one pixel in the corner changes until the picture is there. After 10 seconds with no picture the call fails, and the tab is free again.
 - snowy attaches the Chrome debugger only while one action runs. Then it detaches.
 - A view gets its size before it joins the window, so the page has it at load. An agent tab gets 1280x800. A tab of the user gets the page area.
 - A parked view keeps its size. The page takes the size of the page area when the user opens the tab.
@@ -178,10 +178,12 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 
 ## Agent input and output
 
+- **Screenshots.** `screenshot` with a `ref` or a selector scrolls to that element and clips the picture to it. With `save`, `server.ts` writes the picture to the agent's download folder, only when the reply is not hidden.
 - **Inbox.** Cmd+Shift+S sends the active tab to an agent. Cmd+Shift+I starts inspect mode: the user picks an element and adds a note. The item goes to `agent/inbox.ts`, and the agent reads it with `inbox`. Inspect attaches the debugger, so it can clash with DevTools on the same tab.
 - **Questions.** `ask_user` puts a card on Home. `blocks.ts` splits its text into plain text, fenced code blocks and pipe tables, all shown as text. The card names a question and a block, and main builds the clipboard content. A table goes as tab-separated text and as HTML. The answer field is never copied.
 - **Sign-in.** `wait_for_signin` shows "waiting on you" on Home until the page leaves the login screen or the user presses Continue. snowy never reads a password.
 - **Secrets.** `request_secret` shows a masked card. snowy types the value into the field. The value never returns to the agent, and `read_page` and `find` hide it.
+- **Secret fields.** `agent/secret-fields.ts` finds filled password, one-time code and card fields by `type` and `autocomplete`. `read_page` and `find` give `[filled]`. `screenshot` looks in every frame before and after the capture and paints black boxes on the picture, so the page does not change.
 - **Mentions.** `mention` puts a PR, task, report, repo or page on a board. Cmd+K, Open last, opens the newest. Pull requests also queue in the Review queue on Home. A mention is accepted only for a space in the agent's grant.
 - **Activity.** `agent/action-log.ts` keeps one entry for each tool call, at most 1000, in memory only. Only the arguments on its allowlist are kept as they are, and a URL loses its query. Home shows the newest 50 and saves all of them as JSON.
 - **Recipes.** A recipe is a file in `recipes/` in the app data folder. `recipe_step` shows progress on Home. A step with `stop` needs `ask_user` first, and the server refuses to jump past it.
