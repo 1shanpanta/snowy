@@ -36,7 +36,7 @@ const framesBelow = (tree: FrameTree): string[] =>
 export async function inIsolatedWorld(send: Send, frameId: string, expression: string, returnByValue: boolean) {
   const { executionContextId } = await send('Page.createIsolatedWorld', { frameId, worldName: 'snowy' })
   const out = await send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue })
-  if (out.exceptionDetails) throw new Error('Could not look for secret fields in the page')
+  if (out.exceptionDetails) throw new Error('The script that reads the page failed')
   return out.result as { value?: unknown; objectId?: string }
 }
 

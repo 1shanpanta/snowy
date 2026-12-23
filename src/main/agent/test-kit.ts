@@ -68,6 +68,9 @@ export class FakePage extends EventEmitter {
   focused: FakeField | null = null
   /** The page text before the editable boxes. */
   text = 'Page text'
+  /** The page text a person cannot see, and the node ids of such elements. */
+  hiddenText = ''
+  hiddenNodes: number[] = []
   /** What lies on top of every field. */
   cover: object | null = null
   /** Every call that changes the page, with the address it landed on. */
@@ -136,6 +139,7 @@ export class FakePage extends EventEmitter {
       }
       if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 }
       if (method === 'Runtime.getProperties') {
+        if (params?.['objectId'] === 'hidden-nodes') return { result: this.hiddenNodes.map((node) => ({ value: { objectId: String(node) } })) }
         return { result: this.secretRefs.map((ref, i) => ({ name: String(i), value: { objectId: String(ref) } })) }
       }
       if (method === 'DOM.describeNode') return { node: { backendNodeId: Number(params?.['objectId'] ?? params?.['nodeId']) } }
@@ -145,12 +149,15 @@ export class FakePage extends EventEmitter {
       if (method === 'DOM.getBoxModel') return { model: { content: [100, 200] } }
       if (method === 'Runtime.evaluate') {
         const expression = String(params?.['expression'])
-        if (expression.includes('getBoundingClientRect')) return { result: { value: this.boxes[sessionId] ?? [] } }
-        if (params?.['returnByValue'] === false) return { result: { objectId: 'fields' } }
+        // The page scripts need layout, so this answers for them.
+        const call = /\}\)\((\d+), (\d+), (true|false)\)$/.exec(expression)
+        if (params?.['returnByValue'] === false) return { result: { objectId: expression.includes('unseen') ? 'hidden-nodes' : 'fields' } }
+        if (!call) return { result: { value: this.boxes[sessionId] ?? [] } }
+        const [offset, length, onlyHidden] = [Number(call[1]), Number(call[2]), call[3] === 'true']
         const editable = [...this.fields.values()].filter((f) => f.isContentEditable).map((f) => f.text)
-        const document = { body: { innerText: [this.text, ...editable].join('\n') } }
-        const value: unknown = new Function('document', `return ${String(params?.['expression'])}`)(document)
-        return { result: { value } }
+        const all = onlyHidden ? this.hiddenText : [this.text, ...editable].join('\n')
+        const hidden = onlyHidden ? 0 : this.hiddenText.length
+        return { result: { value: { text: all.slice(offset, offset + length), total: all.length, hidden } } }
       }
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: String(this.loaderId) } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }

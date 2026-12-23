@@ -33,6 +33,7 @@
 | `tools.ts` | Runs one tool call. Defines `Host`, the app functions a tool may use. |
 | `cdp.ts` | Chrome debugger calls: outline, text, click, type, screenshot. |
 | `outline.ts` | Turns the accessibility tree into a list of elements. |
+| `seen.ts` | Page scripts that find the text and the controls a person cannot see. |
 | `refs.ts` | Gives each element a ref that no later page of the tab uses again. |
 | `tool-error.ts` | The error an agent can read. |
 | `gate.ts` | The 10 minute write window. |
@@ -98,6 +99,8 @@
 - **Other:** `action_status`.
 
 `read_page` and `find` give one line for each element, `ref role name` with a tab before the value of a field, and like `get_page_text` they take `offset` and `limit` and give `next` when there is more.
+
+`get_page_text` gives the visible text, and `hidden`, the number of characters it left out. `hidden: true` gives those instead. `read_page` and `find` put `hidden` before the role of a button, link, heading, menu item or tab that a person cannot see.
 
 `click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools, and need an approval. `device_screenshot` needs the same device approval. `new_tab` and `navigate` show a card for a sensitive site, and for a link that can carry what was read to another site. A tool on a tab that shows a sensitive site asks first. The list of sensitive sites is in `sites.ts` and is not complete. A page that the tab moves to during a call is left out of the reply, of `list_tabs` and of the logs until the user allows the site. Other tools show no approval card, but some change things: `close_tab` changes tabs, and `request_secret` types the value that the user enters.
 

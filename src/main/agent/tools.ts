@@ -229,7 +229,7 @@ export async function callTool(
   }
   /** The outline an agent may see: no secrets, and a ref in place of each node id. */
   const outlineFor = async (tabId: string, wc: WebContents): Promise<OutlineEntry[]> => {
-    const { doc, entries } = await readOutline(wc)
+    const { doc, entries } = await readOutline(wc, true)
     return session.refs.give(tabId, doc, hideSecrets(wc, entries))
   }
   const offset = Number(args['offset'] ?? 0)
@@ -316,7 +316,7 @@ export async function callTool(
     case 'get_page_text': {
       const { wc } = tabArg()
       const limit = args['limit'] === undefined ? undefined : Number(args['limit'])
-      const page = await pageText(wc, offset, limit)
+      const page = await pageText(wc, offset, limit, args['hidden'] === true)
       return { url: wc.getURL(), ...page }
     }
     case 'screenshot': {
