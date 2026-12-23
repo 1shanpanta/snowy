@@ -48,6 +48,7 @@
 | `inbox.ts`, `selector.ts` | What the user sent to an agent, and the CSS selector of a picked element. |
 | `signin.ts`, `waits.ts` | Login page detection and the "waiting on you" state. |
 | `secret.ts` | Types a secret into a field and hides it from reads. |
+| `secret-fields.ts` | Finds filled password, code and card fields, and paints them black in a screenshot. |
 | `mentions.ts`, `recipes.ts` | The mention board and the recipe files. |
 | `attachments.ts`, `attachment-files.ts` | Files the user attached, and their checks. |
 | `device-tools.ts` | The device tools and their per-device approval. |

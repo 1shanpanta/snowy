@@ -82,7 +82,7 @@ For each client the server keeps:
 ## Files written outside the app data folder
 
 - A saved image or video has a `.source.txt` file next to it. It holds the page address.
-- A recording is in `Recordings` in the downloads root. An agent download is in `snowy/<client>` in the downloads root.
+- A recording is in `Recordings` in the downloads root. An agent download is in `snowy/<client>` in the downloads root, and so is a screenshot saved with `save`.
 
 ## Wire format
 
@@ -91,4 +91,4 @@ One JSON object on one line.
 - Request: `{ id, tool, args }`
 - Response: `{ id, ok: true, result, actionId }` or `{ id, ok: false, error }`
 
-A `screenshot` result carries `image`, a base64 JPEG. The MCP server sends it as an image. The `snowy` command saves it to a file and prints the path.
+A `screenshot` result carries `image`, a base64 JPEG. The MCP server sends it as an image. The `snowy` command saves it to a file and prints the path. With `save` the result also has `path`, and the command makes no second file. `cut` is true when a part of the element is outside the window.

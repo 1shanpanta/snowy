@@ -41,6 +41,7 @@ flowchart LR
 | **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. See what agents did, and save it as JSON. A review queue holds the pull requests agents made. |
 | **Send to agent** | Cmd+Shift+S sends a tab. Cmd+Shift+I picks an element and adds a note. |
 | **Sign-in and secrets** | An agent waits while you sign in. It asks for an API key in a masked card, and never sees the value. |
+| **Screenshots** | An agent takes a picture of the window or of one element, and can save it for a before and after pair. |
 | **Downloads** | A toast for each download. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
 | **Recording** | Cmd+Option+R records the active tab to a small MP4 file. |
 | **Devices** | Show iOS simulators and Android emulators in the window. An agent can use one after you open it. |
@@ -107,6 +108,7 @@ The installed app asks GitHub for the latest release every 6 hours. The request 
 - Clicks and typing get a random pause and a limit per minute for each site.
 - Cmd+Q asks first when an agent used snowy in the last 5 minutes.
 - snowy sends the plain Electron user agent. It does not pretend to be Chrome.
+- An agent reads a filled password, one-time code or card field as `[filled]`, and it is black in a screenshot. snowy finds them by the field type and `autocomplete`, so it misses a field that sets neither.
 
 ## Docs
 

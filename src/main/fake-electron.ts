@@ -156,14 +156,25 @@ export function fakeElectron(fake: FakeElectron) {
     getBounds = () => this.bounds
   }
 
+  class View {
+    bounds = { x: 0, y: 0, width: 0, height: 0 }
+    colours: string[] = []
+    setBounds = (bounds: View['bounds']) => void (this.bounds = bounds)
+    setBackgroundColor = (colour: string) => void this.colours.push(colour)
+  }
+
   class BrowserWindow extends EventEmitter {
     webContents = new WebContents(sessionOf('default'))
     contentView = Object.assign(new EventEmitter(), {
-      addChildView: (view: WebContentsView) => {
+      pixels: [] as View[],
+      addChildView(view: WebContentsView | View) {
+        if (view instanceof View) return void this.pixels.push(view)
         const { width, height } = view.bounds
         view.attached = { width, height }
       },
-      removeChildView: () => undefined
+      removeChildView(view: unknown) {
+        this.pixels = this.pixels.filter((pixel) => pixel !== view)
+      }
     })
     destroyed = false
     visible = false
@@ -243,6 +254,7 @@ export function fakeElectron(fake: FakeElectron) {
   return {
     app,
     BrowserWindow,
+    View,
     WebContentsView,
     ipcMain: Object.assign(new EventEmitter(), {
       on: (channel: string, fn: any) => void fake.ipc.set(channel, fn),
