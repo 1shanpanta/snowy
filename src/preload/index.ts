@@ -66,6 +66,9 @@ const api: SnowyApi = {
   groupMenu: (id) => ipcRenderer.send('group-menu', id),
   toggleInspect: () => ipcRenderer.send('inspect-toggle'),
   sendInspect: (note) => ipcRenderer.send('inspect-send', note),
+  find: (text) => ipcRenderer.send('find', text),
+  findStep: (forward) => ipcRenderer.send('find-step', forward),
+  closeFind: () => ipcRenderer.send('find-close'),
   onNotice(cb) {
     const remove = listen<string>('notice', cb)
     ipcRenderer.off('notice', keepEarly)

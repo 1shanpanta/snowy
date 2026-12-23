@@ -32,6 +32,7 @@ import DeviceScreen from './DeviceScreen'
 import DevicesPanel from './DevicesPanel'
 import DownloadToast from './DownloadToast'
 import FilesPanel from './FilesPanel'
+import FindBar from './FindBar'
 import Home, { type Drafts } from './Home'
 import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
@@ -316,8 +317,8 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   const [draftKey, setDraftKey] = useState(key)
   // True from the first keystroke until the text is used, so a page that moves does not erase it.
   const [typing, setTyping] = useState(false)
-  // Point at Element takes the field away, and a field that goes sends no blur.
-  if (typing && state.inspect.phase !== 'off') setTyping(false)
+  // Point at Element and Find take the field away, and a field that goes sends no blur.
+  if (typing && (state.inspect.phase !== 'off' || state.find)) setTyping(false)
   // While the user types on the same tab the old key stays, so a page that moved shows its address later.
   if (draftKey !== key && (!typing || !draftKey.startsWith(`${active?.id}|`))) {
     setDraftKey(key)
@@ -355,7 +356,9 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       <button className="icon" aria-label="Reload" disabled={!active} onClick={() => active && window.snowy.reload(active.id)}>
         <RotateCw size={16} />
       </button>
-      {state.inspect.phase === 'off' ? (
+      {state.find ? (
+        <FindBar find={state.find} />
+      ) : state.inspect.phase === 'off' ? (
         <form className="address" onSubmit={submit}>
           <input
             value={draft}
