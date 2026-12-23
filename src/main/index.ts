@@ -1,6 +1,6 @@
 import {
   app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session, shell, View, WebContentsView,
-  type NavigationEntry, type Rectangle, type Size, type WebContents
+  type LoadURLOptions, type NavigationEntry, type PostBody, type Rectangle, type Session, type Size, type WebContents, type WebPreferences
 } from 'electron'
 import { randomInt } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Problem, Profile, Tab } from '../shared/types'
-import { NEW_TAB_URL, toUrl } from '../shared/url'
+import { canLoadAgain, NEW_TAB_URL, toUrl } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { eligibleAgents } from './agent/inbox'
@@ -193,9 +193,12 @@ const ownerOf = (wc: WebContents): string | null => tabOf(wc)?.owner ?? null
 
 guardCertificates({ window: () => win, tabOf, front: () => (win.isVisible() ? frontPage() : undefined) })
 
+/** For each session, the question before a link opens in another app. */
+const mayOpenApp = new WeakMap<Session, (page: string, link: string) => Promise<boolean>>()
+
 // Every session passes here once, so each space gets the handlers before its first page loads.
 app.on('session-created', (created) => {
-  guardPermissions(created, { window: () => win, ownedByAgent: (wc) => ownerOf(wc) !== null })
+  mayOpenApp.set(created, guardPermissions(created, { window: () => win, ownedByAgent: (wc) => ownerOf(wc) !== null }))
   created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
 })
 
@@ -549,27 +552,35 @@ function recordInPage(id: string, wc: WebContents, raw: string): void {
   recordVisit(id, raw, index, swapped ? last.url : undefined)
 }
 
-/** `fresh` asks the server again when the tab wakes from sleep. */
-function ensureView(id: string, fresh = false): WebContentsView | undefined {
+/**
+ * Page views have a sandbox, and no preload gives them anything, so a page cannot reach the app's IPC.
+ * An agent tab keeps running in the background, so its throttling is off. It also takes no focus
+ * on a navigation and opens no dialog over the window.
+ */
+const pagePreferences = ({ profileId, owner }: Tab): WebPreferences => ({
+  partition: `persist:${profileId}`,
+  sandbox: true,
+  contextIsolation: true,
+  backgroundThrottling: owner === null,
+  focusOnNavigation: owner === null,
+  disableDialogs: owner !== null,
+  // disableDialogs does not stop window.print().
+  ...(owner !== null && { preload: join(__dirname, '../preload/agent-page.js'), nodeIntegrationInSubFrames: true })
+})
+
+/** The load of a form that opens a new tab. */
+const formLoad = ({ contentType, boundary, data }: PostBody): LoadURLOptions => ({
+  postData: data,
+  extraHeaders: `content-type: ${contentType}${boundary ? `; boundary=${boundary}` : ''}`
+})
+
+/** `fresh` asks the server again when the tab wakes from sleep. `popup` is for a tab that a page opened. */
+function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView | undefined {
   const existing = views.get(id)
   if (existing) return existing
   const tab = store.get(id)
   if (!tab) return undefined
-  // Page views have a sandbox, and no preload gives them anything, so a page cannot reach the app's IPC.
-  // An agent tab keeps running in the background, so its throttling is off. It also takes no focus
-  // on a navigation and opens no dialog over the window.
-  const view = new WebContentsView({
-    webPreferences: {
-      partition: `persist:${tab.profileId}`,
-      sandbox: true,
-      contextIsolation: true,
-      backgroundThrottling: tab.owner === null,
-      focusOnNavigation: tab.owner === null,
-      disableDialogs: tab.owner !== null,
-      // disableDialogs does not stop window.print().
-      ...(tab.owner !== null && { preload: join(__dirname, '../preload/agent-page.js'), nodeIntegrationInSubFrames: true })
-    }
-  })
+  const view = new WebContentsView(popup?.page ? { webContents: popup.page } : { webPreferences: pagePreferences(tab) })
   const wc = view.webContents
   wc.setAudioMuted(tab.muted)
   wc.on('audio-state-changed', ({ audible }) => {
@@ -651,14 +662,33 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
   wc.on('page-favicon-updated', (_e, icons) => {
     if (store.update(id, { favicon: icons[0] ?? null })) emit()
   })
-  wc.setWindowOpenHandler(({ url }) => {
+  wc.setWindowOpenHandler(({ url, postBody, referrer }) => {
     const current = store.get(id)
-    // Only a page address. The address bar would search for anything else.
-    const target = /^(https?|file):/i.test(url) ? toUrl(url) : null
     // A popup from an agent tab is dropped, so an agent never opens a tab in front of the user.
-    if (!current || current.owner !== null || !target) return { action: 'deny' }
+    if (!current || current.owner !== null) return { action: 'deny' }
     // Only an agent can click in a shared tab that is not on screen, so its popup stays behind.
-    if (id === store.activeId && !covered()) openTab(target, current.profileId, current.groupId, true)
+    const front = id === store.activeId && !covered()
+    // The opener fills these pages itself, or sends a form to them, so the tab must get the real page.
+    // An address that Chromium refuses comes as about:blank#blocked.
+    if (/^(about:blank$|blob:)/i.test(url) || (canLoadAgain(url) && postBody)) {
+      const load: LoadURLOptions = { httpReferrer: referrer, ...(postBody ? formLoad(postBody) : {}) }
+      return {
+        action: 'allow',
+        outlivesOpener: true,
+        overrideBrowserWindowOptions: { webPreferences: pagePreferences(current) },
+        createWindow: (options) =>
+          openPopup(current, url, front, { page: (options as { webContents?: WebContents }).webContents, load })
+      }
+    }
+    if (front && /^(mailto|tel|sms|facetime):/i.test(url)) {
+      mayOpenApp
+        .get(wc.session)?.(wc.getURL(), url)
+        .then((yes) => (yes ? shell.openExternal(url) : undefined))
+        .catch((error: unknown) => console.error('snowy: open in another app', error))
+    }
+    const target = canLoadAgain(url) ? toUrl(url) : null
+    if (!target) return { action: 'deny' }
+    if (front) openTab(target, current.profileId, current.groupId, true)
     else {
       const tab = store.open(target, current.profileId, current.groupId, true, { activate: false })
       if (tab) {
@@ -689,8 +719,22 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
   const past = asleep.get(id)
   asleep.delete(id)
   if (past) wake(wc, past, fresh)
-  else void wc.loadURL(tab.url).catch(() => undefined)
+  else if (!popup?.page) void wc.loadURL(tab.url, popup?.load).catch(() => undefined)
   return view
+}
+
+/** What a page opened: the page Chromium made for it, or how to load it when there is none. */
+type Popup = { page: WebContents | undefined; load: LoadURLOptions }
+
+/** Opens a pop-up as a tab next to its opener. With `front` false it stays behind the page the user reads. */
+function openPopup(opener: Tab, url: string, front: boolean, popup: Popup): WebContents {
+  const tab = store.open(url, opener.profileId, opener.groupId, false, { activate: front })
+  const view = tab && ensureView(tab.id, false, popup)
+  if (!view) throw new Error('No space for the pop-up')
+  lastActive.set(tab.id, Date.now())
+  if (front) showActive()
+  else emit()
+  return view.webContents
 }
 
 /** Looks up the repo and branch behind a localhost tab. It runs off the main loop, and the sidebar updates when the answer comes. */
@@ -898,7 +942,8 @@ function stepTab(by: 1 | -1): void {
 function sleepIdleTabs(): void {
   const busy = new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
   for (const [id, view] of views) {
-    if (id === store.activeId || store.get(id)?.owner !== null || fallingAsleep.has(id)) continue
+    const tab = store.get(id)
+    if (id === store.activeId || !tab || tab.owner !== null || !canLoadAgain(tab.url) || fallingAsleep.has(id)) continue
     // A tab with sound counts as in use, so a call that is quiet for a moment does not end.
     // A shared tab stays awake while an agent that has it runs a call or waits.
     const inUse = view.webContents.isCurrentlyAudible() || agentServer?.sharedWith(id).some((client) => busy.has(client))

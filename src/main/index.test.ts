@@ -436,6 +436,56 @@ it('opens a popup of a background tab behind the page the user reads', async () 
   expect(viewOn('https://popup.com/')).toBeDefined()
 })
 
+describe('a pop-up that is more than an address', () => {
+  const BLOB = 'blob:https://a.com/1'
+  async function opener() {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+
+  it('keeps the page Chromium made for it, in a tab that never sleeps', async () => {
+    const page = await opener()
+    const made = new page.constructor(page.session)
+    const answer = page.openHandler({ url: BLOB })
+    expect(answer.overrideBrowserWindowOptions.webPreferences).toMatchObject({ partition: 'persist:personal', sandbox: true })
+    expect(answer.createWindow({ webContents: made })).toBe(made)
+    expect(state().tabs.at(-1)).toMatchObject({ id: state().activeTabId, url: BLOB })
+    expect(made.loaded).toEqual([])
+    ipc('activate', 'a')
+    vi.advanceTimersByTime(30 * 60_000)
+    expect(made.destroyed).toBe(false)
+  })
+
+  it('sends the data of a form when there is no page yet', async () => {
+    const page = await opener()
+    const data = [{ type: 'rawData', bytes: Buffer.from('amount=42') }]
+    const postBody = { contentType: 'multipart/form-data', boundary: 'x', data }
+    const opened = page.openHandler({ url: B, postBody }).createWindow({})
+    expect(opened.loaded).toEqual([B])
+    expect(opened.loadOptions).toMatchObject({ postData: data, extraHeaders: 'content-type: multipart/form-data; boundary=x' })
+  })
+
+  it('asks before a mail link opens another app, and loads nothing in the page', async () => {
+    const page = await opener()
+    fake.response = 0
+    expect(page.openHandler({ url: 'mailto:x@a.com' })).toEqual({ action: 'deny' })
+    await settle()
+    expect(fake.boxes.map((box) => box.message)).toEqual(['Allow https://a.com to open mailto links in another app?'])
+    expect(page.loaded).toEqual([A])
+  })
+
+  it.each([
+    ['an agent tab', BLOB, true],
+    ['a refused address', 'about:blank#blocked', false]
+  ])('does not open for %s', async (_what, url, byAgent) => {
+    const page = await opener()
+    if (byAgent) host().newTab('personal', B, 'bot')
+    expect((byAgent ? viewOn(B).webContents : page).openHandler({ url })).toEqual({ action: 'deny' })
+  })
+})
+
 it('makes an agent tab that takes no focus and opens no dialog', async () => {
   await start()
   host().newTab('personal', B, 'bot')

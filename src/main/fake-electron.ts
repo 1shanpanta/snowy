@@ -118,7 +118,11 @@ export function fakeElectron(fake: FakeElectron) {
     constructor(readonly session: any) {
       super()
     }
-    loadURL = async (url: string) => void this.loaded.push(url)
+    loadOptions: object | undefined
+    loadURL = async (url: string, options?: object) => {
+      this.loadOptions = options
+      this.loaded.push(url)
+    }
     getURL = () => this.loaded.at(-1) ?? ''
     getTitle = () => 'page'
     getZoomFactor = () => 1
@@ -149,8 +153,8 @@ export function fakeElectron(fake: FakeElectron) {
     /** The size the view had when it joined the window. */
     attached: { width: number; height: number } | null = null
     constructor(readonly options: any) {
-      this.page = new WebContents(sessionOf(options.webPreferences.partition))
-      this.page.backgroundThrottling = options.webPreferences.backgroundThrottling ?? true
+      this.page = options.webContents ?? new WebContents(sessionOf(options.webPreferences.partition))
+      this.page.backgroundThrottling = options.webPreferences?.backgroundThrottling ?? true
       fake.views.push(this)
     }
     get webContents() {
