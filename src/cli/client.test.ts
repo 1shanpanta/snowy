@@ -127,6 +127,12 @@ it('sends the same session id after a redial', async () => {
   client.close()
 })
 
+it('makes no second copy of a saved picture', async () => {
+  result = { image: 'AAAA', path: '/saved/card.jpg' }
+  const { out } = await runCli(['screenshot', 'tabId=t', 'save=card'])
+  expect(JSON.parse(out)).toEqual({ path: '/saved/card.jpg' })
+}, 30_000)
+
 const AGENTS = { CLAUDE_CODE_SESSION_ID: 'claude-1', CODEX_THREAD_ID: 'codex-1' }
 
 it.each([

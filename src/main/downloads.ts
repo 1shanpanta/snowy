@@ -81,6 +81,15 @@ export class Downloads {
     return { path: path && existsSync(path) ? path : null, pending }
   }
 
+  /** A screenshot the agent asked to keep, in its download folder. It never replaces a file. */
+  save(client: string, name: string, data: Buffer): string {
+    const dir = downloadFolder(this.deps.downloadsDir(), client)
+    mkdirSync(dir, { recursive: true })
+    const path = uniquePath(dir, `${name}.jpg`, (p) => this.reserved.has(p.toLowerCase()) || existsSync(p))
+    writeFileSync(path, data, { flag: 'wx', mode: 0o600 })
+    return path
+  }
+
   private begin(item: DownloadItem, source: WebContents): void {
     const url = item.getURLChain()[0] ?? item.getURL()
     const asked = this.media.get(source)

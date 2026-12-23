@@ -1,5 +1,5 @@
 import {
-  app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session, shell, WebContentsView,
+  app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session, shell, View, WebContentsView,
   type NavigationEntry, type Rectangle, type Size, type WebContents
 } from 'electron'
 import { randomInt } from 'node:crypto'
@@ -398,6 +398,27 @@ function placeOverlay(): void {
   const area = pageArea()
   overlay.place({ ...area, x: x + area.x, y: y + area.y })
   overlay.send({ kind: 'busy', on: busyPages.has(wc.id) })
+}
+
+/**
+ * A screenshot of a parked tab comes with the next frame of the window, and a still window draws none.
+ * One all but clear pixel that keeps changing makes it draw. Repainting the page does not.
+ */
+function keepDrawing(): () => void {
+  const pixel = new View()
+  let odd = false
+  const change = () => {
+    odd = !odd
+    pixel.setBackgroundColor(odd ? '#01000000' : '#02000000')
+  }
+  change()
+  pixel.setBounds({ x: 0, y: 0, width: 1, height: 1 })
+  win.contentView.addChildView(pixel)
+  const timer = setInterval(change, 16)
+  return () => {
+    clearInterval(timer)
+    if (!win.isDestroyed()) win.contentView.removeChildView(pixel)
+  }
 }
 
 // The overlay hears only about the tab in front, so it can miss the end of an action. Main keeps the state.
@@ -1490,6 +1511,8 @@ const host: Host = {
     return view?.webContents
   },
   lastDownload: (client) => downloads.last(client),
+  keepDrawing,
+  saveShot: (client, name, image) => downloads.save(client, name, Buffer.from(image, 'base64')),
   readLog(id, client, kind, errorsOnly, cleared) {
     // Not wc(), which wakes a sleeping tab.
     const wc = views.get(id)?.webContents

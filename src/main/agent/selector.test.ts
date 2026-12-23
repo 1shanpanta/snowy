@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { locate, targetLabel, type DomNode } from './selector'
+import { isSimpleSelector, locate, targetLabel, type DomNode } from './selector'
 
 describe('targetLabel', () => {
   it('names an element by role and name', () => {
@@ -78,6 +78,16 @@ describe('locate', () => {
     expect(locate(root, a.backendNodeId)?.selector).toBe('[data-testid="a\\a b"]')
   })
 
+  it('makes only selectors that a screenshot takes', () => {
+    const value = 'say "hi" \\ now\n:has(x) é'
+    for (const name of ['id', 'data-testid', 'data-test', 'data-cy']) {
+      const a = el('my-élément:x.y', [name, name === 'id' ? 'buy_now-2' : value])
+      const root = doc(el('html', [], [el('body', [], [a, el('my-élément:x.y')])]))
+      const { selector } = locate(root, a.backendNodeId)!
+      expect([selector, isSimpleSelector(selector)]).toEqual([selector, true])
+    }
+  })
+
   it('returns null for a node that is not in the tree', () => {
     const root = doc(el('html', [], [el('body')]))
     expect(locate(root, 999_999)).toBeNull()
@@ -87,5 +97,49 @@ describe('locate', () => {
     const t = text()
     const root = doc(el('html', [], [el('body', [], [t])]))
     expect(locate(root, t.backendNodeId)).toBeNull()
+  })
+})
+
+describe('isSimpleSelector', () => {
+  it.each([
+    'button',
+    '*',
+    '#buy',
+    '.card.wide > h2 + p ~ a, main li',
+    'ul > li:nth-child(2) a:nth-of-type(3)',
+    'div:nth-of-type(2) > o\\:p',
+    '#\\31 23',
+    '.sm\\:flex',
+    '[data-testid="buy \\"now\\""]',
+    '[data-test="a\\\\b"] > [data-cy="line\\a two"]',
+    '[id="x"][class="a b"][role="tab"][aria-label="Close, now"][name="q"][type="text"]',
+    '[data-testid]'
+  ])('allows %s', (selector) => expect(isSimpleSelector(selector)).toBe(true))
+
+  it.each([
+    '[value="x"]',
+    '[value^="a"]',
+    '[name^="a"]',
+    '[id*="a"]',
+    '[type="a" i]',
+    '[href="x"]',
+    'form:has(input)',
+    ':is(input)',
+    'input:not(.a)',
+    'input:checked',
+    'li:nth-child(2n+1)',
+    'li:nth-child(1 of .a)',
+    '::before',
+    ':h\\61s(a)',
+    '[v\\61lue="a"]',
+    'a\n{}',
+    ''
+  ])('refuses %s', (selector) => expect(isSimpleSelector(selector)).toBe(false))
+
+  it('answers fast on a long run of escapes', () => {
+    const start = Date.now()
+    expect(isSimpleSelector('\\aaaaaa '.repeat(120) + ':')).toBe(false)
+    expect(isSimpleSelector('\\aaaaaa'.repeat(140) + ':')).toBe(false)
+    expect(Date.now() - start).toBeLessThan(500)
   })
 })
