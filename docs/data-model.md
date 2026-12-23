@@ -38,6 +38,7 @@ erDiagram
 - `owner` is the name of the agent that opened the tab. It is `null` for a tab the user opened.
 - `audible`, `muted` and `source` are not saved. An agent tab starts muted. `source` is the repo and branch of a localhost server, when snowy can find them.
 - Every space has a group named `Main`. Its id is `<space id>-main`. An agent tab goes in a group named `Agent: <client>`.
+- The user can drag a tab to another place in its group. `tabs.json` keeps the order. A tab cannot move to another group or space.
 - Close Group closes the tabs of a group. A group other than `Main` is removed with them. A tab reopened from it goes to `Main`. snowy asks first when the group has more than 5 tabs, because Reopen keeps only 5.
 - A space id is made from its name: lower case letters, digits and hyphens, at most 30 characters. A repeated name gets `-2`, `-3`.
 - A space name is one line and at most 40 characters.
@@ -56,13 +57,14 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 | `files-roots.json` | Folders shown in the files panel. The default is Downloads. | default |
 | `bookmarks.json` | The imported bookmarks: `title`, `url` and `folder` (a list of names). Only http and https. At most 20000. | 0600 |
 | `tabs.json` | The user's tabs and the active tab. A bad file gives an empty restore. | 0600 |
+| `history.json` | The pages the user visited: `url`, `title` and `profileId`, newest first. Only http and https. At most 5000. | 0600 |
 | `sidebar.json` | `false` when the user hid the sidebar. A missing or bad file shows it. | 0600 |
 | `recipes/<name>.json` | One recipe: `name`, `site`, and `steps` with `text` and `stop`. The user writes these. | default |
 | `agent.sock` | The agent socket. | 0600 |
 | `clients/<client>.key` | The key of one client. | 0600 |
 | `Partitions/<space id>` | Cookies and storage of one space. | Electron |
 
-When `spaces.json`, `tabs.json` or `bookmarks.json` cannot be read, snowy renames it to `<name>.bad` and shows a notice.
+When `spaces.json`, `tabs.json`, `bookmarks.json` or `history.json` cannot be read, snowy renames it to `<name>.bad` and shows a notice. Clear History and Delete space remove `history.json.bad`.
 
 ## Agent state in memory
 
@@ -77,12 +79,12 @@ For each client the server keeps:
 - the mentions, the last 50, and the recipe step it reported
 - a write window for each device it uses
 
-`AgentInfo` carries `inbox` (the unread count) and `waiting` (`'signin'` or `null`). `AppState` carries `inspect`, `toast`, `mentions`, `recipeRuns`, `devices`, `sidebar` and `recording`.
+`AgentInfo` carries `inbox` (the unread count) and `waiting` (`'signin'` or `null`). `AppState` carries `inspect`, `find`, `addressFocus`, `problem`, `toast`, `mentions`, `recipeRuns`, `devices`, `sidebar` and `recording`.
 
 ## Files written outside the app data folder
 
 - A saved image or video has a `.source.txt` file next to it. It holds the page address.
-- A recording is in `Recordings` in the downloads root. An agent download is in `snowy/<client>` in the downloads root.
+- A recording is in `Recordings` in the downloads root. An agent download is in `snowy/<client>` in the downloads root, and so is a screenshot saved with `save`.
 
 ## Wire format
 
@@ -91,4 +93,4 @@ One JSON object on one line.
 - Request: `{ id, tool, args }`
 - Response: `{ id, ok: true, result, actionId }` or `{ id, ok: false, error }`
 
-A `screenshot` result carries `image`, a base64 JPEG. The MCP server sends it as an image. The `snowy` command saves it to a file and prints the path.
+A `screenshot` result carries `image`, a base64 JPEG. The MCP server sends it as an image. The `snowy` command saves it to a file and prints the path. With `save` the result also has `path`, and the command makes no second file. `cut` is true when a part of the element is outside the window.

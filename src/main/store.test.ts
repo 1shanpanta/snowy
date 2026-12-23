@@ -298,3 +298,30 @@ describe('closeGroup', () => {
     expect(store.snapshot().groups.map((group) => group.id)).toContain('work-main')
   })
 })
+
+describe('move', () => {
+  const urls = () => store.snapshot().tabs.map((tab) => tab.url)
+  const open = (name: string, profileId = 'work', groupId = `${profileId}-main`) =>
+    store.open(`https://${name}.com/`, profileId, groupId, false)!.id
+
+  it('puts a tab before another one, up or down, and last with null', () => {
+    const [a, , c] = [open('a'), open('b'), open('c')]
+    expect(store.move(c, a)).toBe(true)
+    expect(urls()).toEqual(['https://c.com/', 'https://a.com/', 'https://b.com/'])
+    expect(store.move(c, null)).toBe(true)
+    expect(store.move(a, c)).toBe(true)
+    expect(urls()).toEqual(['https://b.com/', 'https://a.com/', 'https://c.com/'])
+    expect(store.activeId).toBe(c)
+  })
+
+  it('leaves a tab in its group and space, and ignores a tab that is gone', () => {
+    const a = open('a')
+    const agent = open('b', 'work', store.ensureGroup('work', 'Agent: bot')!.id)
+    const other = open('c', 'personal')
+    const before = urls()
+    for (const [id, target] of [[a, agent], [a, other], [a, a], [a, 'gone'], ['gone', a], ['gone', null]] as const) {
+      expect(store.move(id, target)).toBe(false)
+    }
+    expect(urls()).toEqual(before)
+  })
+})

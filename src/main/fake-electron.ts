@@ -67,6 +67,14 @@ export function fakeElectron(fake: FakeElectron) {
         setPermissionRequestHandler: (fn: any) => (found.request = fn),
         setPermissionCheckHandler: (fn: any) => (found.check = fn),
         clearStorageData: () => fake.clearStorage(),
+        getStoragePath: () => `${fake.dir}/Partitions/${partition.replace('persist:', '')}`,
+        flushStorageData: () => undefined,
+        jar: [] as any[],
+        cookies: {
+          flushStore: async () => undefined,
+          get: async () => found.jar,
+          set: async (cookie: any) => void found.jar.push(cookie)
+        },
         completed: null as any,
         webRequest: {
           onCompleted: (fn: any) => (found.completed = fn),
@@ -93,10 +101,14 @@ export function fakeElectron(fake: FakeElectron) {
       length: () => this.loaded.length,
       getActiveIndex: () => this.loaded.length - 1,
       getAllEntries: () => this.loaded.map((url) => ({ url, title: '' })),
-      getEntryAtIndex: () => ({ title: '' }),
+      getEntryAtIndex: (index: number) => ({ url: this.loaded[index] ?? '', title: '' }),
       restore: async ({ entries }: { entries: { url: string }[] }) => void (this.loaded = entries.map((entry) => entry.url))
     }
     reloads = 0
+    prints = 0
+    finds: unknown[] = []
+    findInPage = (text: string, options: object) => this.finds.push({ text, ...options })
+    stopFindInPage = (action: string) => void this.finds.push(action)
     debugger = Object.assign(new EventEmitter(), {
       attach: () => undefined,
       detach: () => undefined,
@@ -120,6 +132,7 @@ export function fakeElectron(fake: FakeElectron) {
     setWindowOpenHandler = (fn: any) => void (this.openHandler = fn)
     focus = () => void this.focused++
     reload = () => void this.reloads++
+    print = () => void this.prints++
     capturePage = async () => ({ isEmpty: () => true })
     send = (channel: string, value: unknown) => void this.sent.push([channel, value])
     /** The page has work that is not saved, so it objects to a close that asks. */
@@ -152,14 +165,25 @@ export function fakeElectron(fake: FakeElectron) {
     getBounds = () => this.bounds
   }
 
+  class View {
+    bounds = { x: 0, y: 0, width: 0, height: 0 }
+    colours: string[] = []
+    setBounds = (bounds: View['bounds']) => void (this.bounds = bounds)
+    setBackgroundColor = (colour: string) => void this.colours.push(colour)
+  }
+
   class BrowserWindow extends EventEmitter {
     webContents = new WebContents(sessionOf('default'))
     contentView = Object.assign(new EventEmitter(), {
-      addChildView: (view: WebContentsView) => {
+      pixels: [] as View[],
+      addChildView(view: WebContentsView | View) {
+        if (view instanceof View) return void this.pixels.push(view)
         const { width, height } = view.bounds
         view.attached = { width, height }
       },
-      removeChildView: () => undefined
+      removeChildView(view: unknown) {
+        this.pixels = this.pixels.filter((pixel) => pixel !== view)
+      }
     })
     destroyed = false
     visible = false
@@ -220,6 +244,9 @@ export function fakeElectron(fake: FakeElectron) {
     getAppPath: () => fake.dir,
     getVersion: () => '0.0.0',
     isPackaged: false,
+    defaults: [] as string[],
+    isDefaultProtocolClient: (scheme: string) => app.defaults.includes(scheme),
+    setAsDefaultProtocolClient: (scheme: string) => app.defaults.push(scheme) > 0,
     requestSingleInstanceLock: () => true,
     whenReady: async () => undefined,
     dock: { setBadge: () => undefined, bounce: () => undefined },
@@ -239,6 +266,7 @@ export function fakeElectron(fake: FakeElectron) {
   return {
     app,
     BrowserWindow,
+    View,
     WebContentsView,
     ipcMain: Object.assign(new EventEmitter(), {
       on: (channel: string, fn: any) => void fake.ipc.set(channel, fn),

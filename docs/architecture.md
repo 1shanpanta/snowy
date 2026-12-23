@@ -8,7 +8,7 @@ snowy is an Electron app. One main process owns all state. Small renderer window
 | --- | --- | --- |
 | Main process | `src/main` | Holds the tab store, makes page views, runs the agent server. |
 | Window UI | `src/renderer` | Draws the sidebar, toolbar, Home and files panel. Gets state from main. |
-| Page views | one `WebContentsView` per tab | Show web pages. They have a sandbox and no preload, so a page cannot reach app IPC. |
+| Page views | one `WebContentsView` per tab | Show web pages. They have a sandbox and no preload, so a page cannot reach app IPC. An agent tab has one small preload, `agent-page.ts`. It turns off `window.print()` and gives the page nothing. |
 | Cards | `prompt.html` | Floating windows that ask the user to allow something. |
 | Command bar | `palette.html` | A small floating window for Cmd+K. |
 | Pointer overlay | `overlay.html` | A click-through window that draws the agent cursor over the page. |
@@ -107,7 +107,7 @@ sequenceDiagram
 
 ## How an agent acts without taking focus
 
-- An agent tab opens in the background. It stays in the window, parked off screen, because Chromium drops mouse input for a hidden view.
+- An agent tab opens in the background. It stays in the window, parked off screen, because Chromium drops mouse input for a hidden view. A screenshot of it needs the window to draw a frame, so one pixel in the corner changes until the picture is there. After 10 seconds with no picture the call fails, and the tab is free again.
 - snowy attaches the Chrome debugger only while one action runs. Then it detaches.
 - A view gets its size before it joins the window, so the page has it at load. An agent tab gets 1280x800. A tab of the user gets the page area.
 - A parked view keeps its size. The page takes the size of the page area when the user opens the tab.
@@ -167,7 +167,17 @@ flowchart LR
   S3 --> P3[("persist:your-own")]
 ```
 
-A space is a profile. Each space has its own Electron session, named `persist:<space id>`. Cookies and logins never cross spaces. The user makes, renames and deletes spaces. Deleting one closes its tabs and clears its session data.
+A space is a profile. Each space has its own Electron session, named `persist:<space id>`. Cookies and logins never cross spaces, except when the user copies a space. The user makes, renames, copies and deletes spaces. Deleting one closes its tabs and clears its session data.
+
+A copy gets the cookie, local storage and IndexedDB files of the first space. Each database is copied again until none of its files changed on the way. Cookies with no end date are only in memory, so they go through the cookie API. The new space appears when its files are ready, and no agent has access to it.
+
+## History
+
+Main keeps the pages the user visited in `history.json`, and Cmd+K searches those of the space in front. A page is not recorded in an agent tab, or while an agent can use the tab. `historyUrl` in `shared/history.ts` keeps only http and https addresses, and drops one that holds a token or a return from a sign-in. No agent tool gives the history. Deleting a space removes its pages, and Go, Clear History removes all of them.
+
+## Links from other apps
+
+`electron-builder.yml` declares http, https and HTML files, so macOS offers snowy as a browser. macOS sends `open-url` or `open-file`, and main opens a tab in the space in front. A link that starts snowy waits until the window has loaded. Only http and https links and HTML files are taken.
 
 ## Files
 
@@ -186,10 +196,14 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 
 ## Agent input and output
 
+- **Screenshots.** `screenshot` with a `ref` or a selector scrolls to that element and clips the picture to it. With `save`, `server.ts` writes the picture to the agent's download folder, only when the reply is not hidden.
 - **Inbox.** Cmd+Shift+S sends the active tab to an agent. Cmd+Shift+I starts inspect mode: the user picks an element and adds a note. The item goes to `agent/inbox.ts`, and the agent reads it with `inbox`. Inspect attaches the debugger, so it can clash with DevTools on the same tab.
 - **Questions.** `ask_user` puts a card on Home. `blocks.ts` splits its text into plain text, fenced code blocks and pipe tables, all shown as text. The card names a question and a block, and main builds the clipboard content. A table goes as tab-separated text and as HTML. The answer field is never copied.
 - **Sign-in.** `wait_for_signin` shows "waiting on you" on Home until the page leaves the login screen or the user presses Continue. snowy never reads a password.
+- **Take over.** Cmd+Shift+H, or the toolbar button, takes the tab on screen from the agents. Every tool call of every agent on that tab is then refused, reads too, and the page log records nothing of it. Only the user hands it back, or closes the tab. `request_human` waits for that. With instructions it puts a card on Home, and Open tab there takes the tab over.
 - **Secrets.** `request_secret` shows a masked card. snowy types the value into the field. The value never returns to the agent, and `read_page` and `find` hide it.
+- **Secret fields.** `agent/secret-fields.ts` finds filled password, one-time code and card fields by `type` and `autocomplete`. `read_page` and `find` give `[filled]`. `screenshot` looks in every frame before and after the capture and paints black boxes on the picture, so the page does not change.
+- **Hidden text.** `agent/seen.ts` holds page scripts that run in an isolated world. Text counts as hidden when it is all but transparent, a few pixels small, cut away, off the page or off the window, or close to the colour of a plain background. When a rule is unsure, it counts as visible. An element with nothing hidden in it gives its own `innerText`. Only `get_page_text`, `read_page` and `find` run a script, never a click or an approval card.
 - **Mentions.** `mention` puts a PR, task, report, repo or page on a board. Cmd+K, Open last, opens the newest. Pull requests also queue in the Review queue on Home. A mention is accepted only for a space in the agent's grant.
 - **Activity.** `agent/action-log.ts` keeps one entry for each tool call, at most 1000, in memory only. Only the arguments on its allowlist are kept as they are, and a URL loses its query. Home shows the newest 50 and saves all of them as JSON.
 - **Recipes.** A recipe is a file in `recipes/` in the app data folder. `recipe_step` shows progress on Home. A step with `stop` needs `ask_user` first, and the server refuses to jump past it.
@@ -210,7 +224,7 @@ Record Tab (Cmd+Option+R) saves the active tab to `Recordings` in the downloads 
 
 ## Build
 
-`electron-vite` builds three targets. The main target has two entries: the app and the `snowy` command. The preload target has five entries: window, prompt, overlay, palette and recorder. The renderer target has six: window, prompt, overlay, palette, video and recorder.
+`electron-vite` builds three targets. The main target has two entries: the app and the `snowy` command. The preload target has six entries: window, prompt, overlay, palette, recorder and agent page. The renderer target has six: window, prompt, overlay, palette, video and recorder.
 
 `pnpm package` runs `electron-builder` and makes an unsigned arm64 dmg and zip in `dist/`. The `snowy` command in the package is at `Contents/Resources/app.asar/out/main/snowy.js`. File, Install snowy Command writes a shim to `~/.local/bin/snowy`. The shim runs the app's own Electron as Node, so the user needs no Node.
 

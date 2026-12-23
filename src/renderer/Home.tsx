@@ -57,15 +57,17 @@ function QuestionCard({ question, text, onText }: { question: Question; text: st
     e.preventDefault()
     if (text.trim()) window.snowy.answerQuestion(question.id, { kind: 'typed', text: text.trim() })
   }
+  const help = question.tabId !== undefined
   return (
     <div className="question">
       <div className="who">
-        {question.client} asks
+        {question.client} {help ? 'needs your help' : 'asks'}
         <CopyButton label="Copy question" title="Copy question" copy={() => window.snowy.copyQuestion(question.id)} />
       </div>
       <QuestionText question={question} />
       {question.options.length > 0 && (
         <div className="options">
+          {help && <button onClick={() => window.snowy.openHelp(question.id)}>Open tab</button>}
           {question.options.map((option) => (
             <button key={option} onClick={() => window.snowy.answerQuestion(question.id, { kind: 'choice', text: option })}>
               {option}
@@ -73,12 +75,14 @@ function QuestionCard({ question, text, onText }: { question: Question; text: st
           ))}
         </div>
       )}
-      <form onSubmit={send}>
-        <input value={text} placeholder="Or type an answer" onChange={(e) => onText(e.target.value)} />
-        <button type="submit" disabled={!text.trim()}>
-          Send
-        </button>
-      </form>
+      {!help && (
+        <form onSubmit={send}>
+          <input value={text} placeholder="Or type an answer" onChange={(e) => onText(e.target.value)} />
+          <button type="submit" disabled={!text.trim()}>
+            Send
+          </button>
+        </form>
+      )}
     </div>
   )
 }

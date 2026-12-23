@@ -158,3 +158,10 @@
 .home .activity ul { list-style: none; }
 .home .activity li { overflow-wrap: anywhere; user-select: text; }
 .home .activity li + li { margin-top: 8px; }
+
+.error-page { padding-top: 18vh; }
+.home.error-page h1 { padding-bottom: 8px; overflow-wrap: anywhere; }
+.error-page p { margin: 0 0 20px; color: var(--dim); }
+.error-page button { height: 32px; padding: 0 14px; border-radius: 8px; background: var(--ice); color: #0b1220; font-weight: 600; }
+.error-page button:hover { background: #c9e6ff; }
+.error-page .code { margin-top: 28px; font-size: 12px; opacity: 0.7; }

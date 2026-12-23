@@ -7,17 +7,20 @@
 | `src/main/index.ts` | App start, window, page views, menu, IPC, wiring. |
 | `src/main/store.ts` | Tab, group and space model. No Electron. |
 | `src/main/spaces.ts` | Reads `spaces.json`. Gives the default space. |
+| `src/main/copy-space.ts` | Copies the logins of one space to a new one. |
 | `src/main/files.ts` | Folder listing and search, with the root check. |
 | `src/main/prompt.ts` | Shows a card and waits for the answer. |
 | `src/main/palette.ts` | The Cmd+K window. |
 | `src/main/overlay.ts` | The agent pointer window. |
 | `window-page.ts` | The web preferences and the page load that snowy's small windows share. |
-| `persist.ts` | Saves and restores the user's tabs. Sets a damaged file aside. |
+| `persist.ts` | Saves and restores the user's tabs. Saves a file after a quiet period. Sets a damaged file aside. |
 | `per-frame.ts` | Limits the state messages to one for each frame. |
 | `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs. |
+| `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
+| `find.ts` | Find in page. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
@@ -32,13 +35,14 @@
 | `tools.ts` | Runs one tool call. Defines `Host`, the app functions a tool may use. |
 | `cdp.ts` | Chrome debugger calls: outline, text, click, type, screenshot. |
 | `outline.ts` | Turns the accessibility tree into a list of elements. |
+| `seen.ts` | Page scripts that find the text and the controls a person cannot see. |
 | `refs.ts` | Gives each element a ref that no later page of the tab uses again. |
 | `tool-error.ts` | The error an agent can read. |
 | `gate.ts` | The 10 minute write window. |
 | `action-log.ts` | What each agent did, in memory. Keeps no typed text and no URL query. |
 | `sites.ts` | The lists of guarded and sensitive sites. |
 | `pacer.ts` | Random pause and per-minute limit. |
-| `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
+| `questions.ts` | The `ask_user` and `request_human` queue. 3 open questions for each client. `ask_user` times out after 30 minutes. |
 | `grants.ts` | Grants with hashed keys. |
 | `stops.ts` | Reads what the user stopped before the last quit. |
 | `page-log.ts` | Console messages and requests of each page. An agent reads only those from a time it could use the tab. |
@@ -47,6 +51,7 @@
 | `inbox.ts`, `selector.ts` | What the user sent to an agent, and the CSS selector of a picked element. |
 | `signin.ts`, `waits.ts` | Login page detection and the "waiting on you" state. |
 | `secret.ts` | Types a secret into a field and hides it from reads. |
+| `secret-fields.ts` | Finds filled password, code and card fields, and paints them black in a screenshot. |
 | `mentions.ts`, `recipes.ts` | The mention board and the recipe files. |
 | `attachments.ts`, `attachment-files.ts` | Files the user attached, and their checks. |
 | `device-tools.ts` | The device tools and their per-device approval. |
@@ -60,6 +65,7 @@
 | `args.ts` | Turns `key=value` words into tool arguments. |
 | `socket.ts` | Socket path and the line splitter. |
 | `palette.ts` | Command bar results and bangs. |
+| `history.ts` | Which visited pages are kept, and the search in them. |
 | `image.ts` | Splits the image off a tool result. |
 | `url.ts` | Turns typed text into a URL or a search. |
 | `blocks.ts` | Finds the code blocks and tables in an agent's text, and builds their clipboard content. |
@@ -78,6 +84,8 @@
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
 | `VideoViewer.tsx` | The video review page. |
+| `ErrorPage.tsx` | Says why a page did not load or crashed, with Try again. |
+| `FindBar.tsx` | The find bar, in the place of the address field. |
 | `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
@@ -90,10 +98,14 @@
 - **Tabs:** `list_profiles`, `list_tabs`, `new_tab`, `close_tab`, `navigate`, `read_page`, `get_page_text`, `find`, `screenshot`, `click`, `type`.
 - **Debug:** `console_log`, `network_log`.
 - **Files:** `attached_files`, `read_attachment`, `upload_file`, `last_download`.
-- **The user:** `ask_user`, `request_secret`, `wait_for_signin`, `inbox`, `mention`.
+- **The user:** `ask_user`, `request_human`, `request_secret`, `wait_for_signin`, `inbox`, `mention`.
 - **Recipes:** `recipe_list`, `recipe_get`, `recipe_step`.
 - **Devices:** `device_list`, `device_screenshot`, `device_tap`, `device_swipe`, `device_type`, `device_key`.
 - **Other:** `action_status`.
+
+`read_page` and `find` give one line for each element, `ref role name` with a tab before the value of a field, and like `get_page_text` they take `offset` and `limit` and give `next` when there is more.
+
+`get_page_text` gives the visible text, and `hidden`, the number of characters it left out. `hidden: true` gives those instead. `read_page` and `find` put `hidden` before the role of a button, link, heading, menu item or tab that a person cannot see.
 
 `click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools, and need an approval. `device_screenshot` needs the same device approval. `new_tab` and `navigate` show a card for a sensitive site, and for a link that can carry what was read to another site. A tool on a tab that shows a sensitive site asks first. The list of sensitive sites is in `sites.ts` and is not complete. A page that the tab moves to during a call is left out of the reply, of `list_tabs` and of the logs until the user allows the site. Other tools show no approval card, but some change things: `close_tab` changes tabs, and `request_secret` types the value that the user enters.
 
@@ -103,10 +115,18 @@
 | --- | --- |
 | Cmd+T | New tab |
 | Cmd+K | Command bar |
+| Cmd+L | Go to the address field |
+| Cmd+[, Cmd+] | Back, forward |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next tab, previous tab of the space |
+| Cmd+1 to Cmd+8 | That tab of the space, from the top. Cmd+9 is the last one. |
 | Cmd+W | Close tab |
 | Cmd+Shift+T | Reopen closed tab |
 | Cmd+Shift+S | Send tab to agent |
 | Cmd+Shift+I | Point at an element and send it |
+| Cmd+Shift+H | Take over a tab, or hand it back |
 | Cmd+Option+R | Record tab, or stop |
+| Cmd+P | Print the page, or save it as a PDF |
+| Cmd+F | Find in page |
+| Cmd+G, Cmd+Shift+G | Next match, previous match |
 | Ctrl+Cmd+S | Hide or show the sidebar |
 | Cmd+Shift+. | Stop all agents |

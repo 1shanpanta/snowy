@@ -33,14 +33,19 @@ flowchart LR
 
 | | |
 | --- | --- |
-| **Spaces** | Make your own: work, personal, a side project. Each keeps its own logins and cookies. |
-| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. Ctrl+Cmd+S hides the sidebar, and the page takes the whole width. |
-| **Command bar** | Cmd+K to search, open a tab, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. |
+| **Spaces** | Make your own: work, personal, a side project. Each keeps its own logins and cookies. Copy a space to start a second one with the same logins. |
+| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. Drag a tab to change the order. Cmd+1 to Cmd+9 and Ctrl+Tab go through the tabs of the space. Ctrl+Cmd+S hides the sidebar, and the page takes the whole width. |
+| **Command bar** | Cmd+K to search, open a tab, go back to a page you visited in this space, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. Go, Clear History removes the visited pages. |
+| **Find in page** | Cmd+F searches the page. Enter or Cmd+G goes to the next match, and Shift goes back. |
+| **Default browser** | snowy, Set as Default Browser. Links and HTML files from other apps then open in the space in front. Only the packaged app can do it. |
+| **Print** | Cmd+P prints the page. To get a PDF, choose Save as PDF in the print window. |
 | **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |
 | **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, add a picture or video to a GitHub pull request comment, open a folder in Cursor or on GitHub, review a video. |
 | **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. See what agents did, and save it as JSON. A review queue holds the pull requests agents made. |
 | **Send to agent** | Cmd+Shift+S sends a tab. Cmd+Shift+I picks an element and adds a note. |
+| **Take over** | Cmd+Shift+H takes a tab from the agents, and hands it back. An agent can ask you to do one step in a tab. |
 | **Sign-in and secrets** | An agent waits while you sign in. It asks for an API key in a masked card, and never sees the value. |
+| **Screenshots** | An agent takes a picture of the window or of one element, and can save it for a before and after pair. |
 | **Downloads** | A toast for each download. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
 | **Recording** | Cmd+Option+R records the active tab to a small MP4 file. |
 | **Devices** | Show iOS simulators and Android emulators in the window. An agent can use one after you open it. |
@@ -104,9 +109,12 @@ The installed app asks GitHub for the latest release every 6 hours. The request 
 - A link that can carry what an agent read to another site asks you first.
 - snowy asks you before an agent opens or reads a bank, payment, health, government or password manager site. The list of these sites is not complete.
 - Instagram, TikTok, X, Meta, LinkedIn, Google account pages and Apple ID need their own approval. One approval covers that site for up to 10 minutes.
+- A page can hide an order for an agent in text you cannot see. `get_page_text` leaves such text out unless the agent asks for it, and `read_page` and `find` mark hidden buttons, links and headings. This does not find everything: for example, text behind another element or faint text in a picture passes. The approval before a click or type is what protects you.
 - Clicks and typing get a random pause and a limit per minute for each site.
 - Cmd+Q asks first when an agent used snowy in the last 5 minutes.
+- `https://localhost` opens with a self-signed certificate. For a `.test`, `.local` or private network host, snowy asks you once for each space until you quit. An agent cannot allow it. Every public site needs a valid certificate.
 - snowy sends the plain Electron user agent. It does not pretend to be Chrome.
+- An agent reads a filled password, one-time code or card field as `[filled]`, and it is black in a screenshot. snowy finds them by the field type and `autocomplete`, so it misses a field that sets neither.
 
 ## Docs
 

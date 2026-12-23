@@ -65,10 +65,31 @@ describe('what one call leaves', () => {
         tool: 'read_page',
         args: { tabId: 'tab' },
         url: 'https://a.test/form',
-        ms: 0
+        ms: 0,
+        bytes: expect.any(Number)
       }
     ])
     expect(rig.agents.activityTotal()).toBe(1)
+  })
+
+  it('has the size of the result, and none for a failed call', async () => {
+    rig.page.title = 'caf\u00e9'
+    const live = await rig.agent()
+    const reply = await live.send('read_page', { tabId: 'tab' })
+    expect(last().bytes).toBe(Buffer.byteLength(JSON.stringify((reply as { result: unknown }).result)))
+    await live.send('read_page', { tabId: 'no-such-tab' })
+    expect(last()).not.toHaveProperty('bytes')
+  })
+
+  it('is kept for a reply that hides the page', async () => {
+    const send = rig.page.debugger.sendCommand
+    rig.page.debugger.sendCommand = async (method, params) => {
+      if (method === 'Accessibility.getFullAXTree') rig.page.emit('did-navigate', {}, 'https://www.paypal.com/')
+      return send(method, params)
+    }
+    const live = await rig.agent()
+    expect(await live.send('read_page', { tabId: 'tab' })).toMatchObject({ result: { hidden: expect.any(String) } })
+    expect(last()).toMatchObject({ tool: 'read_page', bytes: expect.any(Number) })
   })
 
   it('is not made for hello, connect, bad arguments or an unknown tool', async () => {
@@ -119,7 +140,7 @@ describe('what one call leaves', () => {
     await open('https://b.test/?d=2')
     rig.page.url = 'https://c.test/'
     const read = await live.send('read_page', { tabId: 'tab' })
-    const { ref } = (read as unknown as { result: { outline: { ref: number }[] } }).result.outline[0]!
+    const ref = parseInt((read as unknown as { result: { outline: string[] } }).result.outline[0]!)
     await live.send('click', { tabId: 'tab', ref })
     await open('https://c.test/?d=1')
     expect(log().slice(1).map((entry) => entry.approval)).toEqual(['card', 'window', undefined, 'card', 'window'])
@@ -253,6 +274,43 @@ describe('the name of the element', () => {
     expect(last().target).toBe('Field 7')
   })
 
+  it('comes from a later page too, and a read from the start replaces it', async () => {
+    rig.page.add(8)
+    const live = await rig.agent()
+    await live.send('read_page', { tabId: 'tab', limit: 1 })
+    await live.send('read_page', { tabId: 'tab', offset: 1 })
+    await click(live, 8)
+    expect(last().target).toBe('Field 8')
+    await click(live, 7)
+    expect(last().target).toBe('Field 7')
+    await live.send('read_page', { tabId: 'tab', offset: 0, limit: 1 })
+    await click(live, 8)
+    expect(last().target).toBeUndefined()
+  })
+
+  it('comes from a line marked as hidden too, and the log says the agent asked for hidden text', async () => {
+    const live = await rig.agent()
+    const send = rig.page.debugger.sendCommand
+    rig.page.debugger.sendCommand = async (method, params) => {
+      if (method !== 'Accessibility.getFullAXTree') return send(method, params)
+      return { nodes: [{ role: { value: 'link' }, name: { value: 'Delete' }, backendDOMNodeId: 7 }] }
+    }
+    rig.page.hiddenNodes = [7]
+    await live.send('read_page', { tabId: 'tab' })
+    await click(live)
+    expect(last().target).toBe('Delete')
+    await live.send('get_page_text', { tabId: 'tab', hidden: true })
+    expect(last().args['hidden']).toBe(true)
+  })
+
+  it('does not keep the value of a field', async () => {
+    rig.page.add(8).text = 'typed before'
+    const live = await rig.agent()
+    await live.send('read_page', { tabId: 'tab' })
+    await click(live, 8)
+    expect(last().target).toBe('Field 8')
+  })
+
   it('has no control or bidi characters, like every other string', async () => {
     const send = rig.page.debugger.sendCommand
     rig.page.debugger.sendCommand = async (method, params) =>
@@ -263,7 +321,7 @@ describe('the name of the element', () => {
     await live.send('read_page', { tabId: 'tab' })
     await click(live)
     await live.send('recipe_get', { name: 'a\u0007\u2066b' })
-    expect(log()[1]!.target).toBe(`Pay  now${'x'.repeat(52)}...`)
+    expect(log()[1]!.target).toBe(`Pay now${'x'.repeat(53)}...`)
     expect(last().args).toEqual({ name: 'a  b' })
     expect(last().error).toBe('No recipe named "a  b". Call recipe_list.')
   })

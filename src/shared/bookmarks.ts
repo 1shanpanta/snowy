@@ -7,7 +7,7 @@ const MAX_URL = 4096
 const MAX_DEPTH = 12
 
 /** A title or folder name cut to size, never through the middle of an emoji. */
-const cut = (name: string) => name.slice(0, MAX_TITLE).replace(/[\uD800-\uDBFF]$/, '')
+export const cut = (name: string) => name.slice(0, MAX_TITLE).replace(/[\uD800-\uDBFF]$/, '')
 
 /** A bookmark opens a page, so only http and https are kept. A javascript: bookmarklet is dropped. */
 function clean(title: unknown, url: unknown, folder: string[]): Bookmark | null {

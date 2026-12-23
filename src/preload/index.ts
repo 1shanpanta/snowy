@@ -24,6 +24,7 @@ const api: SnowyApi = {
   installCommand: () => ipcRenderer.invoke('command-install'),
   copyPathCommand: () => ipcRenderer.invoke('command-path-copy'),
   copyAgentCommand: (kind, step) => ipcRenderer.invoke('agent-command-copy', kind, step),
+  moveTab: (tabId, beforeId) => ipcRenderer.send('tab-move', tabId, beforeId),
   setTabMuted: (tabId, muted) => ipcRenderer.send('tab-mute', tabId, muted),
   resumeAgents: () => ipcRenderer.send('resume-agents'),
   setHome: (open) => ipcRenderer.send('home', open),
@@ -31,6 +32,8 @@ const api: SnowyApi = {
   setSidebar: (shown) => ipcRenderer.send('sidebar', shown),
   focusPage: () => ipcRenderer.send('focus-page'),
   answerQuestion: (id, reply) => ipcRenderer.send('answer-question', id, reply),
+  openHelp: (questionId) => ipcRenderer.send('help-open', questionId),
+  toggleTakeover: () => ipcRenderer.send('takeover'),
   openMention: (id) => ipcRenderer.send('mention-open', id),
   activity: () => ipcRenderer.invoke('activity'),
   saveActivity: () => ipcRenderer.send('activity-save'),
@@ -64,6 +67,9 @@ const api: SnowyApi = {
   groupMenu: (id) => ipcRenderer.send('group-menu', id),
   toggleInspect: () => ipcRenderer.send('inspect-toggle'),
   sendInspect: (note) => ipcRenderer.send('inspect-send', note),
+  find: (text) => ipcRenderer.send('find', text),
+  findStep: (forward) => ipcRenderer.send('find-step', forward),
+  closeFind: () => ipcRenderer.send('find-close'),
   onNotice(cb) {
     const remove = listen<string>('notice', cb)
     ipcRenderer.off('notice', keepEarly)

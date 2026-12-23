@@ -13,8 +13,8 @@ export const tab = (patch: Partial<Tab> = {}): Tab => ({
 /** One space with one tab in front, and nothing else going on. */
 export const appState = (patch: Partial<AppState> = {}): AppState => ({
   profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
-  tabs: [tab()], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' },
-  devices: false, sidebar: true, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, ...patch
+  tabs: [tab()], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' }, find: null, addressFocus: 0, problem: null,
+  devices: false, sidebar: true, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, control: null, ...patch
 })
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -95,6 +95,7 @@ export class FakeElement extends FakeNode {
   removeAttribute(name: string) {
     this.attributes.delete(name)
   }
+  select() {}
   focus() {
     this.ownerDocument.activeElement = this
   }

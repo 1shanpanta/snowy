@@ -1,15 +1,15 @@
 import {
-  app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session, shell, WebContentsView,
+  app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session, shell, View, WebContentsView,
   type LoadURLOptions, type NavigationEntry, type PostBody, type Rectangle, type Session, type Size, type WebContents, type WebPreferences
 } from 'electron'
 import { randomInt } from 'node:crypto'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
-import type { AppState, Profile, Tab } from '../shared/types'
+import type { AppState, Problem, Profile, Tab } from '../shared/types'
 import { canLoadAgain, NEW_TAB_URL, toUrl } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
@@ -20,6 +20,8 @@ import { agentCommand } from '../shared/agents'
 import { blockClip, parseBlocks } from '../shared/blocks'
 import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
 import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
+import { addVisit, historyUrl, nameVisit, parseSavedHistory, searchHistory } from '../shared/history'
+import { addCookies, copyFiles, memoryCookies } from './copy-space'
 import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
 import { opensInTab } from '../shared/filetype'
 import { groupServers, localPort, sameSource, serverLine } from '../shared/local'
@@ -44,11 +46,13 @@ import { Inspector } from './inspect'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
+import { Finder } from './find'
 import { wireFileMenu } from './file-menu'
 import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
 import { perFrame } from './per-frame'
+import { guardCertificates } from './certificates'
 import { guardPermissions } from './permissions'
-import { createTabSaver, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
+import { createSaver, createTabSaver, readSaved, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
@@ -125,6 +129,18 @@ const tabSaver = createTabSaver(tabsFile(), () => store.saveState(), 1000, tabsE
 const bookmarksFile = () => join(app.getPath('userData'), 'bookmarks.json')
 let bookmarks: Bookmark[] = loadBookmarks(bookmarksFile(), badFile('bookmarks.json'))
 
+const historyFile = () => join(app.getPath('userData'), 'history.json')
+let visits = parseSavedHistory(readSaved(historyFile(), 'history', badFile('history.json')) ?? {})
+const historyError = (error: unknown) => console.error('snowy: history file', error)
+const historySaver = createSaver(historyFile(), () => JSON.stringify({ version: 1, history: visits }), 5000, historyError)
+
+/** For history the user removed, so it is gone from the disk at once. A failed write throws. */
+function writeHistoryNow(): void {
+  historySaver.save()
+  // A file that was set aside holds history too.
+  rmSync(`${historyFile()}.bad`, { force: true })
+}
+
 function saveSpaces(): void {
   // Retired ids first: after a crash between the two, a space comes back, and no id is free again.
   writeFileAtomic(retiredFile(), JSON.stringify(store.retiredIds()))
@@ -143,6 +159,13 @@ type SleepingHistory = { entries: NavigationEntry[]; index: number }
 const asleep = new Map<string, SleepingHistory>()
 /** The tabs whose page was asked to close for sleep, until it closes or refuses. */
 const fallingAsleep = new Map<string, SleepingHistory | null>()
+/** The tabs whose page did not load or crashed. */
+const problems = new Map<string, Problem>()
+let lastProblem = 0
+/** The page of each tab that was last recorded: its address in the history, its real one, and its place in the tab's history. */
+const visited = new Map<string, { url: string; raw: string; index: number }>()
+/** The address of each tab whose page answered with an error, so a move inside that page does not record it. */
+const errorPages = new Map<string, string>()
 let shownId: string | null = null
 let quitting = false
 
@@ -159,11 +182,16 @@ const devices = startDevices(() => win)
 
 const downloadsDir = ()=> downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
 
-/** The agent that owns the tab showing this page, or null. */
-function ownerOf(wc: WebContents): string | null {
+/** The tab showing this page. */
+function tabOf(wc: WebContents): Tab | undefined {
   const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
-  return (id && store.get(id)?.owner) || null
+  return id ? store.get(id) : undefined
 }
+
+/** The agent that owns the tab showing this page, or null. */
+const ownerOf = (wc: WebContents): string | null => tabOf(wc)?.owner ?? null
+
+guardCertificates({ window: () => win, tabOf, front: () => (win.isVisible() ? frontPage() : undefined) })
 
 /** For each session, the question before a link opens in another app. */
 const mayOpenApp = new WeakMap<Session, (page: string, link: string) => Promise<boolean>>()
@@ -200,7 +228,8 @@ function onDownload(source: WebContents, url: string): void {
 
 const downloads = new Downloads({
   downloadsDir,
-  ownerOf,
+  // A download in a tab the user took over is the user's.
+  ownerOf: (wc) => ([...views].some(([id, view]) => view.webContents === wc && agentServer?.isTaken(id)) ? null : ownerOf(wc)),
   window: () => win,
   onChange: () => emit()
 })
@@ -208,8 +237,10 @@ const downloads = new Downloads({
 const pageLogs = new PageLogs()
 
 const inspector = new Inspector(onInspectChange, notify)
+const finder = new Finder(emit)
 
 let menuRecording = false
+let addressFocus = 0
 
 const recorder = new Recorder({
   recordingsDir: () => recordingsDir(downloadsDir()),
@@ -233,6 +264,21 @@ function toggleRecording(): void {
   void recorder.start(wc, id)
 }
 
+/** Takes over the tab on screen, or hands it back. */
+function toggleTakeover(): void {
+  const id = store.activeId
+  if (!id || covered()) return notify('Open the tab to take it over')
+  // Asked first: a tab whose agent was stopped or revoked can still be handed back.
+  if (!agentServer?.setTaken(id, !agentServer.isTaken(id))) notify('No agent uses this tab')
+}
+
+function control(): AppState['control'] {
+  const id = store.activeId
+  if (!id || covered() || !agentServer) return null
+  if (agentServer.isTaken(id)) return 'user'
+  return agentServer.activeClients(id).length > 0 ? 'agent' : null
+}
+
 const appState = (): AppState => ({
   ...store.snapshot(),
   agentsStopped,
@@ -240,6 +286,9 @@ const appState = (): AppState => ({
   home: homeOpen,
   activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
+  find: finder.state(),
+  addressFocus,
+  problem: problems.get(store.activeId ?? '') ?? null,
   devices: devicesOpen,
   sidebar: sidebarShown,
   agents: agentServer?.agents() ?? [],
@@ -248,7 +297,8 @@ const appState = (): AppState => ({
   mentions: openableMentions(),
   recipeRuns: agentServer?.recipeRuns() ?? [],
   activity: agentServer?.activityTotal() ?? 0,
-  recording: recorder.state()
+  recording: recorder.state(),
+  control: control()
 })
 
 /** Newest first. A mention of a deleted space has nowhere to open, so it is left out. */
@@ -267,6 +317,8 @@ function emit(): void {
   // Inspect mode belongs to one tab. Leaving that tab, or covering it, ends it.
   const inspected = inspector.tabId()
   if (inspected && (covered() || store.activeId !== inspected)) return inspector.end()
+  const searched = finder.tabId()
+  if (searched && (covered() || store.activeId !== searched || inspected)) return finder.end()
   sendState()
 }
 
@@ -319,6 +371,26 @@ async function toggleInspect(): Promise<void> {
   }
 }
 
+/** Opens the find bar for the page in front. */
+function startFind(): void {
+  const wc = frontPage()
+  if (!wc || !store.activeId) return notify('Open a tab to search it')
+  inspector.end()
+  finder.start(wc, store.activeId)
+  win.webContents.focus()
+}
+
+const stepFind = (forward: boolean) => (finder.tabId() ? finder.step(forward) : startFind())
+
+/** Puts the keyboard in the address field. Point and Find take its place, so they end. */
+function focusAddress(): void {
+  inspector.end()
+  finder.end()
+  addressFocus++
+  win.webContents.focus()
+  emit()
+}
+
 /** Sends the picked element, with the page address, the size of the page and the user's words. */
 function sendInspected(note: string): void {
   const picked = inspector.picked()
@@ -356,6 +428,7 @@ const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: TO
 /**
  * The active tab fills the page area, unless Home is open. An agent tab stays visible but sits
  * left of the window, because Chromium drops mouse input for a hidden view. Other tabs are hidden.
+ * A page that did not load is parked too, so snowy can say why, and a retry still finds the keyboard there.
  * A parked view keeps its size: Chromium gives its page no new size until it is on screen again.
  */
 function layout(): void {
@@ -364,7 +437,7 @@ function layout(): void {
     const front = id === store.activeId && !covered()
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
-    view.setBounds(front ? shown : parked(view.getBounds()))
+    view.setBounds(front && !problems.has(id) ? shown : parked(view.getBounds()))
   }
   placeOverlay()
 }
@@ -403,6 +476,27 @@ function placeOverlay(): void {
   overlay.send({ kind: 'busy', on: busyPages.has(wc.id) })
 }
 
+/**
+ * A screenshot of a parked tab comes with the next frame of the window, and a still window draws none.
+ * One all but clear pixel that keeps changing makes it draw. Repainting the page does not.
+ */
+function keepDrawing(): () => void {
+  const pixel = new View()
+  let odd = false
+  const change = () => {
+    odd = !odd
+    pixel.setBackgroundColor(odd ? '#01000000' : '#02000000')
+  }
+  change()
+  pixel.setBounds({ x: 0, y: 0, width: 1, height: 1 })
+  win.contentView.addChildView(pixel)
+  const timer = setInterval(change, 16)
+  return () => {
+    clearInterval(timer)
+    if (!win.isDestroyed()) win.contentView.removeChildView(pixel)
+  }
+}
+
 // The overlay hears only about the tab in front, so it can miss the end of an action. Main keeps the state.
 const busyPages = new Set<number>()
 
@@ -432,8 +526,34 @@ function wake(wc: WebContents, past: SleepingHistory, fresh: boolean): void {
   )
 }
 
+/** A page of an agent, or one an agent can use now, is never the user's history. */
+const recordable = (id: string): boolean => store.get(id)?.owner === null && (agentServer?.activeClients(id) ?? []).length === 0
+
+/** A visit has no title yet: until the page gives one, Chromium makes it from the address. */
+function recordVisit(id: string, raw: string, index: number, replaces?: string): void {
+  const tab = store.get(id)
+  const url = historyUrl(raw)
+  if (!tab || url === null || !recordable(id)) return void visited.delete(id)
+  visited.set(id, { url, raw, index })
+  visits = addVisit(visits, { url, title: '', profileId: tab.profileId }, replaces)
+  historySaver.schedule()
+}
+
+/** A move inside a page: a pushState, a replaceState or a fragment. */
+function recordInPage(id: string, wc: WebContents, raw: string): void {
+  const history = wc.navigationHistory
+  const index = history.getActiveIndex()
+  const url = historyUrl(raw)
+  if (url !== null && url === errorPages.get(id)) return void visited.delete(id)
+  const last = visited.get(id)
+  if (last && url === last.url) return void visited.set(id, { url, raw, index })
+  // replaceState keeps the place. So does a push once Chromium holds its 50 entries, but then the last page is the one before.
+  const swapped = last && index === last.index && !(index > 0 && history.getEntryAtIndex(index - 1)?.url === last.raw)
+  recordVisit(id, raw, index, swapped ? last.url : undefined)
+}
+
 /**
- * Page views get no preload and a sandbox, so a page cannot reach the app's IPC.
+ * Page views have a sandbox, and no preload gives them anything, so a page cannot reach the app's IPC.
  * An agent tab keeps running in the background, so its throttling is off. It also takes no focus
  * on a navigation and opens no dialog over the window.
  */
@@ -443,7 +563,9 @@ const pagePreferences = ({ profileId, owner }: Tab): WebPreferences => ({
   contextIsolation: true,
   backgroundThrottling: owner === null,
   focusOnNavigation: owner === null,
-  disableDialogs: owner !== null
+  disableDialogs: owner !== null,
+  // disableDialogs does not stop window.print().
+  ...(owner !== null && { preload: join(__dirname, '../preload/agent-page.js'), nodeIntegrationInSubFrames: true })
 })
 
 /** The load of a form that opens a new tab. */
@@ -466,15 +588,51 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   })
   downloads.watch(wc)
   pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])
-  wc.on('page-title-updated', (_e, title) => {
+  wc.on('page-title-updated', (_e, title, explicitSet) => {
     if (store.update(id, { title })) emit()
+    // A late title can belong to another page.
+    const tab = store.get(id)
+    const url = visited.get(id)?.url
+    if (explicitSet === false || !tab || !url || historyUrl(wc.getURL()) !== url || !recordable(id)) return
+    visits = nameVisit(visits, tab.profileId, url, title)
+    historySaver.schedule()
   })
-  wc.on('did-navigate', (_e, url) => {
+  wc.on('found-in-page', (_e, result) => finder.found(wc, result))
+  const failed = (code: string, url: string, crashed: boolean) => {
+    problems.set(id, { id: ++lastProblem, code, url, crashed })
+    layout()
+    emit()
+  }
+  wc.on('did-fail-load', (_e, _code, name, url, isMainFrame) => {
+    if (!isMainFrame) return
+    visited.delete(id)
+    // Chromium moves to the address that failed, but sends no did-navigate for it.
+    const source = localPort(store.get(id)?.url ?? '') === localPort(url) ? {} : { source: null }
+    store.update(id, { url, title: '', favicon: null, ...source })
+    failed(name, url, false)
+  })
+  wc.on('render-process-gone', (_e, { reason }) => {
+    // The process of a page that closes ends too.
+    if (reason !== 'clean-exit' && views.get(id) === view && !fallingAsleep.has(id)) failed(reason, wc.getURL(), true)
+  })
+  wc.on('did-navigate', (_e, url, httpResponseCode) => {
     loaded.add(wc)
+    if (problems.delete(id)) {
+      layout()
+      emit()
+    }
+    finder.reset(wc)
     replaced.delete(id)
     // The title of the new history entry, so a page with no title does not keep the one before it.
     const history = wc.navigationHistory
     const title = history.getEntryAtIndex(history.getActiveIndex())?.title ?? ''
+    if (httpResponseCode >= 400) {
+      visited.delete(id)
+      errorPages.set(id, historyUrl(url) ?? '')
+    } else {
+      errorPages.delete(id)
+      recordVisit(id, url, history.getActiveIndex())
+    }
     // A repo label belongs to one port, so a move to another port drops it.
     const moved = localPort(store.get(id)?.url ?? '') !== localPort(url)
     if (!store.update(id, moved ? { url, title, source: null } : { url, title })) return
@@ -497,7 +655,9 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     if (leave) event.preventDefault()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-    if (isMainFrame && store.update(id, { url })) emit()
+    if (!isMainFrame) return
+    if (store.update(id, { url })) emit()
+    recordInPage(id, wc, url)
   })
   wc.on('page-favicon-updated', (_e, icons) => {
     if (store.update(id, { favicon: icons[0] ?? null })) emit()
@@ -555,6 +715,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   store.update(id, { sleeping: false })
   syncThrottling()
   layout()
+  problems.delete(id)
   const past = asleep.get(id)
   asleep.delete(id)
   if (past) wake(wc, past, fresh)
@@ -607,8 +768,12 @@ function forgetTab(id: string): void {
   destroyView(id)
   lastActive.delete(id)
   replaced.delete(id)
+  problems.delete(id)
+  visited.delete(id)
+  errorPages.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
+  agentServer?.tabClosed(id)
 }
 
 /** `focus` is false when an agent caused the change, so the keyboard stays where the user types. */
@@ -725,6 +890,54 @@ function openUrlTab(url: string, reuse = true): void {
 }
 
 const newTab = () => openUrlTab(NEW_TAB_URL, false)
+
+/** Links from other apps that came before the window could show them. Null once it can. */
+let waitingLinks: string[] | null = []
+
+/** Opens an address that another app sent, in the space in front. */
+function openLink(url: string): void {
+  if (waitingLinks) return void waitingLinks.push(url)
+  if (win.isMinimized()) win.restore()
+  openUrlTab(url)
+}
+
+// Not after whenReady: the link that starts the app comes before it.
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  if (/^https?:/i.test(url)) openLink(url)
+})
+// macOS gives the default browser the HTML files too.
+app.on('open-file', (event, path) => {
+  event.preventDefault()
+  if (/\.x?html?$/i.test(path)) openLink(pathToFileURL(path).href)
+})
+
+/** macOS asks the user itself. A second request while it asks fails, so each call makes one. */
+function setDefaultBrowser(): void {
+  const scheme = ['http', 'https'].find((name) => !app.isDefaultProtocolClient(name))
+  if (scheme) app.setAsDefaultProtocolClient(scheme)
+  else notify('snowy is your default browser')
+}
+
+/** The tabs of the space in front, in the order of the sidebar. */
+function spaceTabs(): Tab[] {
+  const { groups, tabs } = store.snapshot()
+  const profileId = store.activeProfileId()
+  return groups.filter((group) => group.profileId === profileId).flatMap((group) => tabs.filter((tab) => tab.groupId === group.id))
+}
+
+function showTab(tab: Tab | undefined): void {
+  if (tab && store.activate(tab.id)) showActive()
+}
+
+/** 9 is the last tab, as in other browsers. */
+const goToTab = (n: number) => showTab(spaceTabs().at(n === 9 ? -1 : n - 1))
+
+function stepTab(by: 1 | -1): void {
+  const tabs = spaceTabs()
+  const at = tabs.findIndex((tab) => tab.id === store.activeId)
+  showTab(tabs[(at + by + tabs.length) % tabs.length])
+}
 
 function sleepIdleTabs(): void {
   const busy = new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
@@ -883,10 +1096,15 @@ function parsePaletteAction(value: unknown): PaletteAction | null {
 }
 
 function wirePaletteIpc(): void {
-  // The command bar asks for matches as the user types. The list is too big to send in its address.
-  ipcMain.handle('palette:bookmarks', (e, query) =>
-    palette.owns(e.sender) && typeof query === 'string' ? searchBookmarks(bookmarks, query.slice(0, 200), 4) : []
-  )
+  // The command bar asks for matches as the user types. The lists are too big to send in its address.
+  ipcMain.handle('palette:search', (e, query) => {
+    if (!palette.owns(e.sender) || typeof query !== 'string') return { bookmarks: [], history: [] }
+    const text = query.slice(0, 200)
+    const found = searchBookmarks(bookmarks, text, 4)
+    // Left out before the limit, so an open tab or a bookmark does not take the place of another page.
+    const skip = new Set([...spaceTabs(), ...found].flatMap(({ url }) => historyUrl(url) ?? []))
+    return { bookmarks: found, history: searchHistory(visits, store.activeProfileId(), text, skip, 5) }
+  })
   ipcMain.on('palette:close', (e) => {
     if (palette.owns(e.sender)) palette.close()
   })
@@ -948,16 +1166,37 @@ async function confirmDelete(message: string, detail: string): Promise<boolean> 
   return response === 1
 }
 
-/** Deleting a space removes its tabs and wipes its logins and cookies, so it asks first. */
+async function clearHistory(): Promise<void> {
+  if (!(await confirmDelete('Clear the history?', 'The visited pages of all spaces are removed.'))) return
+  const kept = visits
+  visits = []
+  try {
+    writeHistoryNow()
+  } catch (error) {
+    visits = kept
+    historySaver.schedule()
+    notify(`Could not clear the history: ${(error as Error).message}`)
+  }
+}
+
+/** Deleting a space removes its tabs and history and wipes its logins and cookies, so it asks first. */
 async function deleteSpace(id: string): Promise<void> {
   const space = store.snapshot().profiles.find((p) => p.id === id)
   if (!space || store.snapshot().profiles.length < 2) return
   const tabs = store.snapshot().tabs.filter((tab) => tab.profileId === id).length
-  const detail = `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins and cookies are removed.`
+  const detail = `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins, cookies and history are removed.`
   if (!(await confirmDelete(`Delete the space "${space.name}"?`, detail))) return
   const ids = store.removeProfile(id)
   if (!ids) return
   ids.forEach(forgetTab)
+  visits = visits.filter((visit) => visit.profileId !== id)
+  // Before saveSpaces, so a crash between the two leaves no history of a space that is gone.
+  try {
+    writeHistoryNow()
+  } catch (error) {
+    historyError(error)
+    historySaver.schedule()
+  }
   // Saved before the wipe, so a quit during it cannot bring the space back.
   saveSpaces()
   refresh()
@@ -968,6 +1207,38 @@ async function deleteSpace(id: string): Promise<void> {
     console.error('snowy: grants file', error)
   }
   await session.fromPartition(`persist:${id}`).clearStorageData()
+}
+
+const partitionFolder = (name: string) => join(app.getPath('userData'), 'Partitions', name)
+// No space id has a dot, so this is the folder of no space.
+const copyTemp = () => partitionFolder('.copying')
+let copying = false
+
+/** Makes a new space with the logins of this one, and none of its tabs. */
+async function copySpace(id: string): Promise<void> {
+  const find = () => store.snapshot().profiles.find((p) => p.id === id)
+  if (copying || !find()) return
+  copying = true
+  try {
+    const source = session.fromPartition(`persist:${id}`)
+    const cookies = await memoryCookies(source)
+    await copyFiles(source.getStoragePath()!, copyTemp())
+    const space = find()
+    if (!space || quitting) return
+    // In the store only now, because agents read it. No await from here to the rename.
+    const copy = store.addProfile(`${space.name.slice(0, 35).trimEnd()} copy`)!
+    // Saved first: after a crash, the logins must not lie under an id that is free.
+    saveSpaces()
+    rmSync(partitionFolder(copy.id), { recursive: true, force: true })
+    renameSync(copyTemp(), partitionFolder(copy.id))
+    await addCookies(session.fromPartition(`persist:${copy.id}`), cookies)
+    openTab(NEW_TAB_URL, copy.id, `${copy.id}-main`, false)
+  } catch (error) {
+    notify(`Could not copy the space: ${(error as Error).message}`)
+  } finally {
+    rmSync(copyTemp(), { recursive: true, force: true })
+    copying = false
+  }
 }
 
 /** Reads one file, merges it into the saved bookmarks and tells the panel. A failure shows as a notice. */
@@ -1060,7 +1331,10 @@ function wireSpacesIpc(): void {
   onChrome('space-menu', (id) => {
     if (!isStr(id)) return
     const enabled = store.snapshot().profiles.length > 1
-    Menu.buildFromTemplate([{ label: 'Delete space...', enabled, click: () => void deleteSpace(id) }]).popup({ window: win })
+    Menu.buildFromTemplate([
+      { label: 'Copy space', click: () => void copySpace(id) },
+      { label: 'Delete space...', enabled, click: () => void deleteSpace(id) }
+    ]).popup({ window: win })
   })
   onChrome('group-menu', (id) => {
     if (!isStr(id)) return
@@ -1134,6 +1408,15 @@ function wireIpc(): void {
     const { kind, text } = reply as { kind?: unknown; text?: unknown }
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
+  onChrome('takeover', toggleTakeover)
+  onChrome('help-open', (id) => {
+    if (!isStr(id)) return
+    const tabId = agentServer?.questions().find((q) => q.id === id)?.tabId
+    if (!tabId || !store.activate(tabId)) return
+    // Before the page shows, so a tab that wakes does not log its load for the agent.
+    agentServer?.setTaken(tabId, true)
+    showActive()
+  })
   // The page names a question and a block. Main builds the content from the question's own text.
   ipcMain.handle('question-copy', async (e, id, block) => {
     const question = fromChrome(e) && isStr(id) ? agentServer?.questions().find((q) => q.id === id) : undefined
@@ -1169,6 +1452,16 @@ function wireIpc(): void {
   onChrome('inspect-send', (note) => {
     if (isStr(note)) sendInspected(note)
   })
+  onChrome('find', (text) => {
+    if (isStr(text)) finder.search(text)
+  })
+  onChrome('find-step', (forward) => {
+    if (typeof forward === 'boolean') finder.step(forward)
+  })
+  onChrome('find-close', () => {
+    finder.end()
+    frontPage()?.focus()
+  })
   onChrome('mention-open', (id) => {
     const mention = openableMentions().find((m) => m.id === id)
     if (mention) openMention(mention)
@@ -1196,6 +1489,9 @@ function wireIpc(): void {
   })
   onChrome('activate', (id) => {
     if (isStr(id) && store.activate(id)) showActive()
+  })
+  onChrome('tab-move', (id, beforeId) => {
+    if (isStr(id) && (beforeId === null || isStr(beforeId)) && store.move(id, beforeId)) emit()
   })
   onChrome('tab-mute', (id, muted) => {
     if (!isStr(id) || typeof muted !== 'boolean') return
@@ -1268,6 +1564,8 @@ function buildMenu(): void {
         // The entries of Electron's appMenu role, with a Quit that asks first.
         submenu: [
           { role: 'about' },
+          // In development this would make Electron itself the default browser.
+          { label: 'Set as Default Browser...', enabled: app.isPackaged, click: setDefaultBrowser },
           { type: 'separator' },
           { role: 'services' },
           { type: 'separator' },
@@ -1283,6 +1581,7 @@ function buildMenu(): void {
         submenu: [
           { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
           { label: 'Command Bar', accelerator: 'CmdOrCtrl+K', click: togglePalette },
+          { label: 'Open Address', accelerator: 'CmdOrCtrl+L', click: focusAddress },
           {
             label: 'Close Tab',
             accelerator: 'CmdOrCtrl+W',
@@ -1297,6 +1596,9 @@ function buildMenu(): void {
           { label: 'Send Tab to Agent', accelerator: 'CmdOrCtrl+Shift+S', click: () => void sendActiveTab() },
           { label: 'Point at Element', accelerator: 'CmdOrCtrl+Shift+I', click: () => void toggleInspect() },
           { label: menuRecording ? 'Stop Recording' : 'Record Tab', accelerator: 'CmdOrCtrl+Alt+R', click: toggleRecording },
+          { type: 'separator' },
+          // The print window of macOS also saves a PDF, and it opens with no printer too.
+          { label: 'Print...', accelerator: 'CmdOrCtrl+P', click: () => frontPage()?.print() },
           { type: 'separator' },
           { label: 'Install snowy Command', click: () => void runInstallCommand(win) }
         ]
@@ -1317,11 +1619,34 @@ function buildMenu(): void {
           { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
           { role: 'toggleDevTools' },
           { type: 'separator' },
+          { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: startFind },
+          { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => stepFind(true) },
+          { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', click: () => stepFind(false) },
+          { type: 'separator' },
           { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoomPage(null) },
           { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomPage(0.5) },
           { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomPage(-0.5) },
           { type: 'separator' },
           { role: 'togglefullscreen' }
+        ]
+      },
+      {
+        label: 'Go',
+        submenu: [
+          { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => frontPage()?.navigationHistory.goBack() },
+          { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => frontPage()?.navigationHistory.goForward() },
+          { type: 'separator' },
+          { label: 'Next Tab', accelerator: 'Ctrl+Tab', click: () => stepTab(1) },
+          { label: 'Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: () => stepTab(-1) },
+          // macOS runs the shortcut of a hidden item too.
+          ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+            label: `Tab ${n}`,
+            accelerator: `CmdOrCtrl+${n}`,
+            visible: false,
+            click: () => goToTab(n)
+          })),
+          { type: 'separator' },
+          { label: 'Clear History...', click: () => void clearHistory() }
         ]
       },
       {
@@ -1333,7 +1658,9 @@ function buildMenu(): void {
             enabled: !agentsStopped,
             click: () => setAgentsStopped(true)
           },
-          { label: 'Resume Agents', enabled: agentsStopped, click: () => setAgentsStopped(false) }
+          { label: 'Resume Agents', enabled: agentsStopped, click: () => setAgentsStopped(false) },
+          { type: 'separator' },
+          { label: 'Take Over or Hand Back Tab', accelerator: 'CmdOrCtrl+Shift+H', click: toggleTakeover }
         ]
       },
       { role: 'windowMenu' }
@@ -1485,6 +1812,9 @@ function createWindow(): void {
     if (badFiles.length) {
       notify(`Could not read ${badFiles.splice(0).join(' and ')}. The old file is kept with .bad at the end.`)
     }
+    const links = waitingLinks ?? []
+    waitingLinks = null
+    links.forEach(openLink)
   })
 }
 
@@ -1535,6 +1865,8 @@ const host: Host = {
     return view?.webContents
   },
   lastDownload: (client) => downloads.last(client),
+  keepDrawing,
+  saveShot: (client, name, image) => downloads.save(client, name, Buffer.from(image, 'base64')),
   readLog(id, client, kind, errorsOnly, cleared) {
     // Not wc(), which wakes a sleeping tab.
     const wc = views.get(id)?.webContents
@@ -1625,6 +1957,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.whenReady().then(async () => {
+    // A crash during a space copy leaves this, with logins in it.
+    rmSync(copyTemp(), { recursive: true, force: true })
     await loadRoots()
     wireIpc()
     buildMenu()
@@ -1644,6 +1978,7 @@ app.on('before-quit', (event) => {
   }
   quitting = true
   tabSaver.flush()
+  historySaver.flush()
   agentServer?.stop()
 })
 app.on('before-quit', () => devices.stop())

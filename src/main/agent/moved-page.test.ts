@@ -38,7 +38,7 @@ describe('a ref from the page before', () => {
     const live = await rig.agent()
     const refOf = async () => {
       const read = await live.send('read_page', { tabId: 'tab' })
-      return (read as unknown as { result: { outline: { ref: number }[] } }).result.outline[0]!.ref
+      return parseInt((read as unknown as { result: { outline: string[] } }).result.outline[0]!)
     }
     const old = await refOf()
     await live.send('navigate', { tabId: 'tab', url })

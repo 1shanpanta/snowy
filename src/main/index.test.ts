@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '../shared/types'
+import { NEW_TAB_URL } from '../shared/url'
 import type { ServerDeps } from './agent/server'
 import { resetFake, type FakeElectron } from './fake-electron'
 
@@ -17,6 +18,9 @@ const server = vi.hoisted(() => ({
   activity: [] as any[],
   /** Tab id to the agents that may use it. */
   shared: new Map<string, string[]>(),
+  /** The tabs the user took over. */
+  taken: new Set<string>(),
+  closed: [] as string[],
   deviceStops: 0,
   /** Spaces whose agent access was cut. */
   dropped: [] as string[],
@@ -50,7 +54,15 @@ vi.mock('./agent/server', () => ({
       activity: (count?: number) => server.activity.slice(0, count),
       activityTotal: () => server.activity.length,
       sharedWith: (tabId: string) => server.shared.get(tabId) ?? [],
-      activeClients: (tabId: string) => server.shared.get(tabId) ?? [],
+      activeClients: (tabId: string) => (server.taken.has(tabId) ? [] : (server.shared.get(tabId) ?? [])),
+      setTaken: (tabId: string, on: boolean) => {
+        if (on && !server.shared.has(tabId)) return false
+        if (on) server.taken.add(tabId)
+        else server.taken.delete(tabId)
+        return true
+      },
+      isTaken: (tabId: string) => server.taken.has(tabId),
+      tabClosed: (tabId: string) => void server.closed.push(tabId),
       setPaused: () => undefined,
       dropProfile: (id: string) => {
         server.dropped.push(id)
@@ -99,13 +111,14 @@ const agent = (over: object = {}) => ({
 })
 
 /** Starts the app on what is in the data folder. Call it again for a restart. */
-async function start(): Promise<void> {
+async function start(beforeLoad = () => {}): Promise<void> {
   if (fake.windows.length) {
     fake.app.emit('before-quit', { preventDefault: () => undefined })
     resetFake(fake, dir)
   }
   vi.resetModules()
   await import('./index')
+  beforeLoad()
   // Main reads real files before it makes the window, and on a busy computer that takes longer than `settle`.
   while (!main()) await new Promise((resolve) => setImmediate(resolve))
   await settle()
@@ -118,7 +131,7 @@ beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'snowy-main-')))
   resetFake(fake, dir)
   Object.assign(server, {
-    deps: null, agents: [], mentions: [], questions: [], activity: [], shared: new Map(), deviceStops: 0, dropped: [], dropFails: false
+    deps: null, agents: [], mentions: [], questions: [], activity: [], shared: new Map(), taken: new Set(), closed: [], deviceStops: 0, dropped: [], dropFails: false
   })
   put('spaces.json', [
     { id: 'personal', name: 'Personal' },
@@ -477,6 +490,20 @@ it('makes an agent tab that takes no focus and opens no dialog', async () => {
   await start()
   host().newTab('personal', B, 'bot')
   expect(viewOn(B).options.webPreferences).toMatchObject({ focusOnNavigation: false, disableDialogs: true })
+})
+
+it('gives only an agent tab the preload that stops its page from printing, in every frame', async () => {
+  putTabs(saved('a', A))
+  await start()
+  ipc('activate', 'a')
+  host().newTab('personal', B, 'bot')
+  expect(viewOn(B).options.webPreferences).toMatchObject({
+    preload: expect.stringMatching(/preload\/agent-page\.js$/),
+    nodeIntegrationInSubFrames: true,
+    sandbox: true,
+    contextIsolation: true
+  })
+  expect(viewOn(A).options.webPreferences).not.toHaveProperty('preload')
 })
 
 describe('the size of a page', () => {
@@ -886,7 +913,9 @@ it('does not offer to delete the last space', async () => {
   put('spaces.json', [{ id: 'personal', name: 'Personal' }])
   await start()
   ipc('space-menu', 'personal')
-  expect(fake.menus.at(-1)[0].enabled).toBe(false)
+  const item = (label: string) => fake.menus.at(-1).find((entry: any) => entry.label === label)
+  expect(item('Delete space...').enabled).toBe(false)
+  expect(item('Copy space').enabled).not.toBe(false)
 })
 
 it('shows a sleeping tab that a mention loads as awake', async () => {
@@ -911,6 +940,16 @@ it('ends the glow of an action that ended while the user was on Home', async () 
   ipc('home', false)
   const overlay = fake.windows.find((window) => window.file.endsWith('overlay.html'))
   expect(overlay.webContents.sent.at(-1)).toEqual(['agent-event', { kind: 'busy', on: false }])
+})
+
+it('draws a changing pixel for a screenshot, and takes it away after', async () => {
+  await start()
+  const { contentView } = fake.windows[0]
+  const stop = host().keepDrawing()
+  const [pixel] = contentView.pixels
+  await expect.poll(() => new Set(pixel.colours).size).toBe(2)
+  stop()
+  expect(contentView.pixels).toEqual([])
 })
 
 it('drops the repo label when a tab moves to another port and the lookup fails', async () => {
@@ -1014,6 +1053,86 @@ describe('deleted spaces', () => {
   })
 })
 
+describe('copy space', () => {
+  const copy = (id = 'work') => {
+    ipc('space-menu', id)
+    fake.menus.at(-1).find((item: any) => item.label === 'Copy space').click()
+  }
+  const names = () => state().profiles.map((profile) => profile.name)
+  // The copy reads and writes real files, so `settle` may be too short.
+  const until = async (done: () => boolean) => {
+    while (!done()) await new Promise((resolve) => setImmediate(resolve))
+    await settle()
+  }
+  /** Holds every copy of the Work space at its first step. */
+  const hold = () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    fake.sessions.get('persist:work').cookies.flushStore = () => held
+    return release
+  }
+
+  beforeEach(async () => {
+    mkdirSync(file('Partitions/work'), { recursive: true })
+    put('Partitions/work/Cookies', 'jar')
+    putTabs(saved('w', A, 'work'))
+    await start()
+    ipc('activate', 'w')
+  })
+
+  it('makes a saved space with the logins and one new tab', async () => {
+    fake.sessions.get('persist:work').jar.push({ name: 'sid', value: '1', domain: 'a.com', hostOnly: true, session: true })
+    copy()
+    await until(() => state().tabs.length === 2)
+    expect(JSON.parse(readFileSync(file('spaces.json'), 'utf8')).at(-1)).toEqual({ id: 'work-copy', name: 'Work copy' })
+    expect(state().tabs.at(-1)).toMatchObject({ profileId: 'work-copy', url: NEW_TAB_URL })
+    expect(readFileSync(file('Partitions/work-copy/Cookies'), 'utf8')).toBe('jar')
+    expect(existsSync(file('Partitions/.copying'))).toBe(false)
+    expect(fake.sessions.get('persist:work-copy').jar).toMatchObject([{ name: 'sid', url: 'http://a.com/' }])
+  })
+
+  it('shows nothing before the files are copied, and a second click makes no second space', async () => {
+    const release = hold()
+    copy()
+    copy()
+    await settle()
+    expect(names()).toEqual(['Personal', 'Work'])
+    release()
+    await until(() => state().tabs.length === 2)
+    expect(names()).toEqual(['Personal', 'Work', 'Work copy'])
+  })
+
+  it('keeps "copy" at the end of a long name', async () => {
+    ipc('space-rename', 'work', 'a'.repeat(40))
+    copy()
+    await until(() => state().tabs.length === 2)
+    expect(names().at(-1)).toBe(`${'a'.repeat(35)} copy`)
+  })
+
+  it('leaves no space and says why when the copy fails', async () => {
+    fake.sessions.get('persist:work').cookies.flushStore = async () => {
+      throw new Error('disk full')
+    }
+    copy()
+    await settle()
+    expect(names()).toEqual(['Personal', 'Work'])
+    expect(notices().at(-1)).toEqual(['notice', 'Could not copy the space: disk full'])
+  })
+
+  it('gives no agent the new space', async () => {
+    server.deps.grants.create('bot', ['work'], 60_000)
+    copy()
+    await until(() => state().tabs.length === 2)
+    expect(server.deps.grants.list().flatMap((grant: any) => grant.profiles)).not.toContain('work-copy')
+  })
+
+  it('removes what a crash left of a copy', async () => {
+    mkdirSync(file('Partitions/.copying'))
+    await start()
+    expect(existsSync(file('Partitions/.copying'))).toBe(false)
+  })
+})
+
 describe('web page permissions', () => {
   const request = (page: any, permission: string, details: object = {}) =>
     new Promise<boolean>((resolve) => page.session.request(page, permission, resolve, { requestingUrl: A, ...details }))
@@ -1062,6 +1181,107 @@ describe('web page permissions', () => {
     expect(await request(page, 'openExternal', { externalURL: 'mailto:x@a.com' })).toBe(false)
     expect(page.session.check(page, 'notifications', B, {})).toBe(false)
     expect(fake.boxes).toEqual([])
+  })
+})
+
+describe('a certificate that is not trusted', () => {
+  const APP = 'https://app.test/'
+  const open = (page: any, url: string, { cert = 'c1', main = true } = {}) =>
+    new Promise<boolean>((resolve) =>
+      fake.app.emit('certificate-error', { preventDefault: () => undefined }, page, url, 'net::ERR_CERT', { fingerprint: cert }, resolve, main)
+    )
+
+  async function pageOf(owner: string | null = null): Promise<any> {
+    if (owner) host().newTab('personal', B, owner)
+    else ipc('open', A, 'personal', 'personal-main', false)
+    return viewOn(owner ? B : A).webContents
+  }
+
+  beforeEach(() => start())
+
+  it.each(['https://localhost:3000/', 'https://api.localhost/', 'https://127.0.0.1/', 'https://127.1.2.3/', 'https://[::1]/', 'wss://localhost/hmr'])(
+    'opens %s with no question, for an agent too',
+    async (url) => {
+      expect(await open(await pageOf('bot'), url)).toBe(true)
+      expect(fake.boxes).toEqual([])
+    }
+  )
+
+  it.each([
+    'https://example.com/', 'https://app.test.example.com/', 'https://mytest/', 'https://localhost.example.com/',
+    'https://8.8.8.8/', 'https://172.32.0.1/', 'https://10.0.0.1.example.com/', 'https://[2606:4700::1]/'
+  ])('refuses %s with no question', async (url) => {
+    expect(await open(await pageOf(), url)).toBe(false)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it.each(['https://app.test/', 'https://nas.local/', 'https://10.0.0.5/', 'https://172.16.4.4/', 'https://192.168.1.1:8443/', 'https://[fd00::1]/', 'https://app.test./'])(
+    'asks about %s',
+    async (url) => {
+      fake.response = 0
+      expect(await open(await pageOf(), url)).toBe(false)
+      expect(fake.boxes).toHaveLength(1)
+    }
+  )
+
+  it('asks again after a no, and keeps a yes for the host, its other ports and its sockets', async () => {
+    const page = await pageOf()
+    fake.response = 0
+    expect(await open(page, APP)).toBe(false)
+    fake.response = 1
+    expect(await open(page, APP)).toBe(true)
+    expect(await open(page, 'wss://app.test:4000/hmr', { main: false })).toBe(true)
+    expect(fake.boxes).toHaveLength(2)
+    expect(fake.boxes[0].message).toBe('Open app.test with a certificate that is not trusted?')
+  })
+
+  it('asks again for another certificate, host or space', async () => {
+    const page = await pageOf()
+    await open(page, APP)
+    await open(page, APP, { cert: 'c2' })
+    await open(page, 'https://other.test/')
+    ipc('open', 'https://work.example/', 'work', 'work-main', false)
+    await open(viewOn('https://work.example/').webContents, APP)
+    expect(fake.boxes).toHaveLength(4)
+  })
+
+  it('shows one question at a time', async () => {
+    const page = await pageOf()
+    expect(await Promise.all([open(page, APP), open(page, APP), open(page, 'https://b.test/')])).toEqual([true, true, false])
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it('asks nothing for a tab that is not in front, such as one an agent moves', async () => {
+    const page = await pageOf()
+    ipc('home', true)
+    expect(await open(page, APP)).toBe(false)
+    ipc('home', false)
+    main().hide()
+    expect(await open(page, APP)).toBe(false)
+    main().show()
+    ipc('open', B, 'personal', 'personal-main', false)
+    expect(await open(page, APP)).toBe(false)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('does not let a public page reach a server on this machine, and lets a local page', async () => {
+    const page = await pageOf()
+    expect(await open(page, 'wss://localhost:5173/hmr', { main: false })).toBe(false)
+    page.emit('did-navigate', {}, 'http://localhost:3000/')
+    expect(await open(page, 'https://localhost:4000/api', { main: false })).toBe(true)
+    page.emit('did-navigate', {}, APP)
+    expect(await open(page, 'https://localhost:4000/api', { main: false })).toBe(true)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('asks nothing for an agent tab or a part of a page, and both follow the yes of the user', async () => {
+    const [page, agent] = [await pageOf(), await pageOf('bot')]
+    expect(await open(agent, APP)).toBe(false)
+    expect(await open(page, APP, { main: false })).toBe(false)
+    expect(fake.boxes).toEqual([])
+    await open(page, APP)
+    expect(await open(agent, APP)).toBe(true)
+    expect(fake.boxes).toHaveLength(1)
   })
 })
 
@@ -1167,5 +1387,542 @@ describe('the activity log', () => {
     ipc('activity-save')
     await settle()
     expect(notices().at(-1)?.[1]).toContain('Could not save the activity')
+  })
+})
+
+describe('taking over a tab', () => {
+  async function shownTab(): Promise<void> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+  }
+  const key = () => menuItem('Agents', 'Take Over or Hand Back Tab')
+
+  it('takes over and hands back with the shortcut and the button', async () => {
+    server.shared.set('a', ['bot'])
+    await shownTab()
+    expect(key().accelerator).toBe('CmdOrCtrl+Shift+H')
+    expect(state().control).toBe('agent')
+    key().click()
+    expect(server.taken.has('a')).toBe(true)
+    ipc('takeover')
+    expect(server.taken.has('a')).toBe(false)
+  })
+
+  it('says why it cannot take over', async () => {
+    await shownTab()
+    expect(state().control).toBeNull()
+    ipc('takeover')
+    ipc('home', true)
+    ipc('takeover')
+    expect(notices().map(([, text]: [string, string]) => text)).toEqual(['No agent uses this tab', 'Open the tab to take it over'])
+  })
+
+  it('opens the tab of a help card, takes it and gives it the keyboard', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    server.shared.set('a', ['bot'])
+    server.questions = [{ id: 'q1', client: 'bot', text: 'Pay', options: ['Done', 'Decline'], askedAt: 0, tabId: 'a' }]
+    fake.ipc.get('help-open')!({ sender: {} }, 'q1')
+    ipc('help-open', 5)
+    expect([state().home, server.taken.size]).toEqual([true, 0])
+    ipc('help-open', 'q1')
+    expect(state()).toMatchObject({ home: false, activeTabId: 'a', control: 'user' })
+    expect(viewOn(A)!.webContents.focused).toBe(1)
+  })
+
+  it('tells the agent server when the tab closes', async () => {
+    await shownTab()
+    ipc('close', 'a')
+    expect(server.closed).toEqual(['a'])
+  })
+
+  it('saves a download in a taken agent tab as the user\'s own', async () => {
+    await start()
+    const id = host().newTab('personal', B, 'bot')!
+    const page = viewOn(B)!.webContents
+    const paths: string[] = []
+    const download = () =>
+      page.session.emit(
+        'will-download',
+        {},
+        { getURLChain: () => [A], getURL: () => A, getFilename: () => 'a.zip', setSavePath: (path: string) => paths.push(path), once: () => undefined },
+        page
+      )
+    page.emit('did-navigate', {}, B)
+    download()
+    server.shared.set(id, ['bot'])
+    ipc('activate', id)
+    ipc('takeover')
+    download()
+    expect(paths).toEqual([join(dir, 'downloads/snowy/bot/a.zip'), join(dir, 'downloads/a.zip')])
+  })
+})
+
+describe('find in page', () => {
+  const press = (label: string) => menuItem('View', label).click()
+  const count = (page: any, requestId: number, at: number, of: number, finalUpdate = true) =>
+    page.emit('found-in-page', {}, { requestId, activeMatchOrdinal: at, matches: of, finalUpdate })
+
+  async function searching() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    press('Find in Page')
+    ipc('find', 'cat')
+    return viewOn(A)!.webContents
+  }
+
+  it('starts a search for new text, goes on with it, and starts again after a navigation', async () => {
+    const page = await searching()
+    press('Find Next')
+    ipc('find-step', false)
+    page.emit('did-navigate', {}, B)
+    press('Find Next')
+    expect(page.finds).toEqual([
+      { text: 'cat', forward: true, findNext: true },
+      { text: 'cat', forward: true, findNext: false },
+      { text: 'cat', forward: false, findNext: false },
+      { text: 'cat', forward: true, findNext: true }
+    ])
+  })
+
+  it('shows the count of the last text only', async () => {
+    const page = await searching()
+    ipc('find', 'cats')
+    count(page, 1, 1, 9)
+    count(page, 2, 1, 1, false)
+    expect(state().find).toMatchObject({ of: null })
+    count(page, 2, 1, 4)
+    expect(state().find).toMatchObject({ at: 1, of: 4 })
+    ipc('find', '')
+    expect(state().find).toMatchObject({ of: null })
+    expect(page.finds.at(-1)).toBe('clearSelection')
+  })
+
+  it('closes on Esc and gives the page the keyboard, with the match still selected', async () => {
+    const page = await searching()
+    const before = page.focused
+    ipc('find-close')
+    expect([state().find, page.finds.at(-1), page.focused]).toEqual([null, 'keepSelection', before + 1])
+  })
+
+  it.each([
+    ['another tab', () => ipc('activate', 'b')],
+    ['Home', () => ipc('home', true)],
+    ['the closed tab', () => ipc('close', 'a')]
+  ])('closes when the user goes to %s', async (_what, go) => {
+    await searching()
+    go()
+    expect(state().find).toBeNull()
+  })
+
+  it('says why nothing opens on Home', async () => {
+    await start()
+    press('Find in Page')
+    expect(state().find).toBeNull()
+    expect(notices().at(-1)[1]).toBe('Open a tab to search it')
+  })
+})
+
+describe('tab and address shortcuts', () => {
+  const press = (label: string) => menuItem('Go', label).click()
+
+  /** Three tabs of one space in two groups, and one of another space. `c` is last in the sidebar, but not in the list. */
+  async function openTabs(activeTabId = 'a') {
+    put('tabs.json', {
+      version: 1,
+      groups: [{ id: 'g2', profileId: 'personal', name: 'Later' }],
+      tabs: [saved('a', A), { ...saved('c', 'https://c.com/'), groupId: 'g2' }, saved('b', B), saved('w', 'https://w.com/', 'work')],
+      activeTabId
+    })
+    await start()
+  }
+
+  it('goes round the tabs of the space in the order of the sidebar', async () => {
+    await openTabs()
+    const seen = ['Next Tab', 'Next Tab', 'Next Tab', 'Previous Tab'].map((label) => {
+      press(label)
+      return state().activeTabId
+    })
+    expect(seen).toEqual(['b', 'c', 'a', 'c'])
+    expect(state().home).toBe(false)
+  })
+
+  it('opens a tab by its place, 9 for the last one, and does nothing for a place with no tab', async () => {
+    await openTabs()
+    const seen = [2, 9, 5, 1].map((n) => {
+      press(`Tab ${n}`)
+      return state().activeTabId
+    })
+    expect(seen).toEqual(['b', 'c', 'c', 'a'])
+  })
+
+  it('Cmd+L closes the find bar and gives the window the keyboard', async () => {
+    await openTabs()
+    ipc('activate', 'a')
+    menuItem('View', 'Find in Page').click()
+    const before = main().webContents.focused
+    menuItem('File', 'Open Address').click()
+    expect(state()).toMatchObject({ find: null, addressFocus: 1 })
+    expect(main().webContents.focused).toBe(before + 1)
+  })
+
+  it('Cmd+P prints the page on screen, and nothing behind Home', async () => {
+    await openTabs()
+    ipc('activate', 'a')
+    const print = () => menuItem('File', 'Print...').click()
+    print()
+    ipc('home', true)
+    print()
+    expect(viewOn(A).webContents.prints).toBe(1)
+    expect(main().webContents.prints).toBe(0)
+  })
+})
+
+describe('a page that did not load', () => {
+  const X = 'https://down.example/x'
+  const fail = (page: any, url: string, name = 'ERR_NAME_NOT_RESOLVED', isMainFrame = true) =>
+    page.emit('did-fail-load', {}, -105, name, url, isMainFrame)
+  const onScreen = (view: any) => view.bounds.x >= 0
+
+  async function shown() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const view = viewOn(A)!
+    return { view, page: view.webContents }
+  }
+
+  it('gives the reason and the address that failed, and makes room for it', async () => {
+    const { view, page } = await shown()
+    fail(page, X)
+    expect(state()).toMatchObject({ problem: { code: 'ERR_NAME_NOT_RESOLVED', url: X, crashed: false } })
+    expect(state().tabs[0]).toMatchObject({ url: X, title: '', favicon: null })
+    expect(onScreen(view)).toBe(false)
+  })
+
+  it('shows the page again once it loads, and gives each failure its own id', async () => {
+    const { view, page } = await shown()
+    fail(page, X)
+    const first = state().problem!.id
+    fail(page, X)
+    expect(state().problem!.id).not.toBe(first)
+    page.emit('did-navigate', {}, X)
+    expect([state().problem, onScreen(view)]).toEqual([null, true])
+  })
+
+  it('says nothing about a frame in the page, and nothing on another tab', async () => {
+    const { page } = await shown()
+    fail(page, X, 'ERR_CONNECTION_REFUSED', false)
+    expect(state().problem).toBeNull()
+    fail(page, X)
+    ipc('activate', 'b')
+    expect(state().problem).toBeNull()
+    ipc('activate', 'a')
+    expect(state().problem).toMatchObject({ url: X })
+  })
+
+  it('tells a crash from a page that closed', async () => {
+    const { page } = await shown()
+    page.emit('render-process-gone', {}, { reason: 'clean-exit' })
+    expect(state().problem).toBeNull()
+    page.emit('render-process-gone', {}, { reason: 'oom' })
+    expect(state().problem).toMatchObject({ code: 'oom', url: A, crashed: true })
+    expect(state().tabs[0]!.url).toBe(A)
+  })
+})
+
+describe('history', () => {
+  const C = 'https://c.com/'
+  const visit = (url: string, profileId = 'personal') => ({ url, title: '', profileId })
+  const putHistory = (...history: ReturnType<typeof visit>[]) => put('history.json', { version: 1, history })
+  const onDisk = (): { url: string; title: string }[] =>
+    existsSync(file('history.json')) ? JSON.parse(readFileSync(file('history.json'), 'utf8')).history : []
+  /** The recorded addresses, after the saver's delay. */
+  const recorded = () => {
+    vi.advanceTimersByTime(5000)
+    return onDisk().map((entry) => entry.url)
+  }
+  const go = (page: any, url: string, status = 200) => {
+    page.loaded.push(url)
+    page.emit('did-navigate', {}, url, status)
+  }
+  const push = (page: any, url: string) => {
+    page.loaded.push(url)
+    page.emit('did-navigate-in-page', {}, url, true)
+  }
+  const replace = (page: any, url: string) => {
+    page.loaded[page.loaded.length - 1] = url
+    page.emit('did-navigate-in-page', {}, url, true)
+  }
+  const title = (page: any, text: string, explicitSet = true) => page.emit('page-title-updated', {}, text, explicitSet)
+  async function shown(): Promise<any> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+  const search = (query: string, sender?: unknown) => {
+    const bar = () => fake.windows.find((window) => window.file.endsWith('palette.html'))
+    if (!bar()) menuItem('File', 'Command Bar').click()
+    return fake.ipc.get('palette:search')!({ sender: sender ?? bar().webContents }, query)
+  }
+  const found = (query: string): string[] => search(query).history.map((entry: { url: string }) => entry.url)
+  const clear = async (response = 1) => {
+    fake.response = response
+    menuItem('Go', 'Clear History...').click()
+    await settle()
+  }
+
+  it('records a page of the user, and names it with a title that comes later', async () => {
+    const page = await shown()
+    go(page, B)
+    title(page, 'b.com', false)
+    expect(recorded()).toEqual([B])
+    expect(onDisk()[0]?.title).toBe('')
+    title(page, 'Page B')
+    recorded()
+    expect(onDisk()).toEqual([{ url: B, title: 'Page B', profileId: 'personal' }])
+  })
+
+  it('keeps the title of a page on the next visit, when Chromium has only the address for it', async () => {
+    const page = await shown()
+    go(page, B)
+    title(page, 'Page B')
+    page.navigationHistory.getEntryAtIndex = (index: number) => ({ url: page.loaded[index], title: 'b.com' })
+    go(page, B)
+    recorded()
+    expect(onDisk()[0]?.title).toBe('Page B')
+  })
+
+  it('does not name a page with the title of another one', async () => {
+    const page = await shown()
+    go(page, B)
+    page.loaded.push(C)
+    title(page, 'Page C')
+    recorded()
+    expect(onDisk()[0]?.title).toBe('')
+  })
+
+  it('records nothing of an agent tab, also after a take over', async () => {
+    await shown()
+    const id = host().newTab('personal', B, 'bot')!
+    const page = viewOn(B).webContents
+    page.emit('did-navigate', {}, B, 200)
+    server.shared.set(id, ['bot'])
+    server.taken.add(id)
+    go(page, C)
+    push(page, `${C}next`)
+    expect(recorded()).toEqual([])
+  })
+
+  it('records nothing of a tab an agent can use, and records it again after a take over', async () => {
+    const page = await shown()
+    go(page, B)
+    server.shared.set('a', ['bot'])
+    title(page, 'Seen by the agent')
+    go(page, C)
+    push(page, `${C}next`)
+    expect(recorded()).toEqual([B])
+    expect(onDisk()[0]?.title).toBe('')
+    server.taken.add('a')
+    go(page, C)
+    expect(recorded()).toEqual([C, B])
+  })
+
+  it('records no page that answers with an error, also after a move inside it', async () => {
+    const page = await shown()
+    go(page, B, 404)
+    push(page, `${B}#part`)
+    expect(recorded()).toEqual([])
+    go(page, C, 399)
+    expect(recorded()).toEqual([C])
+  })
+
+  it('does not give a recorded page the title of the error page after it failed', async () => {
+    const page = await shown()
+    go(page, B)
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', B, true)
+    title(page, 'b.com')
+    recorded()
+    expect(onDisk()[0]?.title).toBe('')
+  })
+
+  it('records a push inside a page as a new entry', async () => {
+    const page = await shown()
+    go(page, B)
+    push(page, `${B}next`)
+    expect(recorded()).toEqual([`${B}next`, B])
+  })
+
+  it('puts a replaced address in the place of the page before, also after a fragment', async () => {
+    const page = await shown()
+    go(page, B)
+    push(page, `${B}one`)
+    replace(page, `${B}two`)
+    expect(recorded()).toEqual([`${B}two`, B])
+    push(page, `${B}two#part`)
+    replace(page, `${B}three`)
+    expect(recorded()).toEqual([`${B}three`, B])
+  })
+
+  it('records a push once the tab holds as many entries as Chromium keeps', async () => {
+    const page = await shown()
+    go(page, B)
+    // The oldest entry goes, so the place does not move.
+    page.loaded.shift()
+    push(page, `${B}next`)
+    expect(recorded()).toEqual([`${B}next`, B])
+  })
+
+  it('answers only the command bar, with the pages of the space in front', async () => {
+    putHistory(visit(B), visit(C, 'work'))
+    await shown()
+    expect(found('.com')).toEqual([B])
+    expect(search('.com', main().webContents)).toEqual({ bookmarks: [], history: [] })
+  })
+
+  it('leaves out open tabs and found bookmarks before the limit', async () => {
+    const pages = [1, 2, 3, 4, 5].map((n) => `${B}${n}`)
+    put('bookmarks.json', { version: 1, bookmarks: [{ title: 'C', url: C, folder: [] }] })
+    putHistory(...[A, C, ...pages].map((url) => visit(url)))
+    await shown()
+    expect(found('.com')).toEqual(pages)
+  })
+
+  it('keeps the history over a restart', async () => {
+    const page = await shown()
+    go(page, B)
+    go(page, C)
+    await start()
+    expect(found('b.com')).toEqual([B])
+  })
+
+  it('sets a damaged file aside and starts with no history', async () => {
+    put('history.json', '{')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await shown()
+    logged.mockRestore()
+    expect(readFileSync(file('history.json.bad'), 'utf8')).toBe('{')
+    expect(notices()).toHaveLength(1)
+    expect(found('.com')).toEqual([])
+  })
+
+  it('drops the pages of a deleted space from the disk before the space is saved', async () => {
+    putHistory(visit(B), visit(C, 'work'))
+    put('history.json.bad', 'old')
+    await shown()
+    const { TabStore } = await import('./store')
+    const retiredIds = TabStore.prototype.retiredIds
+    let atSave: string[] = []
+    const spy = vi.spyOn(TabStore.prototype, 'retiredIds').mockImplementation(function (this: InstanceType<typeof TabStore>) {
+      atSave = onDisk().map((entry) => entry.url)
+      return retiredIds.call(this)
+    })
+    ipc('space-delete', 'work')
+    await settle()
+    spy.mockRestore()
+    expect(atSave).toEqual([B])
+    expect(existsSync(file('history.json.bad'))).toBe(false)
+    expect(fake.boxes.at(-1).detail).toContain('logins, cookies and history')
+  })
+
+  it('keeps the history when Clear History is cancelled', async () => {
+    putHistory(visit(B))
+    await shown()
+    await clear(0)
+    expect(found('.com')).toEqual([B])
+    expect(onDisk().map((entry) => entry.url)).toEqual([B])
+  })
+
+  it('clears all spaces at once, with the file that was set aside', async () => {
+    putHistory(visit(B), visit(C, 'work'))
+    put('history.json.bad', 'old')
+    await shown()
+    await clear()
+    expect(onDisk()).toEqual([])
+    expect(existsSync(file('history.json.bad'))).toBe(false)
+    expect(found('.com')).toEqual([])
+  })
+
+  it('does not bring a cleared page back with a write that was waiting', async () => {
+    const page = await shown()
+    go(page, B)
+    await clear()
+    expect(recorded()).toEqual([])
+  })
+
+  it('keeps the list and says so when the clear cannot be written', async () => {
+    putHistory(visit(B))
+    await shown()
+    mkdirSync(file('history.json.tmp'))
+    await clear()
+    expect(notices().at(-1)[1]).toContain('Could not clear the history')
+    expect(found('.com')).toEqual([B])
+  })
+})
+
+describe('links from other apps', () => {
+  const link = (url: string) => {
+    const event = { preventDefault: vi.fn() }
+    fake.app.emit('open-url', event, url)
+    return event
+  }
+  const front = () => state().tabs.find((tab) => tab.id === state().activeTabId)
+
+  it('opens the link in the space in front, over Home', async () => {
+    putTabs(saved('a', A), saved('w', 'https://w.com/', 'work'))
+    await start()
+    ipc('activate', 'w')
+    ipc('home', true)
+    expect(link(B).preventDefault).toHaveBeenCalled()
+    expect(state().home).toBe(false)
+    expect(front()).toMatchObject({ url: B, profileId: 'work', owner: null })
+  })
+
+  it('keeps a link that starts the app until the window can show it', async () => {
+    putTabs(saved('a', A))
+    await start(() => link(B))
+    expect(state().home).toBe(false)
+    expect(front()?.url).toBe(B)
+    expect(state().tabs).toHaveLength(2)
+  })
+
+  it('takes only a web address as a link, and only an HTML file as a file', async () => {
+    putTabs(saved('a', A))
+    const openFile = (path: string) => fake.app.emit('open-file', { preventDefault: vi.fn() }, path)
+    await start(() => link('file:///etc/hosts'))
+    link('javascript:alert(1)')
+    openFile('/tmp/run.command')
+    expect(state().tabs).toHaveLength(1)
+    expect(state().home).toBe(true)
+    openFile('/tmp/my page.html')
+    expect(front()?.url).toBe('file:///tmp/my%20page.html')
+  })
+
+  it('brings back a minimized window', async () => {
+    await start()
+    main().isMinimized = () => true
+    main().restore = vi.fn()
+    link(B)
+    expect(main().restore).toHaveBeenCalledOnce()
+  })
+
+  it('asks macOS for one scheme at a time, and says so when both are set', async () => {
+    await start()
+    const press = () => menuItem('snowy', 'Set as Default Browser...').click()
+    press()
+    expect(fake.app.defaults).toEqual(['http'])
+    press()
+    expect(fake.app.defaults).toEqual(['http', 'https'])
+    press()
+    expect(fake.app.defaults).toEqual(['http', 'https'])
+    expect(notices().at(-1)[1]).toBe('snowy is your default browser')
+  })
+
+  it('offers it only in the packaged app', async () => {
+    await start()
+    expect(menuItem('snowy', 'Set as Default Browser...').enabled).toBe(false)
   })
 })

@@ -41,8 +41,8 @@ export type TabState = {
 
 export type FileEntry = { name: string; path: string; dir: boolean }
 
-/** A question an agent asked. The text and options are the agent's own words. */
-export type Question = { id: string; client: string; text: string; options: string[]; askedAt: number }
+/** A question an agent asked, in the agent's own words. With a `tabId` it asks the user to do a step in that tab. */
+export type Question = { id: string; client: string; text: string; options: string[]; askedAt: number; tabId?: string }
 
 /** The user's answer: one of the options, free text, or none when it timed out or the agent left. */
 export type Reply = { kind: 'choice' | 'typed' | 'none'; text: string }
@@ -80,6 +80,12 @@ export type DownloadToast = {
 /** Inspect mode: picking an element, then the user's note about the one picked. */
 export type InspectState = { phase: 'off' } | { phase: 'picking' } | { phase: 'note'; target: string }
 
+/** Why a tab shows no page. `id` differs for each failure, so a second one of the same kind counts as new. */
+export type Problem = { id: number; code: string; url: string; crashed: boolean }
+
+/** Find in page: match `at` of `of`. `of` is null before a search. `opened` goes up on each Cmd+F. */
+export type FindState = { at: number; of: number | null; opened: number }
+
 /** The tabs, plus what Home shows: agents, their questions, and whether Home is open. */
 export type AppState = TabState & {
   agentsStopped: boolean
@@ -89,6 +95,12 @@ export type AppState = TabState & {
   /** The space of the tab in front, or the last one used when no tab is open. */
   activeProfileId: string
   inspect: InspectState
+  /** Null while the find bar is closed. */
+  find: FindState | null
+  /** Why the tab in front shows no page, or null. */
+  problem: Problem | null
+  /** Goes up on each Cmd+L, which puts the keyboard in the address field. */
+  addressFocus: number
   /** The Devices panel is open. It fills the page area, like Home. */
   devices: boolean
   /** False when the user hid the sidebar. The page area then takes the whole window width. */
@@ -104,6 +116,8 @@ export type AppState = TabState & {
   activity: number
   /** The tab recording that runs now, or null. */
   recording: Recording | null
+  /** Who works in the tab on screen. Null when no tab is on screen, or no agent can use it. */
+  control: 'agent' | 'user' | null
 }
 
 /** `path` means installed, but the terminal does not look in that folder until the user runs `line`. */
@@ -120,6 +134,8 @@ export type SnowyApi = {
   back(tabId: string): void
   forward(tabId: string): void
   reload(tabId: string): void
+  /** Puts a tab before another one of its group, or last when `beforeId` is null. */
+  moveTab(tabId: string, beforeId: string | null): void
   setTabMuted(tabId: string, muted: boolean): void
   /** Lets agents connect again after the user stopped them. */
   resumeAgents(): void
@@ -129,6 +145,10 @@ export type SnowyApi = {
   /** Gives the keyboard to the page of the tab in front. */
   focusPage(): void
   answerQuestion(id: string, reply: Reply): void
+  /** Brings the tab of a help request to the front, and takes it over. */
+  openHelp(questionId: string): void
+  /** Takes over the tab on screen, or hands it back. */
+  toggleTakeover(): void
   /**
    * Puts the text of an open question on the clipboard, or one code block or table of it, named by its
    * place in `parseBlocks`. Gives false when the question or the block is gone.
@@ -200,6 +220,10 @@ export type SnowyApi = {
   toggleInspect(): void
   /** Sends the picked element with the user's note to an agent. */
   sendInspect(note: string): void
+  /** Searches the page in front for new text. */
+  find(text: string): void
+  findStep(forward: boolean): void
+  closeFind(): void
   /** Short confirmations from main, such as "Sent to claude-code". */
   onNotice(cb: (text: string) => void): () => void
 }
