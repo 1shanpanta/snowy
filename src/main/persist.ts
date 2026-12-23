@@ -115,20 +115,23 @@ export function readSidebar(file: string): boolean {
 const MAX_WAIT_MS = 10_000
 
 /**
- * Saves the tab state after a quiet period. A write that would change nothing is skipped.
+ * Saves the text after a quiet period. A write that would change nothing is skipped.
  * A failed write goes to `onError` and is tried again at the next change.
  */
-export function createTabSaver(file: string, read: () => SavedState, delayMs: number, onError: (error: unknown) => void) {
+export function createSaver(file: string, read: () => string, delayMs: number, onError: (error: unknown) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let last = ''
   let due = 0
+  const write = (text: string): void => {
+    writeFileAtomic(file, text)
+    last = text
+  }
   const run = (): void => {
     timer = undefined
-    const text = serializeTabs(read())
+    const text = read()
     if (text === last) return
     try {
-      writeFileAtomic(file, text)
-      last = text
+      write(text)
     } catch (error) {
       onError(error)
     }
@@ -144,6 +147,16 @@ export function createTabSaver(file: string, read: () => SavedState, delayMs: nu
       if (timer === undefined) return
       clearTimeout(timer)
       run()
+    },
+    /** Writes now, also when the text is the same as before. A failed write throws. */
+    save(): void {
+      clearTimeout(timer)
+      timer = undefined
+      write(read())
     }
   }
+}
+
+export function createTabSaver(file: string, read: () => SavedState, delayMs: number, onError: (error: unknown) => void) {
+  return createSaver(file, () => serializeTabs(read()), delayMs, onError)
 }

@@ -1556,3 +1556,233 @@ describe('a page that did not load', () => {
     expect(state().tabs[0]!.url).toBe(A)
   })
 })
+
+describe('history', () => {
+  const C = 'https://c.com/'
+  const visit = (url: string, profileId = 'personal') => ({ url, title: '', profileId })
+  const putHistory = (...history: ReturnType<typeof visit>[]) => put('history.json', { version: 1, history })
+  const onDisk = (): { url: string; title: string }[] =>
+    existsSync(file('history.json')) ? JSON.parse(readFileSync(file('history.json'), 'utf8')).history : []
+  /** The recorded addresses, after the saver's delay. */
+  const recorded = () => {
+    vi.advanceTimersByTime(5000)
+    return onDisk().map((entry) => entry.url)
+  }
+  const go = (page: any, url: string, status = 200) => {
+    page.loaded.push(url)
+    page.emit('did-navigate', {}, url, status)
+  }
+  const push = (page: any, url: string) => {
+    page.loaded.push(url)
+    page.emit('did-navigate-in-page', {}, url, true)
+  }
+  const replace = (page: any, url: string) => {
+    page.loaded[page.loaded.length - 1] = url
+    page.emit('did-navigate-in-page', {}, url, true)
+  }
+  const title = (page: any, text: string, explicitSet = true) => page.emit('page-title-updated', {}, text, explicitSet)
+  async function shown(): Promise<any> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+  const search = (query: string, sender?: unknown) => {
+    const bar = () => fake.windows.find((window) => window.file.endsWith('palette.html'))
+    if (!bar()) menuItem('File', 'Command Bar').click()
+    return fake.ipc.get('palette:search')!({ sender: sender ?? bar().webContents }, query)
+  }
+  const found = (query: string): string[] => search(query).history.map((entry: { url: string }) => entry.url)
+  const clear = async (response = 1) => {
+    fake.response = response
+    menuItem('Go', 'Clear History...').click()
+    await settle()
+  }
+
+  it('records a page of the user, and names it with a title that comes later', async () => {
+    const page = await shown()
+    go(page, B)
+    title(page, 'b.com', false)
+    expect(recorded()).toEqual([B])
+    expect(onDisk()[0]?.title).toBe('')
+    title(page, 'Page B')
+    recorded()
+    expect(onDisk()).toEqual([{ url: B, title: 'Page B', profileId: 'personal' }])
+  })
+
+  it('keeps the title of a page on the next visit, when Chromium has only the address for it', async () => {
+    const page = await shown()
+    go(page, B)
+    title(page, 'Page B')
+    page.navigationHistory.getEntryAtIndex = (index: number) => ({ url: page.loaded[index], title: 'b.com' })
+    go(page, B)
+    recorded()
+    expect(onDisk()[0]?.title).toBe('Page B')
+  })
+
+  it('does not name a page with the title of another one', async () => {
+    const page = await shown()
+    go(page, B)
+    page.loaded.push(C)
+    title(page, 'Page C')
+    recorded()
+    expect(onDisk()[0]?.title).toBe('')
+  })
+
+  it('records nothing of an agent tab, also after a take over', async () => {
+    await shown()
+    const id = host().newTab('personal', B, 'bot')!
+    const page = viewOn(B).webContents
+    page.emit('did-navigate', {}, B, 200)
+    server.shared.set(id, ['bot'])
+    server.taken.add(id)
+    go(page, C)
+    push(page, `${C}next`)
+    expect(recorded()).toEqual([])
+  })
+
+  it('records nothing of a tab an agent can use, and records it again after a take over', async () => {
+    const page = await shown()
+    go(page, B)
+    server.shared.set('a', ['bot'])
+    title(page, 'Seen by the agent')
+    go(page, C)
+    push(page, `${C}next`)
+    expect(recorded()).toEqual([B])
+    expect(onDisk()[0]?.title).toBe('')
+    server.taken.add('a')
+    go(page, C)
+    expect(recorded()).toEqual([C, B])
+  })
+
+  it('records no page that answers with an error, also after a move inside it', async () => {
+    const page = await shown()
+    go(page, B, 404)
+    push(page, `${B}#part`)
+    expect(recorded()).toEqual([])
+    go(page, C, 399)
+    expect(recorded()).toEqual([C])
+  })
+
+  it('does not give a recorded page the title of the error page after it failed', async () => {
+    const page = await shown()
+    go(page, B)
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', B, true)
+    title(page, 'b.com')
+    recorded()
+    expect(onDisk()[0]?.title).toBe('')
+  })
+
+  it('records a push inside a page as a new entry', async () => {
+    const page = await shown()
+    go(page, B)
+    push(page, `${B}next`)
+    expect(recorded()).toEqual([`${B}next`, B])
+  })
+
+  it('puts a replaced address in the place of the page before, also after a fragment', async () => {
+    const page = await shown()
+    go(page, B)
+    push(page, `${B}one`)
+    replace(page, `${B}two`)
+    expect(recorded()).toEqual([`${B}two`, B])
+    push(page, `${B}two#part`)
+    replace(page, `${B}three`)
+    expect(recorded()).toEqual([`${B}three`, B])
+  })
+
+  it('records a push once the tab holds as many entries as Chromium keeps', async () => {
+    const page = await shown()
+    go(page, B)
+    // The oldest entry goes, so the place does not move.
+    page.loaded.shift()
+    push(page, `${B}next`)
+    expect(recorded()).toEqual([`${B}next`, B])
+  })
+
+  it('answers only the command bar, with the pages of the space in front', async () => {
+    putHistory(visit(B), visit(C, 'work'))
+    await shown()
+    expect(found('.com')).toEqual([B])
+    expect(search('.com', main().webContents)).toEqual({ bookmarks: [], history: [] })
+  })
+
+  it('leaves out open tabs and found bookmarks before the limit', async () => {
+    const pages = [1, 2, 3, 4, 5].map((n) => `${B}${n}`)
+    put('bookmarks.json', { version: 1, bookmarks: [{ title: 'C', url: C, folder: [] }] })
+    putHistory(...[A, C, ...pages].map((url) => visit(url)))
+    await shown()
+    expect(found('.com')).toEqual(pages)
+  })
+
+  it('keeps the history over a restart', async () => {
+    const page = await shown()
+    go(page, B)
+    go(page, C)
+    await start()
+    expect(found('b.com')).toEqual([B])
+  })
+
+  it('sets a damaged file aside and starts with no history', async () => {
+    put('history.json', '{')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await shown()
+    logged.mockRestore()
+    expect(readFileSync(file('history.json.bad'), 'utf8')).toBe('{')
+    expect(notices()).toHaveLength(1)
+    expect(found('.com')).toEqual([])
+  })
+
+  it('drops the pages of a deleted space from the disk before the space is saved', async () => {
+    putHistory(visit(B), visit(C, 'work'))
+    put('history.json.bad', 'old')
+    await shown()
+    const { TabStore } = await import('./store')
+    const retiredIds = TabStore.prototype.retiredIds
+    let atSave: string[] = []
+    const spy = vi.spyOn(TabStore.prototype, 'retiredIds').mockImplementation(function (this: InstanceType<typeof TabStore>) {
+      atSave = onDisk().map((entry) => entry.url)
+      return retiredIds.call(this)
+    })
+    ipc('space-delete', 'work')
+    await settle()
+    spy.mockRestore()
+    expect(atSave).toEqual([B])
+    expect(existsSync(file('history.json.bad'))).toBe(false)
+    expect(fake.boxes.at(-1).detail).toContain('logins, cookies and history')
+  })
+
+  it('keeps the history when Clear History is cancelled', async () => {
+    putHistory(visit(B))
+    await shown()
+    await clear(0)
+    expect(found('.com')).toEqual([B])
+    expect(onDisk().map((entry) => entry.url)).toEqual([B])
+  })
+
+  it('clears all spaces at once, with the file that was set aside', async () => {
+    putHistory(visit(B), visit(C, 'work'))
+    put('history.json.bad', 'old')
+    await shown()
+    await clear()
+    expect(onDisk()).toEqual([])
+    expect(existsSync(file('history.json.bad'))).toBe(false)
+    expect(found('.com')).toEqual([])
+  })
+
+  it('does not bring a cleared page back with a write that was waiting', async () => {
+    const page = await shown()
+    go(page, B)
+    await clear()
+    expect(recorded()).toEqual([])
+  })
+
+  it('keeps the list and says so when the clear cannot be written', async () => {
+    putHistory(visit(B))
+    await shown()
+    mkdirSync(file('history.json.tmp'))
+    await clear()
+    expect(notices().at(-1)[1]).toContain('Could not clear the history')
+    expect(found('.com')).toEqual([B])
+  })
+})

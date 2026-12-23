@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createTabSaver, parseTabs, readTabs, serializeTabs, type SavedState } from './persist'
+import { createSaver, createTabSaver, parseTabs, readTabs, serializeTabs, type SavedState } from './persist'
 
 const state: SavedState = {
   groups: [{ id: 'g1', profileId: 'work', name: 'Docs' }],
@@ -183,5 +183,47 @@ describe('createTabSaver', () => {
     saver.schedule()
     vi.advanceTimersByTime(1000)
     expect(errors).toHaveLength(2)
+  })
+})
+
+describe('createSaver save', () => {
+  let dir: string
+  let file: string
+  beforeEach(() => {
+    vi.useFakeTimers()
+    dir = mkdtempSync(join(tmpdir(), 'snowy-persist-'))
+    file = join(dir, 'history.json')
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('writes at once, also the same text as before, and stops the write that waits', () => {
+    let reads = 0
+    const saver = createSaver(file, () => (reads++, 'text'), 1000, () => undefined)
+    saver.save()
+    writeFileSync(file, 'marker')
+    saver.schedule()
+    saver.save()
+    expect(readFileSync(file, 'utf8')).toBe('text')
+    vi.advanceTimersByTime(20_000)
+    expect(reads).toBe(2)
+  })
+
+  it('remembers what it wrote', () => {
+    const saver = createSaver(file, () => 'text', 1000, () => undefined)
+    saver.save()
+    writeFileSync(file, 'marker')
+    saver.schedule()
+    vi.advanceTimersByTime(1000)
+    expect(readFileSync(file, 'utf8')).toBe('marker')
+  })
+
+  it('throws when the write fails', () => {
+    const onError = vi.fn()
+    const saver = createSaver(join(dir, 'missing', 'history.json'), () => 'text', 1000, onError)
+    expect(() => saver.save()).toThrow()
+    expect(onError).not.toHaveBeenCalled()
   })
 })

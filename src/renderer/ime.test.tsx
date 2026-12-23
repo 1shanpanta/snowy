@@ -22,7 +22,7 @@ const snowy = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  Object.assign(window, { snowy, snowyPalette: { run, close, searchBookmarks: async () => [] } })
+  Object.assign(window, { snowy, snowyPalette: { run, close, search: async () => ({ bookmarks: [], history: [] }) } })
 })
 
 describe('keys while an input method is composing', () => {

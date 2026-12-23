@@ -90,3 +90,24 @@ describe('buildResults', () => {
     expect(buildResults('page', many, []).filter((item) => item.id.startsWith('tab:'))).toHaveLength(5)
   })
 })
+
+describe('history in the command bar', () => {
+  const visit = (url: string, title = '') => ({ url, title, profileId: 'personal' })
+
+  it('lists at most five pages after the bookmarks and before the commands', () => {
+    const bookmarks = [{ title: 'Saved home', url: 'https://home.com/', folder: [] }]
+    const history = [1, 2, 3, 4, 5, 6].map((n) => visit(`https://home.com/${n}`, `Home ${n}`))
+    const items = buildResults('home', [], all, bookmarks, history)
+    expect(items.map((item) => item.hint)).toEqual(['Search', 'Bookmark', ...Array(5).fill('History'), 'Command'])
+    expect(items[2]).toEqual({
+      id: 'history:0:https://home.com/1',
+      label: 'Home 1',
+      hint: 'History',
+      action: { type: 'open', input: 'https://home.com/1' }
+    })
+  })
+
+  it('shows the address of a page with no title', () => {
+    expect(buildResults('a.com', [], [], [], [visit('https://a.com/')])[1]?.label).toBe('https://a.com/')
+  })
+})

@@ -20,6 +20,7 @@ import { agentCommand } from '../shared/agents'
 import { blockClip, parseBlocks } from '../shared/blocks'
 import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
 import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
+import { addVisit, historyUrl, nameVisit, parseSavedHistory, searchHistory } from '../shared/history'
 import { addCookies, copyFiles, memoryCookies } from './copy-space'
 import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
 import { opensInTab } from '../shared/filetype'
@@ -51,7 +52,7 @@ import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
 import { perFrame } from './per-frame'
 import { guardCertificates } from './certificates'
 import { guardPermissions } from './permissions'
-import { createTabSaver, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
+import { createSaver, createTabSaver, readSaved, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
@@ -128,6 +129,18 @@ const tabSaver = createTabSaver(tabsFile(), () => store.saveState(), 1000, tabsE
 const bookmarksFile = () => join(app.getPath('userData'), 'bookmarks.json')
 let bookmarks: Bookmark[] = loadBookmarks(bookmarksFile(), badFile('bookmarks.json'))
 
+const historyFile = () => join(app.getPath('userData'), 'history.json')
+let visits = parseSavedHistory(readSaved(historyFile(), 'history', badFile('history.json')) ?? {})
+const historyError = (error: unknown) => console.error('snowy: history file', error)
+const historySaver = createSaver(historyFile(), () => JSON.stringify({ version: 1, history: visits }), 5000, historyError)
+
+/** For history the user removed, so it is gone from the disk at once. A failed write throws. */
+function writeHistoryNow(): void {
+  historySaver.save()
+  // A file that was set aside holds history too.
+  rmSync(`${historyFile()}.bad`, { force: true })
+}
+
 function saveSpaces(): void {
   // Retired ids first: after a crash between the two, a space comes back, and no id is free again.
   writeFileAtomic(retiredFile(), JSON.stringify(store.retiredIds()))
@@ -149,6 +162,10 @@ const fallingAsleep = new Map<string, SleepingHistory | null>()
 /** The tabs whose page did not load or crashed. */
 const problems = new Map<string, Problem>()
 let lastProblem = 0
+/** The page of each tab that was last recorded: its address in the history, its real one, and its place in the tab's history. */
+const visited = new Map<string, { url: string; raw: string; index: number }>()
+/** The address of each tab whose page answered with an error, so a move inside that page does not record it. */
+const errorPages = new Map<string, string>()
 let shownId: string | null = null
 let quitting = false
 
@@ -506,6 +523,32 @@ function wake(wc: WebContents, past: SleepingHistory, fresh: boolean): void {
   )
 }
 
+/** A page of an agent, or one an agent can use now, is never the user's history. */
+const recordable = (id: string): boolean => store.get(id)?.owner === null && (agentServer?.activeClients(id) ?? []).length === 0
+
+/** A visit has no title yet: until the page gives one, Chromium makes it from the address. */
+function recordVisit(id: string, raw: string, index: number, replaces?: string): void {
+  const tab = store.get(id)
+  const url = historyUrl(raw)
+  if (!tab || url === null || !recordable(id)) return void visited.delete(id)
+  visited.set(id, { url, raw, index })
+  visits = addVisit(visits, { url, title: '', profileId: tab.profileId }, replaces)
+  historySaver.schedule()
+}
+
+/** A move inside a page: a pushState, a replaceState or a fragment. */
+function recordInPage(id: string, wc: WebContents, raw: string): void {
+  const history = wc.navigationHistory
+  const index = history.getActiveIndex()
+  const url = historyUrl(raw)
+  if (url !== null && url === errorPages.get(id)) return void visited.delete(id)
+  const last = visited.get(id)
+  if (last && url === last.url) return void visited.set(id, { url, raw, index })
+  // replaceState keeps the place. So does a push once Chromium holds its 50 entries, but then the last page is the one before.
+  const swapped = last && index === last.index && !(index > 0 && history.getEntryAtIndex(index - 1)?.url === last.raw)
+  recordVisit(id, raw, index, swapped ? last.url : undefined)
+}
+
 /** `fresh` asks the server again when the tab wakes from sleep. */
 function ensureView(id: string, fresh = false): WebContentsView | undefined {
   const existing = views.get(id)
@@ -532,8 +575,14 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
   })
   downloads.watch(wc)
   pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])
-  wc.on('page-title-updated', (_e, title) => {
+  wc.on('page-title-updated', (_e, title, explicitSet) => {
     if (store.update(id, { title })) emit()
+    // A late title can belong to another page.
+    const tab = store.get(id)
+    const url = visited.get(id)?.url
+    if (explicitSet === false || !tab || !url || historyUrl(wc.getURL()) !== url || !recordable(id)) return
+    visits = nameVisit(visits, tab.profileId, url, title)
+    historySaver.schedule()
   })
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
   const failed = (code: string, url: string, crashed: boolean) => {
@@ -543,6 +592,7 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
   }
   wc.on('did-fail-load', (_e, _code, name, url, isMainFrame) => {
     if (!isMainFrame) return
+    visited.delete(id)
     // Chromium moves to the address that failed, but sends no did-navigate for it.
     const source = localPort(store.get(id)?.url ?? '') === localPort(url) ? {} : { source: null }
     store.update(id, { url, title: '', favicon: null, ...source })
@@ -552,7 +602,7 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
     // The process of a page that closes ends too.
     if (reason !== 'clean-exit' && views.get(id) === view && !fallingAsleep.has(id)) failed(reason, wc.getURL(), true)
   })
-  wc.on('did-navigate', (_e, url) => {
+  wc.on('did-navigate', (_e, url, httpResponseCode) => {
     loaded.add(wc)
     if (problems.delete(id)) {
       layout()
@@ -563,6 +613,13 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
     // The title of the new history entry, so a page with no title does not keep the one before it.
     const history = wc.navigationHistory
     const title = history.getEntryAtIndex(history.getActiveIndex())?.title ?? ''
+    if (httpResponseCode >= 400) {
+      visited.delete(id)
+      errorPages.set(id, historyUrl(url) ?? '')
+    } else {
+      errorPages.delete(id)
+      recordVisit(id, url, history.getActiveIndex())
+    }
     // A repo label belongs to one port, so a move to another port drops it.
     const moved = localPort(store.get(id)?.url ?? '') !== localPort(url)
     if (!store.update(id, moved ? { url, title, source: null } : { url, title })) return
@@ -585,7 +642,9 @@ function ensureView(id: string, fresh = false): WebContentsView | undefined {
     if (leave) event.preventDefault()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-    if (isMainFrame && store.update(id, { url })) emit()
+    if (!isMainFrame) return
+    if (store.update(id, { url })) emit()
+    recordInPage(id, wc, url)
   })
   wc.on('page-favicon-updated', (_e, icons) => {
     if (store.update(id, { favicon: icons[0] ?? null })) emit()
@@ -664,6 +723,8 @@ function forgetTab(id: string): void {
   lastActive.delete(id)
   replaced.delete(id)
   problems.delete(id)
+  visited.delete(id)
+  errorPages.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
   agentServer?.tabClosed(id)
@@ -960,10 +1021,15 @@ function parsePaletteAction(value: unknown): PaletteAction | null {
 }
 
 function wirePaletteIpc(): void {
-  // The command bar asks for matches as the user types. The list is too big to send in its address.
-  ipcMain.handle('palette:bookmarks', (e, query) =>
-    palette.owns(e.sender) && typeof query === 'string' ? searchBookmarks(bookmarks, query.slice(0, 200), 4) : []
-  )
+  // The command bar asks for matches as the user types. The lists are too big to send in its address.
+  ipcMain.handle('palette:search', (e, query) => {
+    if (!palette.owns(e.sender) || typeof query !== 'string') return { bookmarks: [], history: [] }
+    const text = query.slice(0, 200)
+    const found = searchBookmarks(bookmarks, text, 4)
+    // Left out before the limit, so an open tab or a bookmark does not take the place of another page.
+    const skip = new Set([...spaceTabs(), ...found].flatMap(({ url }) => historyUrl(url) ?? []))
+    return { bookmarks: found, history: searchHistory(visits, store.activeProfileId(), text, skip, 5) }
+  })
   ipcMain.on('palette:close', (e) => {
     if (palette.owns(e.sender)) palette.close()
   })
@@ -1025,16 +1091,37 @@ async function confirmDelete(message: string, detail: string): Promise<boolean> 
   return response === 1
 }
 
-/** Deleting a space removes its tabs and wipes its logins and cookies, so it asks first. */
+async function clearHistory(): Promise<void> {
+  if (!(await confirmDelete('Clear the history?', 'The visited pages of all spaces are removed.'))) return
+  const kept = visits
+  visits = []
+  try {
+    writeHistoryNow()
+  } catch (error) {
+    visits = kept
+    historySaver.schedule()
+    notify(`Could not clear the history: ${(error as Error).message}`)
+  }
+}
+
+/** Deleting a space removes its tabs and history and wipes its logins and cookies, so it asks first. */
 async function deleteSpace(id: string): Promise<void> {
   const space = store.snapshot().profiles.find((p) => p.id === id)
   if (!space || store.snapshot().profiles.length < 2) return
   const tabs = store.snapshot().tabs.filter((tab) => tab.profileId === id).length
-  const detail = `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins and cookies are removed.`
+  const detail = `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins, cookies and history are removed.`
   if (!(await confirmDelete(`Delete the space "${space.name}"?`, detail))) return
   const ids = store.removeProfile(id)
   if (!ids) return
   ids.forEach(forgetTab)
+  visits = visits.filter((visit) => visit.profileId !== id)
+  // Before saveSpaces, so a crash between the two leaves no history of a space that is gone.
+  try {
+    writeHistoryNow()
+  } catch (error) {
+    historyError(error)
+    historySaver.schedule()
+  }
   // Saved before the wipe, so a quit during it cannot bring the space back.
   saveSpaces()
   refresh()
@@ -1474,7 +1561,9 @@ function buildMenu(): void {
             accelerator: `CmdOrCtrl+${n}`,
             visible: false,
             click: () => goToTab(n)
-          }))
+          })),
+          { type: 'separator' },
+          { label: 'Clear History...', click: () => void clearHistory() }
         ]
       },
       {
@@ -1803,6 +1892,7 @@ app.on('before-quit', (event) => {
   }
   quitting = true
   tabSaver.flush()
+  historySaver.flush()
   agentServer?.stop()
 })
 app.on('before-quit', () => devices.stop())

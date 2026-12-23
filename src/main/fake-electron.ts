@@ -101,7 +101,7 @@ export function fakeElectron(fake: FakeElectron) {
       length: () => this.loaded.length,
       getActiveIndex: () => this.loaded.length - 1,
       getAllEntries: () => this.loaded.map((url) => ({ url, title: '' })),
-      getEntryAtIndex: () => ({ title: '' }),
+      getEntryAtIndex: (index: number) => ({ url: this.loaded[index] ?? '', title: '' }),
       restore: async ({ entries }: { entries: { url: string }[] }) => void (this.loaded = entries.map((entry) => entry.url))
     }
     reloads = 0

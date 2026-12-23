@@ -163,6 +163,10 @@ A space is a profile. Each space has its own Electron session, named `persist:<s
 
 A copy gets the cookie, local storage and IndexedDB files of the first space. Each database is copied again until none of its files changed on the way. Cookies with no end date are only in memory, so they go through the cookie API. The new space appears when its files are ready, and no agent has access to it.
 
+## History
+
+Main keeps the pages the user visited in `history.json`, and Cmd+K searches those of the space in front. A page is not recorded in an agent tab, or while an agent can use the tab. `historyUrl` in `shared/history.ts` keeps only http and https addresses, and drops one that holds a token or a return from a sign-in. No agent tool gives the history. Deleting a space removes its pages, and Go, Clear History removes all of them.
+
 ## Files
 
 `src/main/files.ts` lists and searches folders. A path must stay inside a chosen root. It checks `..` and symlinks.

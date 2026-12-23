@@ -1,7 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { Command, Globe, Search } from 'lucide-react'
-import type { Bookmark } from '../shared/bookmarks'
-import { buildResults, type PaletteData } from '../shared/palette'
+import { Command, Globe, History, Search } from 'lucide-react'
+import { buildResults, type PaletteData, type PaletteMatches } from '../shared/palette'
 import { googleSearch } from '../shared/url'
 import { composing } from './ime'
 
@@ -13,13 +12,14 @@ const keepInView = (row: HTMLLIElement | null) => {
 export default function Palette({ data }: { data: PaletteData }) {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
-  const [found, setFound] = useState<Bookmark[]>([])
-  const items = buildResults(query, data.tabs, data.available, query.trim() ? found : [])
+  const [found, setFound] = useState<PaletteMatches>({ bookmarks: [], history: [] })
+  const { bookmarks, history } = query.trim() ? found : { bookmarks: [], history: [] }
+  const items = buildResults(query, data.tabs, data.available, bookmarks, history)
 
   // A late answer for an older query is dropped.
   useEffect(() => {
     let current = true
-    void window.snowyPalette.searchBookmarks(query).then((list) => current && setFound(list))
+    void window.snowyPalette.search(query).then((matches) => current && setFound(matches))
     return () => {
       current = false
     }
@@ -57,7 +57,9 @@ export default function Palette({ data }: { data: PaletteData }) {
       </div>
       <ul>
         {items.map((item, index) => {
-          const Icon = item.action.type === 'command' ? Command : item.action.type === 'open' ? Search : Globe
+          const Icon = item.id.startsWith('history:')
+            ? History
+            : item.action.type === 'command' ? Command : item.action.type === 'open' ? Search : Globe
           return (
             <li
               key={item.id}
