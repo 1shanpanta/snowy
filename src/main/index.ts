@@ -159,11 +159,9 @@ const devices = startDevices(() => win)
 
 const downloadsDir = ()=> downloadsRoot(process.env['SNOWY_DOWNLOADS_DIR'], app.getPath('downloads'))
 
-const tabOf = (wc: WebContents): string | undefined => [...views].find(([, view]) => view.webContents === wc)?.[0]
-
 /** The agent that owns the tab showing this page, or null. */
 function ownerOf(wc: WebContents): string | null {
-  const id = tabOf(wc)
+  const id = [...views].find(([, view]) => view.webContents === wc)?.[0]
   return (id && store.get(id)?.owner) || null
 }
 
@@ -200,7 +198,7 @@ function onDownload(source: WebContents, url: string): void {
 const downloads = new Downloads({
   downloadsDir,
   // A download in a tab the user took over is the user's.
-  ownerOf: (wc) => (agentServer?.isTaken(tabOf(wc) ?? '') ? null : ownerOf(wc)),
+  ownerOf: (wc) => ([...views].some(([id, view]) => view.webContents === wc && agentServer?.isTaken(id)) ? null : ownerOf(wc)),
   window: () => win,
   onChange: () => emit()
 })
