@@ -105,6 +105,7 @@ export function fakeElectron(fake: FakeElectron) {
       restore: async ({ entries }: { entries: { url: string }[] }) => void (this.loaded = entries.map((entry) => entry.url))
     }
     reloads = 0
+    prints = 0
     finds: unknown[] = []
     findInPage = (text: string, options: object) => this.finds.push({ text, ...options })
     stopFindInPage = (action: string) => void this.finds.push(action)
@@ -127,6 +128,7 @@ export function fakeElectron(fake: FakeElectron) {
     setWindowOpenHandler = (fn: any) => void (this.openHandler = fn)
     focus = () => void this.focused++
     reload = () => void this.reloads++
+    print = () => void this.prints++
     capturePage = async () => ({ isEmpty: () => true })
     send = (channel: string, value: unknown) => void this.sent.push([channel, value])
     /** The page has work that is not saved, so it objects to a close that asks. */

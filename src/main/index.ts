@@ -1430,6 +1430,9 @@ function buildMenu(): void {
           { label: 'Point at Element', accelerator: 'CmdOrCtrl+Shift+I', click: () => void toggleInspect() },
           { label: menuRecording ? 'Stop Recording' : 'Record Tab', accelerator: 'CmdOrCtrl+Alt+R', click: toggleRecording },
           { type: 'separator' },
+          // The print window of macOS also saves a PDF, and it opens with no printer too.
+          { label: 'Print...', accelerator: 'CmdOrCtrl+P', click: () => frontPage()?.print() },
+          { type: 'separator' },
           { label: 'Install snowy Command', click: () => void runInstallCommand(win) }
         ]
       },

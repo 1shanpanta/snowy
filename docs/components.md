@@ -124,6 +124,7 @@
 | Cmd+Shift+I | Point at an element and send it |
 | Cmd+Shift+H | Take over a tab, or hand it back |
 | Cmd+Option+R | Record tab, or stop |
+| Cmd+P | Print the page, or save it as a PDF |
 | Cmd+F | Find in page |
 | Cmd+G, Cmd+Shift+G | Next match, previous match |
 | Ctrl+Cmd+S | Hide or show the sidebar |

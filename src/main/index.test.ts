@@ -1502,6 +1502,17 @@ describe('tab and address shortcuts', () => {
     expect(state()).toMatchObject({ find: null, addressFocus: 1 })
     expect(main().webContents.focused).toBe(before + 1)
   })
+
+  it('Cmd+P prints the page on screen, and nothing behind Home', async () => {
+    await openTabs()
+    ipc('activate', 'a')
+    const print = () => menuItem('File', 'Print...').click()
+    print()
+    ipc('home', true)
+    print()
+    expect(viewOn(A).webContents.prints).toBe(1)
+    expect(main().webContents.prints).toBe(0)
+  })
 })
 
 describe('a page that did not load', () => {
