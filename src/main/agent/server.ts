@@ -592,6 +592,17 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         }
         // Both, because the page can move or close while the call runs.
         if (!hidden) noteRead(state.read, request.tool, tabUrl(), result)
+        // Only here: the tab can move to a sensitive site while the picture is taken.
+        const { save } = args.data as { save?: string }
+        if (request.tool === 'screenshot' && save && !hidden) {
+          const { image } = result as { image: string }
+          try {
+            result = { ...(result as object), path: deps.host.saveShot(current.client, save, image) }
+          } catch (error) {
+            console.error('screenshot save failed', error)
+            throw new ToolError('Could not save the picture.')
+          }
+        }
         if (write) Object.assign(write, { state: 'done', result })
       } catch (error) {
         failure = error instanceof ToolError ? error.message : 'Internal error'

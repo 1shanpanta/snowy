@@ -93,3 +93,16 @@ export function locate(root: DomNode, backendNodeId: number): Located | null {
   }
   return { selector: segments.join(' > '), tag: target.localName }
 }
+
+/** A CSS escape. Only one way to read it, so the pattern below cannot backtrack badly. */
+const ESCAPE = String.raw`\\(?:(?:[\da-fA-F]{6}|[\da-fA-F]{1,5}(?![\da-fA-F]))(?: |(?! ))|[^\da-fA-F\r\n\f])`
+const SIMPLE = new RegExp(
+  String.raw`^(?:[\w#.*>+~, \u0080-\uffff-]|${ESCAPE}|:nth-(?:child|of-type)\(\d+\)` +
+    String.raw`|\[(?:id|class|role|aria-label|data-testid|data-test|data-cy|name|type)(?:="(?:[^"\\\r\n\f]|${ESCAPE})*")?\])+$`
+)
+
+/**
+ * A free selector reads hidden values letter by letter, with `[value^="a"]` or `:has()`. So only tags, ids,
+ * classes, positions and the exact value of a few attributes pass. All that `locate` makes must pass.
+ */
+export const isSimpleSelector = (selector: string): boolean => SIMPLE.test(selector)

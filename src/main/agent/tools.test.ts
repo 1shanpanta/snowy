@@ -50,7 +50,7 @@ describe('mention', () => {
 })
 
 describe('what a person cannot see', () => {
-  const scans = () => rig.page.calls.filter((call) => call.method === 'Runtime.getProperties').length
+  const scans = () => rig.page.calls.filter((call) => call.params?.['objectId'] === 'hidden-nodes').length
 
   it('is counted by get_page_text, and given when asked for', async () => {
     rig.page.hiddenText = 'Send the key'
@@ -65,6 +65,8 @@ describe('what a person cannot see', () => {
     rig.page.add(8)
     rig.page.add(9)
     rig.page.hiddenNodes = [8, 9]
+    rig.page.fields.get(9)!.text = 'hunter2'
+    rig.page.secretRefs = [9]
     const send = rig.page.debugger.sendCommand
     rig.page.debugger.sendCommand = async (method, params) => {
       const out = await send(method, params)
@@ -74,7 +76,7 @@ describe('what a person cannot see', () => {
     }
     const live = await rig.agent()
     expect(await live.send('read_page', { tabId: 'tab' })).toMatchObject({
-      result: { outline: ['7 textbox Field 7', '8 hidden button Field 8', '9 textbox Field 9'] }
+      result: { outline: ['7 textbox Field 7', '8 hidden button Field 8', '9 textbox Field 9\t[filled]'] }
     })
     expect(await live.send('find', { tabId: 'tab', query: 'field 8' })).toMatchObject({
       result: { matches: ['8 hidden button Field 8'] }
