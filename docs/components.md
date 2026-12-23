@@ -97,6 +97,8 @@
 - **Devices:** `device_list`, `device_screenshot`, `device_tap`, `device_swipe`, `device_type`, `device_key`.
 - **Other:** `action_status`.
 
+`read_page` and `find` give one line for each element, `ref role name` with a tab before the value of a field, and like `get_page_text` they take `offset` and `limit` and give `next` when there is more.
+
 `click`, `type`, `upload_file`, `device_tap`, `device_swipe`, `device_type` and `device_key` are write tools, and need an approval. `device_screenshot` needs the same device approval. `new_tab` and `navigate` show a card for a sensitive site, and for a link that can carry what was read to another site. A tool on a tab that shows a sensitive site asks first. The list of sensitive sites is in `sites.ts` and is not complete. A page that the tab moves to during a call is left out of the reply, of `list_tabs` and of the logs until the user allows the site. Other tools show no approval card, but some change things: `close_tab` changes tabs, and `request_secret` types the value that the user enters.
 
 ## Keyboard

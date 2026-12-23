@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { WebContents } from 'electron'
 import { clip } from '../../shared/clip'
-import type { ToolName } from '../../shared/tools'
+import { FIND_DEFAULT, OUTLINE_MAX, type ToolName } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
 import type { Reply } from '../../shared/types'
@@ -29,7 +29,7 @@ import type { InboxItem } from './inbox'
 import { prepareMention, type MentionDraft, type MentionInput } from './mentions'
 import type { LogKind, LogResult } from './page-log'
 import { checkStep, type Recipe, type RecipeLibrary } from './recipes'
-import { findInOutline, type OutlineEntry } from './outline'
+import { findInOutline, outlineLine, pageOf, type OutlineEntry } from './outline'
 import type { AgentSession, ResultLog } from './session'
 import { fillSecret, hideSecrets, isTextField } from './secret'
 import { isSimpleSelector } from './selector'
@@ -232,6 +232,12 @@ export async function callTool(
     const { doc, entries } = await readOutline(wc)
     return session.refs.give(tabId, doc, hideSecrets(wc, entries))
   }
+  const offset = Number(args['offset'] ?? 0)
+  // Cut only after every entry has its ref, or the refs of two tabs could overlap.
+  const linesOf = (entries: OutlineEntry[], limit: number) => {
+    const { items, ...rest } = pageOf(entries, offset, Number(args['limit'] ?? limit))
+    return { rest, lines: items.map(outlineLine) }
+  }
   /** The approval, then the pause, before a write. The access is checked again after each wait. */
   const approveWrite = async (
     tabId: string,
@@ -304,13 +310,14 @@ export async function callTool(
     case 'read_page': {
       const { id, wc } = tabArg()
       // The read waits for a page that loads, so the address and title are taken after it.
-      const outline = await outlineFor(id, wc)
-      return { url: wc.getURL(), title: wc.getTitle(), outline }
+      const { rest, lines } = linesOf(await outlineFor(id, wc), OUTLINE_MAX)
+      return { url: wc.getURL(), title: wc.getTitle(), ...rest, outline: lines }
     }
     case 'get_page_text': {
       const { wc } = tabArg()
-      const text = await pageText(wc)
-      return { url: wc.getURL(), text }
+      const limit = args['limit'] === undefined ? undefined : Number(args['limit'])
+      const page = await pageText(wc, offset, limit)
+      return { url: wc.getURL(), ...page }
     }
     case 'screenshot': {
       const { id, wc } = tabArg()
@@ -319,7 +326,8 @@ export async function callTool(
     }
     case 'find': {
       const { id, wc } = tabArg()
-      return { matches: findInOutline(await outlineFor(id, wc), String(args['query'])) }
+      const { rest, lines } = linesOf(findInOutline(await outlineFor(id, wc), String(args['query'])), FIND_DEFAULT)
+      return { ...rest, matches: lines }
     }
     case 'console_log':
     case 'network_log': {

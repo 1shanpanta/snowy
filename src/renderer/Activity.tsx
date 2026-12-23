@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
 import type { ActivityEntry } from '../shared/activity'
+import { formatBytes } from '../shared/size'
 
 // The day too, because snowy can stay open for days.
 const TIME = { weekday: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit' } as const
 const NOTES = { card: 'You allowed it', window: 'You allowed it earlier' }
 
-function line({ at, client, tool, target, args, url }: ActivityEntry): string {
+function line({ at, client, tool, target, args, url, bytes }: ActivityEntry): string {
   const site = url && URL.canParse(url) ? new URL(url).host : ''
   return [
     new Date(at).toLocaleString([], TIME),
     client,
     tool.replaceAll('_', ' ') + (target ? ` "${target}"` : ''),
     typeof args['text'] === 'string' ? args['text'] : '',
-    site
+    site,
+    bytes === undefined ? '' : formatBytes(bytes)
   ]
     .filter(Boolean)
     .join(' · ')

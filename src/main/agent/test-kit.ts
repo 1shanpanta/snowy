@@ -66,6 +66,8 @@ export class FakePage extends EventEmitter {
   title = 'Test page'
   fields = new Map<number, FakeField>()
   focused: FakeField | null = null
+  /** The page text before the editable boxes. */
+  text = 'Page text'
   /** What lies on top of every field. */
   cover: object | null = null
   /** Every call that changes the page, with the address it landed on. */
@@ -146,7 +148,9 @@ export class FakePage extends EventEmitter {
         if (expression.includes('getBoundingClientRect')) return { result: { value: this.boxes[sessionId] ?? [] } }
         if (params?.['returnByValue'] === false) return { result: { objectId: 'fields' } }
         const editable = [...this.fields.values()].filter((f) => f.isContentEditable).map((f) => f.text)
-        return { result: { value: ['Page text', ...editable].join('\n') } }
+        const document = { body: { innerText: [this.text, ...editable].join('\n') } }
+        const value: unknown = new Function('document', `return ${String(params?.['expression'])}`)(document)
+        return { result: { value } }
       }
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: String(this.loaderId) } } }
       if (method === 'DOM.resolveNode') return { object: { objectId: String(params?.['backendNodeId']) } }

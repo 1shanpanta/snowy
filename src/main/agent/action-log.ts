@@ -2,7 +2,6 @@ import type { ActivityEntry } from '../../shared/activity'
 import { clip } from '../../shared/clip'
 import type { ToolName } from '../../shared/tools'
 import { plain } from '../plain'
-import type { OutlineEntry } from './outline'
 import type { AgentSession } from './session'
 import type { Host } from './tools'
 
@@ -11,7 +10,7 @@ const KEPT = 1000
 /** An allowlist, so an argument of a new tool is hidden until someone adds it here. */
 const AS_IS = new Set([
   'tabId', 'ref', 'profile', 'deviceId', 'submit', 'errorsOnly', 'name', 'kind', 'key', 'step', 'timeout', 'ms',
-  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'actionId', 'save'
+  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'actionId', 'save', 'offset', 'limit'
 ])
 
 const safe = (text: string, max: number): string => clip(plain(text), max, '...')
@@ -63,8 +62,8 @@ export class ActionLog {
     return ({ approval, error, result }: Outcome): void => {
       const after = address()
       if (tabId !== null && after !== undefined && !error && (tool === 'read_page' || tool === 'find')) {
-        const { outline, matches } = result as { outline?: OutlineEntry[]; matches?: OutlineEntry[] }
-        this.learn(tabId, after, outline ?? matches ?? [], tool === 'find')
+        const { outline, matches } = result as { outline?: string[]; matches?: string[] }
+        this.learn(tabId, after, outline ?? matches ?? [], tool === 'find' || Number(args['offset']) > 0)
       }
       // A link that did not open is named by where it goes, not by the page the tab stays on.
       const url = tool === 'new_tab' || (tool === 'navigate' && error) ? String(args['url']) : (after ?? before)
@@ -80,7 +79,8 @@ export class ActionLog {
         ...(url === undefined ? {} : { url: cleanUrl(url) }),
         ms: Date.now() - at,
         ...(approval ? { approval } : {}),
-        ...(error ? { error: safe(error, 200) } : {})
+        ...(error ? { error: safe(error, 200) } : {}),
+        ...(error || result === undefined ? {} : { bytes: Buffer.byteLength(JSON.stringify(result)) })
       })
     }
   }
@@ -102,11 +102,15 @@ export class ActionLog {
     return this.entries.slice(-count).reverse()
   }
 
-  /** A find adds to what is known of the same page. A read replaces it. */
-  private learn(tabId: string, url: string, outline: OutlineEntry[], add: boolean): void {
+  /** A find or a later page adds to what is known of the same page. A read from the start replaces it. */
+  private learn(tabId: string, url: string, lines: string[], add: boolean): void {
     const old = this.names.get(tabId)
     const byRef = add && old?.url === url ? old.byRef : new Map<number, string>()
-    for (const { ref, name } of outline) if (name) byRef.set(ref, safe(name, 60))
+    for (const line of lines) {
+      // Stops at the tab, so a value is never kept.
+      const [, ref, name] = /^(\d+) \S+ ([^\t]*)/.exec(line) ?? []
+      if (name) byRef.set(Number(ref), safe(name, 60))
+    }
     this.names.set(tabId, { url, byRef })
   }
 }

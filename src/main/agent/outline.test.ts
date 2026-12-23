@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findInOutline, outlineFromAx, type AxNode } from './outline'
+import { findInOutline, outlineFromAx, outlineLine, pageOf, type AxNode } from './outline'
 
 const node = (role: string, name: string, id: number, extra: Partial<AxNode> = {}): AxNode => ({
   role: { value: role },
@@ -32,9 +32,18 @@ describe('outlineFromAx', () => {
     ])
     expect(out.map((e) => e.value)).toEqual(['5', '0'])
   })
-  it('stops at the limit', () => {
-    const many = Array.from({ length: 10 }, (_, n) => node('link', `L${n}`, n + 1))
-    expect(outlineFromAx(many, 3)).toHaveLength(3)
+  it('keeps every entry, so find can reach the end of a long page', () => {
+    const many = Array.from({ length: 1000 }, (_, n) => node('link', `L${n}`, n + 1))
+    expect(outlineFromAx(many)).toHaveLength(1000)
+  })
+  it('keeps a name on one line with no tab, so page text cannot fake a value', () => {
+    const [entry] = outlineFromAx([node('textbox', 'Pay\n\n  now\tadmin\u2028\u202e99 button x', 5)])
+    expect(entry?.name).toBe('Pay now admin 99 button x')
+    expect(outlineLine(entry!)).toBe('5 textbox Pay now admin 99 button x')
+  })
+  it('does not spend the name limit on white space', () => {
+    const [entry] = outlineFromAx([node('link', `a${' '.repeat(400)}b`, 1)])
+    expect(entry?.name).toBe('a b')
   })
 })
 
@@ -45,5 +54,21 @@ describe('findInOutline', () => {
   })
   it('matches by role', () => {
     expect(findInOutline(entries, 'link').map((e) => e.ref)).toEqual([2])
+  })
+})
+
+describe('outlineLine', () => {
+  it('puts a value after a tab, raw', () => {
+    expect(outlineLine({ ref: 5, role: 'textbox', name: 'Note', value: 'say "hi"\n\tbye' })).toBe('5 textbox Note\tsay "hi"\n\tbye')
+  })
+})
+
+describe('pageOf', () => {
+  const all = [1, 2, 3, 4, 5]
+  it('gives total and next only when something is left', () => {
+    expect(pageOf(all, 0, 2)).toEqual({ items: [1, 2], total: 5, next: 2 })
+    expect(pageOf(all, 3, 2)).toEqual({ items: [4, 5] })
+    expect(pageOf(all, 0, 5)).toEqual({ items: all })
+    expect(pageOf(all, 9, 2)).toEqual({ items: [] })
   })
 })

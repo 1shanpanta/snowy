@@ -71,3 +71,89 @@ describe('the step Home shows', () => {
     expect(rig.agents.agents()[0]?.step).toBe('asking you a question')
   })
 })
+
+describe('a long page', () => {
+  type Page = { total?: number; next?: number; outline: string[]; matches: string[]; text: string }
+  /** 500 fields, with the refs 7 to 506. */
+  const longPage = async () => {
+    for (let ref = 8; ref <= 506; ref++) rig.page.add(ref)
+    const live = await rig.agent()
+    const call = async (tool: string, args: object = {}) => {
+      const reply = await live.send(tool, { tabId: 'tab', ...args })
+      if (!reply.ok) throw new Error(reply.error)
+      return reply.result as Page
+    }
+    return call
+  }
+
+  it('gives the outline in pages, with next only when there is more', async () => {
+    const call = await longPage()
+    const first = await call('read_page')
+    expect(first).toMatchObject({ total: 500, next: 400 })
+    expect(first.outline).toHaveLength(400)
+    expect(first.outline[0]).toBe('7 textbox Field 7')
+    const last = await call('read_page', { offset: 400 })
+    expect(last.outline).toHaveLength(100)
+    expect(last).not.toHaveProperty('next')
+    expect(last).not.toHaveProperty('total')
+    const past = await call('read_page', { offset: 900 })
+    expect(past.outline).toEqual([])
+    expect(past).not.toHaveProperty('next')
+  })
+
+  it('finds an entry past 400, and pages the matches', async () => {
+    const call = await longPage()
+    expect(await call('find', { query: 'Field 506' })).toEqual({ matches: ['506 textbox Field 506'] })
+    const found = await call('find', { query: 'field' })
+    expect(found).toMatchObject({ total: 500, next: 100 })
+    expect(found.matches).toHaveLength(100)
+    expect((await call('find', { query: 'field', offset: 450 })).matches).toHaveLength(50)
+  })
+
+  it('clicks a ref from the second page', async () => {
+    const call = await longPage()
+    // A second document, so a ref is no longer the same number as its node.
+    await call('read_page')
+    await call('navigate', { url: 'https://a.test/other' })
+    const [line] = (await call('read_page', { offset: 400 })).outline
+    await call('click', { ref: Number(line!.split(' ')[0]) })
+    expect(rig.page.writes).toMatchObject([{ method: 'Input.dispatchMouseEvent' }])
+  })
+
+  it('keeps a secret hidden on a later page', async () => {
+    const call = await longPage()
+    await call('request_secret', { ref: 450, label: 'PIN' })
+    expect(rig.page.fields.get(450)!.text).toBe('hunter2')
+    const { outline } = await call('read_page', { offset: 400 })
+    expect(outline).toContain('450 textbox Field 450')
+    expect(JSON.stringify(outline)).not.toContain('hunter2')
+  })
+
+  it('fits a whole page of long values in one socket line', async () => {
+    const call = await longPage()
+    for (const field of rig.page.fields.values()) field.text = '"'.repeat(1000)
+    expect((await call('read_page')).outline).toHaveLength(400)
+  })
+
+  it('gives the text in pages that join to the whole text, with an emoji on a cut', async () => {
+    rig.page.text = 'ab\u{1f600}cd\u{1f600}'
+    const call = await longPage()
+    let text = ''
+    let offset: number | undefined = 0
+    while (offset !== undefined) {
+      const page: Page = await call('get_page_text', { offset, limit: 3 })
+      text += page.text
+      offset = page.next
+    }
+    expect(text).toBe(rig.page.text)
+    expect(await call('get_page_text', { limit: 3 })).toMatchObject({ text: 'ab', total: 8, next: 2 })
+    expect(await call('get_page_text', { offset: 99 })).toEqual({ url: rig.page.url, text: '' })
+  })
+
+  it('cuts the text at 20000 characters and says so', async () => {
+    rig.page.text = 'x'.repeat(20_001)
+    const call = await longPage()
+    expect(await call('get_page_text')).toMatchObject({ total: 20_001, next: 20_000 })
+    expect((await call('get_page_text', { offset: 20_000 })).text).toBe('x')
+  })
+})
