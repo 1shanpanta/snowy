@@ -10,6 +10,11 @@ files:
   - assets/icon-512.png
 # No native modules, so there is nothing to rebuild.
 npmRebuild: false
+# Links that snowy can open when the user makes it the default browser.
+protocols:
+  - name: Web address
+    role: Viewer
+    schemes: [http, https]
 mac:
   category: public.app-category.developer-tools
   icon: assets/icon.icns
@@ -24,3 +29,11 @@ mac:
   identity: null
   hardenedRuntime: false
   gatekeeperAssess: false
+  # With http and https, this puts snowy in the list of browsers in System Settings.
+  # Alternate: an install alone never makes snowy the app that opens HTML files.
+  extendInfo:
+    CFBundleDocumentTypes:
+      - CFBundleTypeName: Web page
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+        LSItemContentTypes: [public.html, public.xhtml]

@@ -111,13 +111,14 @@ const agent = (over: object = {}) => ({
 })
 
 /** Starts the app on what is in the data folder. Call it again for a restart. */
-async function start(): Promise<void> {
+async function start(beforeLoad = () => {}): Promise<void> {
   if (fake.windows.length) {
     fake.app.emit('before-quit', { preventDefault: () => undefined })
     resetFake(fake, dir)
   }
   vi.resetModules()
   await import('./index')
+  beforeLoad()
   // Main reads real files before it makes the window, and on a busy computer that takes longer than `settle`.
   while (!main()) await new Promise((resolve) => setImmediate(resolve))
   await settle()
@@ -1795,5 +1796,69 @@ describe('history', () => {
     await clear()
     expect(notices().at(-1)[1]).toContain('Could not clear the history')
     expect(found('.com')).toEqual([B])
+  })
+})
+
+describe('links from other apps', () => {
+  const link = (url: string) => {
+    const event = { preventDefault: vi.fn() }
+    fake.app.emit('open-url', event, url)
+    return event
+  }
+  const front = () => state().tabs.find((tab) => tab.id === state().activeTabId)
+
+  it('opens the link in the space in front, over Home', async () => {
+    putTabs(saved('a', A), saved('w', 'https://w.com/', 'work'))
+    await start()
+    ipc('activate', 'w')
+    ipc('home', true)
+    expect(link(B).preventDefault).toHaveBeenCalled()
+    expect(state().home).toBe(false)
+    expect(front()).toMatchObject({ url: B, profileId: 'work', owner: null })
+  })
+
+  it('keeps a link that starts the app until the window can show it', async () => {
+    putTabs(saved('a', A))
+    await start(() => link(B))
+    expect(state().home).toBe(false)
+    expect(front()?.url).toBe(B)
+    expect(state().tabs).toHaveLength(2)
+  })
+
+  it('takes only a web address as a link, and only an HTML file as a file', async () => {
+    putTabs(saved('a', A))
+    const openFile = (path: string) => fake.app.emit('open-file', { preventDefault: vi.fn() }, path)
+    await start(() => link('file:///etc/hosts'))
+    link('javascript:alert(1)')
+    openFile('/tmp/run.command')
+    expect(state().tabs).toHaveLength(1)
+    expect(state().home).toBe(true)
+    openFile('/tmp/my page.html')
+    expect(front()?.url).toBe('file:///tmp/my%20page.html')
+  })
+
+  it('brings back a minimized window', async () => {
+    await start()
+    main().isMinimized = () => true
+    main().restore = vi.fn()
+    link(B)
+    expect(main().restore).toHaveBeenCalledOnce()
+  })
+
+  it('asks macOS for one scheme at a time, and says so when both are set', async () => {
+    await start()
+    const press = () => menuItem('snowy', 'Set as Default Browser...').click()
+    press()
+    expect(fake.app.defaults).toEqual(['http'])
+    press()
+    expect(fake.app.defaults).toEqual(['http', 'https'])
+    press()
+    expect(fake.app.defaults).toEqual(['http', 'https'])
+    expect(notices().at(-1)[1]).toBe('snowy is your default browser')
+  })
+
+  it('offers it only in the packaged app', async () => {
+    await start()
+    expect(menuItem('snowy', 'Set as Default Browser...').enabled).toBe(false)
   })
 })
