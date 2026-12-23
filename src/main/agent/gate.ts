@@ -5,8 +5,8 @@ const DENY_COOLDOWN_MS = 30_000
 
 /** The connection that asked has gone, so the user gave no answer. */
 export class Unanswered extends ToolError {
-  constructor() {
-    super('The connection closed before the user answered.')
+  constructor(message = 'The connection closed before the user answered.') {
+    super(message)
   }
 }
 

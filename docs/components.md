@@ -38,7 +38,7 @@
 | `action-log.ts` | What each agent did, in memory. Keeps no typed text and no URL query. |
 | `sites.ts` | The lists of guarded and sensitive sites. |
 | `pacer.ts` | Random pause and per-minute limit. |
-| `questions.ts` | The `ask_user` queue. 3 open questions for each client, 30 minute timeout. |
+| `questions.ts` | The `ask_user` and `request_human` queue. 3 open questions for each client. `ask_user` times out after 30 minutes. |
 | `grants.ts` | Grants with hashed keys. |
 | `stops.ts` | Reads what the user stopped before the last quit. |
 | `page-log.ts` | Console messages and requests of each page. An agent reads only those from a time it could use the tab. |
@@ -90,7 +90,7 @@
 - **Tabs:** `list_profiles`, `list_tabs`, `new_tab`, `close_tab`, `navigate`, `read_page`, `get_page_text`, `find`, `screenshot`, `click`, `type`.
 - **Debug:** `console_log`, `network_log`.
 - **Files:** `attached_files`, `read_attachment`, `upload_file`, `last_download`.
-- **The user:** `ask_user`, `request_secret`, `wait_for_signin`, `inbox`, `mention`.
+- **The user:** `ask_user`, `request_human`, `request_secret`, `wait_for_signin`, `inbox`, `mention`.
 - **Recipes:** `recipe_list`, `recipe_get`, `recipe_step`.
 - **Devices:** `device_list`, `device_screenshot`, `device_tap`, `device_swipe`, `device_type`, `device_key`.
 - **Other:** `action_status`.
@@ -107,6 +107,7 @@
 | Cmd+Shift+T | Reopen closed tab |
 | Cmd+Shift+S | Send tab to agent |
 | Cmd+Shift+I | Point at an element and send it |
+| Cmd+Shift+H | Take over a tab, or hand it back |
 | Cmd+Option+R | Record tab, or stop |
 | Ctrl+Cmd+S | Hide or show the sidebar |
 | Cmd+Shift+. | Stop all agents |

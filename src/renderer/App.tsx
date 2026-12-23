@@ -9,6 +9,7 @@ import {
   Folder,
   FolderSearch,
   Globe,
+  Hand,
   House,
   Layers,
   PanelLeft,
@@ -383,6 +384,16 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
         <button className="reopen finder" aria-label="Show in Finder" title="Show in Finder" onClick={() => window.snowy.reveal(filePath)}>
           <FolderSearch size={14} />
           <span className="label">Show in Finder</span>
+        </button>
+      )}
+      {state.control && (
+        <button
+          className={`reopen${state.control === 'user' ? ' on' : ''}`}
+          title={`${state.control === 'user' ? 'Hand back' : 'Take over'} (Cmd+Shift+H)`}
+          onClick={() => window.snowy.toggleTakeover()}
+        >
+          <Hand size={14} />
+          {state.control === 'user' ? 'Hand back' : 'Take over'}
         </button>
       )}
       <RecordButton recording={state.recording} canRecord={active !== undefined && !active.sleeping} />

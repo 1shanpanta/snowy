@@ -34,7 +34,16 @@ const CONNECT_COOLDOWN_MS = 10_000
 const SECRET_COOLDOWN_MS = 30_000
 const MAX_SESSIONS = 32
 /** Tools on a tab whose reply holds nothing of its page, or filters it itself. */
-const UNWATCHED = new Set<ToolName>(['close_tab', 'request_secret', 'console_log', 'network_log'])
+const UNWATCHED = new Set<ToolName>(['close_tab', 'request_secret', 'request_human', 'console_log', 'network_log'])
+const TAKEN = 'The user took over this tab. Nothing was done. Call request_human with only this tabId to wait until they hand it back.'
+
+/** It is Unanswered, so a call on another tab that waits on the same card asks for itself. */
+class TakenOver extends Unanswered {
+  constructor() {
+    super(TAKEN)
+  }
+}
+
 // Refuses '', which stands for a hello with no session id.
 const SESSION_ID = /^[A-Za-z0-9._-]{1,100}$/
 
@@ -44,7 +53,7 @@ const SESSION_ID = /^[A-Za-z0-9._-]{1,100}$/
  */
 function noteRead(read: Set<string>, tool: ToolName, tabUrl: string | undefined, reply?: unknown): void {
   // A navigate replies with the new page only, so the page it leaves was not read.
-  if (tool === 'close_tab' || (tool === 'navigate' && reply === undefined)) return
+  if (tool === 'close_tab' || tool === 'request_human' || (tool === 'navigate' && reply === undefined)) return
   const { url, items = [] } = (reply ?? {}) as { url?: string; items?: { url: string }[] }
   const listed = tool === 'list_tabs' && Array.isArray(reply) ? (reply as { url: string }[]) : items
   const sites = [tabUrl, url, ...listed.map((page) => page.url)].map((page) => {
@@ -64,6 +73,7 @@ function stepText(tool: string, args: Record<string, unknown>): string {
   if (tool === 'ask_user') return 'asking you a question'
   if (tool === 'wait_for_signin') return 'waiting on you: sign in'
   if (tool === 'request_secret') return 'waiting on you: secret'
+  if (tool === 'request_human') return 'waiting on you: help'
   if (tool === 'new_tab' || tool === 'navigate') {
     try {
       return `${tool} ${new URL(String(args['url'])).hostname}`
@@ -215,8 +225,16 @@ export type AgentServer = {
   setShared(client: string, tabId: string, shared: boolean): boolean
   /** The agents that can use this tab now. */
   sharedWith(tabId: string): string[]
-  /** Of those, the agents that are not stopped or paused and still have a grant. */
+  /** Of those, the agents that are not stopped or paused and still have a grant. None while the user has the tab. */
   activeClients(tabId: string): string[]
+  /**
+   * Takes a tab over for the user, or hands it back. No agent can read or act on a taken tab.
+   * False when there is nothing to take, because no agent can use the tab.
+   */
+  setTaken(tabId: string, on: boolean): boolean
+  isTaken(tabId: string): boolean
+  /** Drops what is held for a tab that is gone. */
+  tabClosed(tabId: string): void
   /** Gives one agent a file the user approved. `file.path` must already be a checked real path. */
   attach(client: string, file: { path: string; size: number }): AttachResult
   /** The files attached to one agent. */
@@ -255,6 +273,10 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   const stopped = new Set(deps.stops.clients.filter((client) => known.has(client)))
   const saveStops = () => deps.saveStops({ paused, clients: [...stopped] })
   const inbox = new Inbox()
+  /** The tabs the user has now. Each controller aborts when its tab is handed back. */
+  const taken = new Map<string, AbortController>()
+  /** How often each tab was taken, so a call from before a short takeover does not go on after it. */
+  const takeovers = new Map<string, number>()
   const refs = new TabRefs(deps.firstRef)
   const attachments = new AttachmentStore()
 
@@ -462,11 +484,21 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         return allowed
       }
       let approval: ActivityEntry['approval']
+      const tabId = String((args.data as Record<string, unknown>)['tabId'])
+      // Not for a private tab: the refusal would tell that it exists.
+      const mine = request.tool !== 'request_human' && current.allows(tabId)
+      const takenBefore = takeovers.get(tabId) ?? 0
+      const userTook = (): boolean => mine && (taken.has(tabId) || (takeovers.get(tabId) ?? 0) !== takenBefore)
+      const refuseTaken = (): void => {
+        if (userTook()) throw new TakenOver()
+      }
       const requireWrite: RequireWrite = async (describe, { host, guard }) => {
         // One queue for all ordinary hosts, so a denial cannot be dodged with another host.
         const gate = guard ? gateFor(`site ${guard}`) : gateFor(`act ${host}`, 'act')
         approval = await gate.require(async () => {
+          refuseTaken()
           const what = await describe()
+          refuseTaken()
           const sites = [guard ?? host].filter(Boolean)
           return approve({ what, sites, guard, device: null, from: null, sensitive: null })
         })
@@ -486,9 +518,10 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         const { host, sensitive } = siteFacts(url)
         const site = sensitive?.site ?? host
         // One queue for all hosts, so a denial cannot be dodged with another host.
-        approval = await gateFor(`open ${site}`, 'open').require(() =>
-          approve({ what: url, sites: [site], guard: null, device: null, from, sensitive: sensitive?.kind ?? null })
-        )
+        approval = await gateFor(`open ${site}`, 'open').require(async () => {
+          refuseTaken()
+          return approve({ what: url, sites: [site], guard: null, device: null, from, sensitive: sensitive?.kind ?? null })
+        })
         stillGranted()
       }
       /** Asks before a sensitive site loads, or before a link can carry what the agent read to another site. */
@@ -506,9 +539,11 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         }
         await askOpen(url, from)
       }
-      const askUser = (text: string, options: string[]) => board.ask(current.client, text, options, gone)
+      const askUser = (text: string, options: string[], card?: { tabId: string; timeoutMs: number }) =>
+        board.ask(current.client, text, options, gone, card)
       const askSecret = async (field: SecretField): Promise<string | null> => {
         if (gone.aborted) return null
+        refuseTaken()
         if (state.secretOpen) throw new ToolError('A secret request is already open. Wait for the user.')
         if (Date.now() - state.secretCancelledAt < SECRET_COOLDOWN_MS) {
           throw new ToolError('The user cancelled a moment ago. Try again later.')
@@ -530,17 +565,18 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       const steps = note(current.client)
       steps.push(step)
       deps.onChange()
-      const tabId = String((args.data as Record<string, unknown>)['tabId'])
       const tabUrl = () => (current.allows(tabId) ? deps.host.tabs([tabId])[0]?.url : undefined)
       let result: unknown
       let failure: string | undefined
       let unwatch = (): void => undefined
       try {
+        refuseTaken()
         const url = tabUrl()
         // Awaits only for a card: an await lets the next call move the tab before this one counts it as read.
         // A navigate leaves the page, and requireOpen checks where it goes.
         if (url !== undefined && !cleared(url) && request.tool !== 'close_tab' && request.tool !== 'navigate') {
           await askOpen(url, [])
+          refuseTaken()
         }
         noteRead(state.read, request.tool, tabUrl())
         // The tab can move to a sensitive site and away again while the call runs.
@@ -560,6 +596,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
             stillGranted()
           },
           askUser,
+          refuseTaken,
+          takenSignal: (id) => taken.get(id)?.signal,
           beginWait: () => waits.begin(current.client),
           gone,
           askSecret,
@@ -586,19 +624,30 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           }
         }
         if (request.tool === 'list_tabs') {
-          result = (result as TabInfo[]).map((tab) =>
-            cleared(tab.url) ? tab : { ...tab, url: new URL(tab.url).origin, title: '' }
-          )
+          result = (result as TabInfo[]).map((tab) => {
+            if (taken.has(tab.id)) return { ...tab, url: '', title: '' }
+            return cleared(tab.url) ? tab : { ...tab, url: new URL(tab.url).origin, title: '' }
+          })
+        }
+        const took = userTook()
+        if (took) {
+          if (!write && request.tool !== 'navigate') throw new TakenOver()
+          if (!UNWATCHED.has(request.tool)) result = { hidden: 'The user took over this tab, so its page is not shown. The action ran.' }
         }
         // Both, because the page can move or close while the call runs.
-        if (!hidden) noteRead(state.read, request.tool, tabUrl(), result)
+        if (!hidden && !took) noteRead(state.read, request.tool, tabUrl(), result)
         if (write) Object.assign(write, { state: 'done', result })
       } catch (error) {
-        failure = error instanceof ToolError ? error.message : 'Internal error'
         // A refusal with no cause came before any input. After any other error the input may have landed.
         const refused = error instanceof ToolError && error.cause === undefined
+        // An error can quote the page too, such as the name of what covers an element.
+        let thrown = error
+        if (userTook()) {
+          thrown = write && !refused ? new ToolError('The user took over this tab. The action may have run.', { cause: error }) : new TakenOver()
+        }
+        failure = thrown instanceof ToolError ? thrown.message : 'Internal error'
         if (write) Object.assign(write, { state: refused ? 'failed' : 'unknown', error: failure })
-        throw error
+        throw thrown
       } finally {
         unwatch()
         record({ approval, error: failure, result })
@@ -646,6 +695,27 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
   rmSync(path, { force: true })
   const holders = (tabId: string): string[] =>
     [...clients].filter(([, state]) => tabSets(state).some((set) => set.has(tabId))).map(([client]) => client)
+
+  const activeClients = (tabId: string): string[] =>
+    paused || taken.has(tabId) ? [] : holders(tabId).filter((client) => !stopped.has(client) && deps.grants.live(client))
+
+  function setTaken(tabId: string, on: boolean): boolean {
+    const held = taken.get(tabId)
+    if (on === (held !== undefined)) return true
+    if (held) {
+      taken.delete(tabId)
+      held.abort()
+      for (const question of board.list()) {
+        if (question.tabId === tabId) board.answer(question.id, { kind: 'choice', text: 'Done' })
+      }
+    } else {
+      if (activeClients(tabId).length === 0) return false
+      taken.set(tabId, new AbortController())
+      takeovers.set(tabId, (takeovers.get(tabId) ?? 0) + 1)
+    }
+    deps.onChange()
+    return true
+  }
 
   return new Promise((resolve, reject) => {
     server.once('error', reject)
@@ -736,13 +806,24 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
           if (!grant || !tab || !grant.profiles.includes(tab.profile)) return false
           const state = stateFor(client)
           if (shared) state.shared.add(tabId)
-          else for (const set of tabSets(state)) set.delete(tabId)
+          else {
+            for (const set of tabSets(state)) set.delete(tabId)
+            board.drop(client, tabId)
+          }
           deps.onChange()
           return true
         },
         sharedWith: holders,
-        activeClients: (tabId) =>
-          paused ? [] : holders(tabId).filter((client) => !stopped.has(client) && deps.grants.live(client)),
+        activeClients,
+        setTaken,
+        isTaken: (tabId) => taken.has(tabId),
+        tabClosed(tabId) {
+          // The count stays: a call that still runs must see that the user had the tab.
+          const held = taken.get(tabId)
+          taken.delete(tabId)
+          held?.abort()
+          board.drop(undefined, tabId)
+        },
         attach(client, file) {
           if (!deps.grants.live(client) || paused || stopped.has(client)) return { ok: false, error: `${client} cannot receive files now.` }
           return attachments.add(client, file)
@@ -753,7 +834,13 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
         recipeRuns: () => runs.list(),
         activity: (count) => actions.list(count),
         activityTotal: () => actions.total,
-        answer: (id, reply) => board.answer(id, reply),
+        answer(id, reply) {
+          const tabId = board.list().find((question) => question.id === id)?.tabId
+          if (!board.answer(id, reply)) return false
+          // Only an answer hands a tab back. A timeout, stop or revoke does not.
+          if (tabId !== undefined && !board.list().some((question) => question.tabId === tabId)) setTaken(tabId, false)
+          return true
+        },
         // Close every client first, so quitting never leaves a live handle behind.
         stop() {
           cut()

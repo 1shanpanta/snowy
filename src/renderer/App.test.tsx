@@ -151,6 +151,22 @@ describe('toolbar buttons', () => {
     expect(propsOf(byText(page.container, 'button', 'Point')).disabled).toBe(true)
   })
 
+  it.each([
+    ['agent', 'Take over'],
+    ['user', 'Hand back']
+  ] as const)('with %s in control, shows %s', async (control, label) => {
+    const toggleTakeover = vi.fn()
+    const page = await openApp(appState({ control }))
+    Object.assign(window.snowy, { toggleTakeover })
+    await page.act(() => propsOf(byText(page.container, 'button', label)).onClick(event()))
+    expect(toggleTakeover).toHaveBeenCalled()
+  })
+
+  it('has no take over button with no agent on the tab', async () => {
+    const page = await openApp(appState({}))
+    expect(page.container.textContent).not.toContain('Take over')
+  })
+
   it('Record is off for a sleeping tab, which has no page to record', async () => {
     const page = await openApp(appState({ home: true, tabs: [tab({ sleeping: true })] }))
     expect(propsOf(byClass(page.container, 'record')[0]!).disabled).toBe(true)

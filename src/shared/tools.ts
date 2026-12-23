@@ -117,6 +117,15 @@ export const TOOLS = {
       options: z.array(z.string().min(1).max(80)).max(4).optional()
     }
   },
+  request_human: {
+    description:
+      'Ask the user to do one step in a tab, such as a CAPTCHA, a payment or a choice only they can make. For a login, use wait_for_signin. With instructions, a card shows on snowy Home and this waits until the user presses Done or Decline. With only tabId, it waits until the user hands back a tab they took over. Returns { status: "completed" | "timed_out" | "declined" } and nothing of the page.',
+    input: {
+      tabId,
+      instructions: z.string().min(1).max(500).optional().describe('What the user should do'),
+      timeout: z.number().int().min(1).max(1800).optional().describe('Seconds to wait. Default 600, at most 1800.')
+    }
+  },
   last_download: {
     description:
       'Path of the newest file this agent downloaded, and how many of its downloads are still running. Agent downloads go to Downloads/snowy/<agent>. path is null when none finished.',

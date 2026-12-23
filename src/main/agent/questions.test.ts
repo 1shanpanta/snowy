@@ -68,6 +68,16 @@ describe('QuestionBoard', () => {
     expect(b.list().map((q) => q.client)).toEqual(['theirs'])
   })
 
+  it('takes only a choice for a request on a tab, and drops it by tab', async () => {
+    const { board: b } = board()
+    const pending = b.ask('a', 'Pay', ['Done'], never, { tabId: 't', timeoutMs: 1000 })
+    void b.ask('a', 'other', [], never)
+    expect(b.answer('q1', { kind: 'typed', text: 'Done' })).toBe(false)
+    b.drop(undefined, 't')
+    await expect(pending).resolves.toEqual({ kind: 'none', text: '' })
+    expect(b.list().map((q) => q.id)).toEqual(['q2'])
+  })
+
   it('tells the listener on every change, and answers only once', async () => {
     const { board: b, changes } = board()
     const pending = b.ask('a', 'x', ['ok'], never)
