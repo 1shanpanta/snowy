@@ -107,6 +107,7 @@ The installed app asks GitHub for the latest release every 6 hours. The request 
 - Clicks and typing get a random pause and a limit per minute for each site.
 - Cmd+Q asks first when an agent used snowy in the last 5 minutes.
 - snowy sends the plain Electron user agent. It does not pretend to be Chrome.
+- An agent reads a filled password, one-time code or card field as `[filled]`, and it is black in a screenshot. snowy finds them by the field type and `autocomplete`, so it misses a field that sets neither.
 
 ## Docs
 

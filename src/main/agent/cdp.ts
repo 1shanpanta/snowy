@@ -5,10 +5,11 @@ import { clip } from '../../shared/clip'
 import { plain } from '../plain'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
+import { IS_SECRET_JS, inIsolatedWorld, paintBoxes, secretRefs, watchSecretBoxes, type Box } from './secret-fields'
 import { siteFacts } from './sites'
 import { ToolError } from './tool-error'
 
-type Send = (method: string, params?: object) => Promise<any> // eslint-disable-line @typescript-eslint/no-explicit-any
+export type Send = (method: string, params?: object, sessionId?: string) => Promise<any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /**
  * Every write takes a `confirm` that runs right before the input, inside the CDP slot, and throws when the
@@ -30,7 +31,7 @@ export function withCdp<T>(wc: WebContents, fn: (send: Send) => Promise<T>): Pro
     debuggerApi.attach('1.3')
     emitAgentEvent(wc, { kind: 'busy', on: true })
     try {
-      const send: Send = (method, params) => debuggerApi.sendCommand(method, params)
+      const send: Send = (method, params, sessionId) => debuggerApi.sendCommand(method, params, sessionId)
       return await fn(send)
     } finally {
       if (debuggerApi.isAttached()) debuggerApi.detach()
@@ -57,7 +58,12 @@ export async function readOutline(wc: WebContents): Promise<{ doc: string; entri
     // Before the tree: when the page changes in between, the entries belong to a document that is gone.
     const doc = await readDocument(send, wc)
     const tree = (await send('Accessibility.getFullAXTree')) as { nodes: AxNode[] }
-    return { doc, entries: outlineFromAx(tree.nodes) }
+    // After the tree, so a field that is in it is found.
+    const secret = await secretRefs(send)
+    const entries = outlineFromAx(tree.nodes).map((entry) =>
+      secret.has(entry.ref) && entry.value ? { ...entry, value: '[filled]' } : entry
+    )
+    return { doc, entries }
   })
 }
 
@@ -74,25 +80,18 @@ export async function pageText(wc: WebContents): Promise<string> {
 
 /** Runs in an isolated world, so a page that replaces getSelection cannot change the answer. */
 const SELECTION_JS = `(() => {
-  const field = document.activeElement
-  if (field instanceof HTMLInputElement && field.type === 'password') return ''
-  return String(getSelection())
+  ${IS_SECRET_JS}
+  let field = document.activeElement
+  while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement
+  return isSecret(field) ? '' : String(getSelection())
 })()`
 
-/** The text the user has selected in the page, empty when nothing is. A password field never counts. */
+/** The text the user has selected in the page, empty when nothing is. A secret field never counts. */
 export async function selectedText(wc: WebContents): Promise<string> {
   return withCdp(wc, async (send) => {
     const { frameTree } = (await send('Page.getFrameTree')) as { frameTree: { frame: { id: string } } }
-    const { executionContextId } = (await send('Page.createIsolatedWorld', {
-      frameId: frameTree.frame.id,
-      worldName: 'snowy'
-    })) as { executionContextId: number }
-    const out = await send('Runtime.evaluate', {
-      contextId: executionContextId,
-      expression: SELECTION_JS,
-      returnByValue: true
-    })
-    return String(out.result?.value ?? '')
+    const out = await inIsolatedWorld(send, frameTree.frame.id, SELECTION_JS, true)
+    return String(out.value ?? '')
   })
 }
 
@@ -112,6 +111,47 @@ const noPicture = () =>
     throw new ToolError('The page gave no picture in 10 seconds. Try again.')
   })
 
+const SHOT_TRIES = 3
+
+/** One JPEG of the page, with the secret fields black. The page is never changed, so it cannot see this. */
+async function capture(
+  send: Send,
+  wc: WebContents,
+  scan: () => Promise<Box[]>,
+  quality: number,
+  scale: number
+): Promise<{ data: string; width: number; height: number }> {
+  const viewport = async () => (await send('Page.getLayoutMetrics')) as {
+    visualViewport: { clientWidth: number }
+    cssVisualViewport: { offsetX: number; offsetY: number; pageX: number; pageY: number; clientWidth: number; clientHeight: number }
+  }
+  for (let tries = 0; tries < SHOT_TRIES; tries++) {
+    const view = await viewport()
+    // The clip counts from the top of the document, so it starts where the page is scrolled to.
+    const { pageX: x, pageY: y, clientWidth: width, clientHeight: height } = view.cssVisualViewport
+    // Chromium captures screen pixels, so a retina screen gives a picture twice the reported size.
+    const zoom = wc.getZoomFactor()
+    const density = view.visualViewport.clientWidth / (width * zoom)
+    const before = await scan()
+    const picture = send('Page.captureScreenshot', {
+      format: 'jpeg',
+      quality,
+      fromSurface: true,
+      // The clip does not count the zoom of the tab, but the metrics do.
+      clip: { x: x * zoom, y: y * zoom, width: width * zoom, height: height * zoom, scale: scale / density / zoom }
+    }) as Promise<{ data: string }>
+    const { data } = await Promise.race([picture, noPicture()])
+    const after = await scan()
+    const size = { width: Math.round(width * scale), height: Math.round(height * scale) }
+    if (!before.length && !after.length) return { data, ...size }
+    // A field that moved while the picture was taken could be outside its box.
+    if (JSON.stringify([before, view]) !== JSON.stringify([after, await viewport()])) continue
+    const shown = { left: view.cssVisualViewport.offsetX, top: view.cssVisualViewport.offsetY, width, height }
+    return { data: paintBoxes(data, before, shown, quality), ...size }
+  }
+  throw new ToolError('The page keeps moving, so no screenshot was taken. Try again.')
+}
+
 /**
  * A JPEG of the page as the agent's viewport sees it, shrunk until it fits one socket line.
  * `keepDrawing` makes the window draw until the function it returns runs.
@@ -121,30 +161,16 @@ export async function screenshotPage(
   keepDrawing: () => () => void
 ): Promise<{ image: string; width: number; height: number }> {
   return withCdp(wc, async (send) => {
-    const metrics = (await send('Page.getLayoutMetrics')) as {
-      visualViewport: { clientWidth: number }
-      cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
-    }
-    // The clip counts from the top of the document, so it starts where the page is scrolled to.
-    const { pageX: x, pageY: y, clientWidth: width, clientHeight: height } = metrics.cssVisualViewport
-    // Chromium captures screen pixels, so a retina screen gives a picture twice the reported size.
-    const density = metrics.visualViewport.clientWidth / (width * wc.getZoomFactor())
+    const secrets = watchSecretBoxes(wc, send)
     const stopDrawing = keepDrawing()
     try {
       for (const { quality, scale } of SHOT_STEPS) {
-        const capture = send('Page.captureScreenshot', {
-          format: 'jpeg',
-          quality,
-          fromSurface: true,
-          clip: { x, y, width, height, scale: scale / density }
-        }) as Promise<{ data: string }>
-        const shot = await Promise.race([capture, noPicture()])
-        if (shot.data.length <= MAX_IMAGE_BASE64) {
-          return { image: shot.data, width: Math.round(width * scale), height: Math.round(height * scale) }
-        }
+        const { data, width, height } = await capture(send, wc, secrets.scan, quality, scale)
+        if (data.length <= MAX_IMAGE_BASE64) return { image: data, width, height }
       }
       throw new Error('The screenshot is too large to send')
     } finally {
+      secrets.stop()
       stopDrawing()
     }
   })
