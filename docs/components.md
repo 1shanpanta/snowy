@@ -7,6 +7,7 @@
 | `src/main/index.ts` | App start, window, page views, menu, IPC, wiring. |
 | `src/main/store.ts` | Tab, group and space model. No Electron. |
 | `src/main/spaces.ts` | Reads `spaces.json`. Gives the default space. |
+| `src/main/copy-space.ts` | Copies the logins of one space to a new one. |
 | `src/main/files.ts` | Folder listing and search, with the root check. |
 | `src/main/prompt.ts` | Shows a card and waits for the answer. |
 | `src/main/palette.ts` | The Cmd+K window. |
