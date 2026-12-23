@@ -8,6 +8,7 @@ const resumeAgents = vi.fn()
 const focusPage = vi.fn()
 const findStep = vi.fn()
 const closeFind = vi.fn()
+const moveTab = vi.fn()
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -17,7 +18,7 @@ async function openApp(state: AppState) {
   Object.assign(window, {
     snowy: {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
-      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab
     },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
@@ -189,5 +190,58 @@ describe('find bar', () => {
     expect(byClass(page.container, 'find-count')[0]!.textContent).toBe('No matches')
     await page.act(() => publish(appState({})))
     expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/')
+  })
+})
+
+describe('dragging a tab', () => {
+  const groups = [
+    { id: 'personal-main', profileId: 'personal', name: 'Main' },
+    { id: 'g2', profileId: 'personal', name: 'Agent: bot' }
+  ]
+  const tabs = [...['a', 'b', 'c'].map((id) => tab({ id, title: id })), tab({ id: 'x', title: 'x', groupId: 'g2' })]
+  const drag = (y = 0) =>
+    event({
+      clientY: y,
+      currentTarget: { getBoundingClientRect: () => ({ top: 100, height: 30 }) },
+      dataTransfer: { setData: vi.fn() },
+      preventDefault: vi.fn()
+    })
+  async function open() {
+    const page = await openApp(appState({ groups, tabs }))
+    const slot = (id: string) => byClass(page.container, 'tab-slot').find((node) => node.textContent.includes(id))!
+    const run = async (id: string, name: string, e = drag()) => {
+      await page.act(() => propsOf(slot(id))[name](e))
+      return e
+    }
+    return { slot, run }
+  }
+
+  it('drops above or below the tab under the pointer, and shows the place with a line', async () => {
+    const { slot, run } = await open()
+    await run('a', 'onDragStart')
+    await run('b', 'onDragOver', drag(120))
+    expect(propsOf(slot('b')).className).toBe('tab-slot below')
+    await run('b', 'onDrop')
+    expect(moveTab).toHaveBeenLastCalledWith('a', 'c')
+    await run('c', 'onDragStart')
+    await run('a', 'onDragOver', drag(105))
+    expect(propsOf(slot('a')).className).toBe('tab-slot above')
+    await run('a', 'onDrop')
+    expect(moveTab).toHaveBeenLastCalledWith('c', 'a')
+    await run('a', 'onDragStart')
+    await run('c', 'onDragOver', drag(120))
+    await run('c', 'onDrop')
+    expect(moveTab).toHaveBeenLastCalledWith('a', null)
+    expect(propsOf(slot('c')).className).toBe('tab-slot')
+  })
+
+  it('takes no tab of another group, and gives a web page no title and no address', async () => {
+    const { run } = await open()
+    const start = await run('a', 'onDragStart')
+    expect(start.dataTransfer.setData.mock.calls).toEqual([['application/x-snowy-tab', '']])
+    const over = await run('x', 'onDragOver', drag(105))
+    expect(over.preventDefault).not.toHaveBeenCalled()
+    await run('x', 'onDrop')
+    expect(moveTab).not.toHaveBeenCalled()
   })
 })
