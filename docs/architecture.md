@@ -57,6 +57,12 @@ flowchart LR
 
 A page view covers the window UI below it. When the user hides the sidebar, main moves the page views and the pointer overlay to the left edge. The toolbar then shows the notices, the count of open questions and the Resume button.
 
+## Wallpaper and colors
+
+The window draws one picture, and the sidebar and the toolbar are see-through tiles on it. A page view is a tile too: main places it with the same gaps as `styles.css` and gives it round corners while it is on screen.
+
+A palette has four colors, and `colors.css` makes all others from them. It comes with a wallpaper, from a color scheme, or from the pixels of the user's picture. The lightness is fixed, so text stays readable on any picture. Main makes the copy of the user's picture with `sips`, a program of macOS.
+
 ## Pop-ups
 
 A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
