@@ -41,7 +41,7 @@ import { Downloads } from './downloads'
 import { downloadsRoot } from './downloads-plan'
 import { isInside, listDir, searchFiles } from './files'
 import type { Mention } from '../shared/mentions'
-import { availableCommands, COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
+import { availableCommands, COMMANDS, type CommandName, type PaletteAction, type PaletteMatches } from '../shared/palette'
 import { Inspector } from './inspect'
 import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
@@ -62,6 +62,7 @@ import { recordingsDir } from './recording-plan'
 import { sendToAgent } from './send'
 import { DEFAULT_SPACES, parseSpaces } from './spaces'
 import { SpareTab } from './spare-tab'
+import { Suggestions } from './suggestions'
 import { CLOSED_LIMIT, TabStore } from './store'
 
 /** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
@@ -158,6 +159,7 @@ if (badFiles.includes('spaces.json')) saveSpaces()
 let win: BrowserWindow
 let overlay: Overlay
 const palette = new Palette()
+const suggestions = new Suggestions(() => win, () => paletteOf(look.get()))
 const views = new Map<string, WebContentsView>()
 const lastActive = new Map<string, number>()
 type SleepingHistory = { entries: NavigationEntry[]; index: number }
@@ -622,6 +624,10 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   }
   wc.on('page-title-updated', (_e, title, explicitSet) => named(title, explicitSet))
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
+  // A click in the page takes the keyboard from the address field. A tab behind cannot be clicked.
+  wc.on('focus', () => {
+    if (id === store.activeId && !covered()) suggestions.dismiss()
+  })
   const failed = (code: string, url: string, crashed: boolean) => {
     problems.set(id, { id: ++lastProblem, code, url, crashed })
     layout()
@@ -1133,16 +1139,23 @@ function parsePaletteAction(value: unknown): PaletteAction | null {
   return null
 }
 
+/** The bookmarks and visited pages that match the text, for the command bar and the address field. */
+function matches(query: string): PaletteMatches {
+  const text = query.slice(0, 200)
+  const found = searchBookmarks(bookmarks, text, 4)
+  // Left out before the limit, so an open tab or a bookmark does not take the place of another page.
+  const skip = new Set([...spaceTabs(), ...found].flatMap(({ url }) => historyUrl(url) ?? []))
+  return { bookmarks: found, history: searchHistory(visits, store.activeProfileId(), text, skip, 5) }
+}
+
 function wirePaletteIpc(): void {
   // The command bar asks for matches as the user types. The lists are too big to send in its address.
-  ipcMain.handle('palette:search', (e, query) => {
-    if (!palette.owns(e.sender) || typeof query !== 'string') return { bookmarks: [], history: [] }
-    const text = query.slice(0, 200)
-    const found = searchBookmarks(bookmarks, text, 4)
-    // Left out before the limit, so an open tab or a bookmark does not take the place of another page.
-    const skip = new Set([...spaceTabs(), ...found].flatMap(({ url }) => historyUrl(url) ?? []))
-    return { bookmarks: found, history: searchHistory(visits, store.activeProfileId(), text, skip, 5) }
-  })
+  ipcMain.handle('palette:search', (e, query) =>
+    palette.owns(e.sender) && isStr(query) ? matches(query) : { bookmarks: [], history: [] }
+  )
+  ipcMain.handle('suggestions:search', (e, query) =>
+    fromChrome(e) && isStr(query) ? matches(query) : { bookmarks: [], history: [] }
+  )
   ipcMain.on('palette:close', (e) => {
     if (palette.owns(e.sender)) palette.close()
   })
@@ -1855,6 +1868,10 @@ function createWindow(): void {
   overlay = new Overlay(win)
   win.on('move', placeOverlay)
   win.on('hide', placeOverlay)
+  win.on('move', () => suggestions.place())
+  win.on('hide', () => suggestions.dismiss())
+  win.on('blur', () => suggestions.dismiss())
+  win.on('minimize', () => suggestions.dismiss())
   win.on('show', placeOverlay)
   setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
   onAgentEvent((wcId, event) => {

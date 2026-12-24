@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { SuggestionEvent } from '../shared/suggestions'
 import type { AppState, SnowyApi } from '../shared/types'
 import { devicesApi, listen } from './devices'
 
@@ -73,6 +74,10 @@ const api: SnowyApi = {
   find: (text) => ipcRenderer.send('find', text),
   findStep: (forward) => ipcRenderer.send('find-step', forward),
   closeFind: () => ipcRenderer.send('find-close'),
+  suggest: (query) => ipcRenderer.invoke('suggestions:search', query),
+  showSuggestions: (rows, selected, anchor) => ipcRenderer.send('suggestions:show', rows, selected, anchor),
+  hideSuggestions: () => ipcRenderer.send('suggestions:hide'),
+  onSuggestion: (cb) => listen<SuggestionEvent>('suggestions:event', cb),
   onNotice(cb) {
     const remove = listen<string>('notice', cb)
     ipcRenderer.off('notice', keepEarly)

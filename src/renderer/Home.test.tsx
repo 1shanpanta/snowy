@@ -7,13 +7,13 @@ const agent = (client: string): AgentInfo => ({
   client, profiles: ['personal'], connected: false, sessions: 0, step: null, tabs: 0, lastAt: 0, stopped: false, waiting: null, inbox: 0
 })
 const props = (agents: AgentInfo[]) => ({
-  state: { profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'g', profileId: 'personal', name: 'Main' }], activeProfileId: 'personal', questions: [], mentions: [], recipeRuns: [], agents } as unknown as AppState,
+  state: { profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'g', profileId: 'personal', name: 'Main' }], activeProfileId: 'personal', tabs: [], questions: [], mentions: [], recipeRuns: [], agents } as unknown as AppState,
   drafts: {},
   onDrafts: () => undefined
 })
 
 describe('Home', () => {
-  beforeEach(() => void Object.assign(window, { snowy: { commandState: async () => ({ kind: 'ready' }) } }))
+  beforeEach(() => void Object.assign(window, { snowy: { commandState: async () => ({ kind: 'ready' }), suggest: async () => ({ bookmarks: [], history: [] }) } }))
 
   it('counts the sessions of an agent only above one', async () => {
     const page = await mount(<Home {...props([{ ...agent('codex'), sessions: 1 }])} />)

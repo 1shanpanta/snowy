@@ -11,6 +11,7 @@
 | `src/main/files.ts` | Folder listing and search, with the root check. |
 | `src/main/prompt.ts` | Shows a card and waits for the answer. |
 | `src/main/palette.ts` | The Cmd+K window. |
+| `src/main/suggestions.ts` | The window of the list under the address field, its place and its messages. |
 | `src/main/overlay.ts` | The agent pointer window. |
 | `window-page.ts` | The web preferences and the page load that snowy's small windows share. |
 | `persist.ts` | Saves and restores the user's tabs. Saves a file after a quiet period. Sets a damaged file aside. |
@@ -66,7 +67,8 @@
 | `tools.ts` | The tool list with its zod schemas. |
 | `args.ts` | Turns `key=value` words into tool arguments. |
 | `socket.ts` | Socket path and the line splitter. |
-| `palette.ts` | Command bar results and bangs. |
+| `palette.ts` | Command bar results and bangs. The address field uses the same matching. |
+| `suggestions.ts` | The types of the list under the address field. |
 | `look.ts` | The wallpapers and color schemes, and the palette of a picture. |
 | `history.ts` | Which visited pages are kept, and the search in them. |
 | `image.ts` | Splits the image off a tool result. |
@@ -96,6 +98,7 @@
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
 | `Palette.tsx` | The command bar. |
+| `useSuggestions.ts`, `SuggestionList.tsx` | The lines under an address field, for the toolbar and Home. `suggestions-main.tsx` draws them in their own window. |
 | `overlay-main.ts` | Draws the agent cursor, ripple and glow. |
 | `state.ts` | Holds the latest `AppState` for React. |
 

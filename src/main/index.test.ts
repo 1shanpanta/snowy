@@ -1693,6 +1693,134 @@ describe('find in page', () => {
   })
 })
 
+describe('the list under the address field', () => {
+  const rows = [{ id: 'typed', label: 'Search for "b"', hint: 'Search', icon: 'search' }]
+  const anchor = { x: 340, y: 46, width: 500 }
+  const popup = () => fake.windows.find((window) => window.file.endsWith('suggestions.html'))
+  const fromList = (channel: string, ...args: unknown[]) => fake.ipc.get(channel)!({ sender: popup().webContents }, ...args)
+  const events = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'suggestions:event').map(([, event]: [string, unknown]) => event)
+  const listData = () => popup().webContents.sent.filter(([channel]: [string]) => channel === 'suggestions:data').map(([, data]: [string, any]) => data)
+
+  async function shownList() {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('suggestions:show', rows, 0, anchor)
+    await settle()
+    fromList('suggestions:drawn', 100)
+  }
+
+  it('gives the window UI the matches of the space in front, and no other page', async () => {
+    put('bookmarks.json', { version: 1, bookmarks: [{ title: 'Bee', url: B, folder: [] }] })
+    put('history.json', {
+      version: 1,
+      history: [
+        { url: 'https://c.com/bee', title: 'Bee log', profileId: 'personal' },
+        { url: 'https://d.com/bee', title: 'Bee at work', profileId: 'work' }
+      ]
+    })
+    await start()
+    const found = await ipc('suggestions:search', 'bee')
+    expect(found.bookmarks.map((bookmark: { url: string }) => bookmark.url)).toEqual([B])
+    expect(found.history.map((visit: { url: string }) => visit.url)).toEqual(['https://c.com/bee'])
+    const id = host().newTab('personal', A, 'bot')!
+    const sender = viewOn(A).webContents
+    expect(id).toBeTruthy()
+    expect(await fake.ipc.get('suggestions:search')!({ sender }, 'bee')).toEqual({ bookmarks: [], history: [] })
+  })
+
+  it('is a window that cannot take focus, gets its lines by message and shows once they are drawn', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('suggestions:show', rows, 0, anchor)
+    await settle()
+    expect(popup().options).toMatchObject({ focusable: false, show: false, parent: main() })
+    expect(popup().query).toBeUndefined()
+    expect(popup().visible).toBe(false)
+    expect(listData().at(-1)).toMatchObject({ rows, selected: 0 })
+    fromList('suggestions:drawn', 100)
+    expect(popup().visible).toBe(true)
+    expect(popup().bounds).toEqual({ x: 330, y: 44, width: 520, height: 100 })
+    expect(popup().webContents.focused).toBe(0)
+  })
+
+  it('keeps one window, and empties it before it hides', async () => {
+    await shownList()
+    const first = popup()
+    ipc('suggestions:hide')
+    expect(first.visible).toBe(false)
+    expect(listData().at(-1).rows).toEqual([])
+    ipc('suggestions:show', rows, 0, anchor)
+    expect(popup().visible).toBe(false)
+    fromList('suggestions:drawn', 100)
+    expect(popup()).toBe(first)
+    expect(first.visible).toBe(true)
+    expect(fake.windows.filter((window) => window.file.endsWith('suggestions.html'))).toHaveLength(1)
+  })
+
+  it('stays closed when the field closed it before it was drawn', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('suggestions:show', rows, 0, anchor)
+    await settle()
+    ipc('suggestions:hide')
+    fromList('suggestions:drawn', 100)
+    expect(popup().visible).toBe(false)
+  })
+
+  it('stays inside a narrow window and above its bottom edge', async () => {
+    await shownList()
+    ipc('suggestions:show', rows, 0, { x: 1100, y: 46, width: 100 })
+    fromList('suggestions:drawn', 2000)
+    expect(popup().bounds).toEqual({ x: 840, y: 44, width: 440, height: 756 })
+  })
+
+  it.each([
+    ['a click in the page', () => viewOn(A).webContents.emit('focus')],
+    ['the window losing the keyboard', () => main().emit('blur')],
+    ['the window hiding', () => main().emit('hide')]
+  ])('closes on %s, and tells the field', async (_name, happens) => {
+    await shownList()
+    happens()
+    expect(popup().visible).toBe(false)
+    expect(events()).toEqual([{ type: 'closed' }])
+  })
+
+  it('stays open when the page of an agent tab behind takes its own focus', async () => {
+    await shownList()
+    host().newTab('personal', B, 'bot')
+    viewOn(B).webContents.emit('focus')
+    expect(popup().visible).toBe(true)
+  })
+
+  it('passes on the pointer and a click of the list, and nothing from another page', async () => {
+    await shownList()
+    const sender = viewOn(A).webContents
+    fake.ipc.get('suggestions:pick')!({ sender }, 'typed', false)
+    fake.ipc.get('suggestions:hide')!({ sender })
+    fromList('suggestions:pick', 1, false)
+    expect(events()).toEqual([])
+    expect(popup().visible).toBe(true)
+    fromList('suggestions:hover', 'tab:a')
+    fromList('suggestions:pick', 'typed', true)
+    expect(events()).toEqual([
+      { type: 'hover', id: 'tab:a' },
+      { type: 'pick', id: 'typed', newTab: true }
+    ])
+  })
+
+  it('takes no list from a web page, and none that is not a list of lines', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    fake.ipc.get('suggestions:show')!({ sender: viewOn(A).webContents }, rows, 0, anchor)
+    ipc('suggestions:show', [{ label: 'x' }], 0, anchor)
+    ipc('suggestions:show', rows, 0, { x: 1, y: 2 })
+    await settle()
+    expect(popup()).toBeUndefined()
+  })
+})
+
 describe('tab and address shortcuts', () => {
   const press = (label: string) => menuItem('Go', label).click()
 

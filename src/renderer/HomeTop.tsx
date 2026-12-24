@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Search } from 'lucide-react'
+import type { Tab } from '../shared/types'
 import { googleSearch } from '../shared/url'
 import { composing } from './ime'
+import SuggestionList from './SuggestionList'
+import { useSuggestions } from './useSuggestions'
 
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -22,12 +25,19 @@ function Clock() {
 }
 
 /** The clock, and a field that opens what the user types in a new tab of the current space. */
-export default function HomeTop({ profileId, groupId }: { profileId: string; groupId: string }) {
+export default function HomeTop({ profileId, groupId, tabs }: { profileId: string; groupId: string; tabs: Tab[] }) {
   const [text, setText] = useState('')
+  const [listed, setListed] = useState(false)
+  const list = useSuggestions(listed ? text : '', tabs.filter((tab) => tab.profileId === profileId))
   const open = (input: string) => window.snowy.open(input, profileId, groupId, false)
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim()) open(text)
+  }
+  const take = (id: string) => {
+    const action = list.items[list.indexOf(id)]?.action
+    if (action?.type === 'activate') window.snowy.activate(action.tabId)
+    else if (action?.type === 'open') open(action.input)
   }
   return (
     <>
@@ -39,14 +49,26 @@ export default function HomeTop({ profileId, groupId }: { profileId: string; gro
           spellCheck={false}
           aria-label="Search or enter address"
           placeholder="Search or enter address"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            setListed(true)
+            list.select(null)
+          }}
+          onBlur={() => setListed(false)}
           onKeyDown={(e) => {
+            if (composing(e)) return
+            const shown = list.items.length > 0
             // The same as in the toolbar: Shift+Enter searches Google.
-            if (e.key !== 'Enter' || !e.shiftKey || composing(e) || !text.trim()) return
+            if (e.key === 'Enter' && e.shiftKey && text.trim()) open(googleSearch(text))
+            else if (e.key === 'Enter' && list.pick > 0) take(list.items[list.pick]!.id)
+            else if (shown && e.key === 'ArrowDown') list.step(1)
+            else if (shown && e.key === 'ArrowUp') list.step(-1)
+            else if (shown && e.key === 'Escape') setListed(false)
+            else return
             e.preventDefault()
-            open(googleSearch(text))
           }}
         />
+        {list.rows.length > 0 && <SuggestionList rows={list.rows} selected={list.pick} onHover={list.select} onPick={take} />}
       </form>
     </>
   )

@@ -2,8 +2,10 @@ import type { ActivityEntry } from './activity'
 import type { Bookmark } from './bookmarks'
 import type { Look } from './look'
 import type { Mention } from './mentions'
+import type { PaletteMatches } from './palette'
 import type { RecipeRun } from './recipes'
 import type { Recording } from './recording'
+import type { SuggestionAnchor, SuggestionEvent, SuggestionRow } from './suggestions'
 import type { UpdateInfo } from './update'
 
 export type Profile = { id: string; name: string }
@@ -232,6 +234,12 @@ export type SnowyApi = {
   find(text: string): void
   findStep(forward: boolean): void
   closeFind(): void
+  /** The bookmarks and visited pages of the space in front that match the text of the address field. */
+  suggest(query: string): Promise<PaletteMatches>
+  /** Draws the list under the address field, or draws it again. */
+  showSuggestions(rows: SuggestionRow[], selected: number, anchor: SuggestionAnchor): void
+  hideSuggestions(): void
+  onSuggestion(cb: (event: SuggestionEvent) => void): () => void
   /** Short confirmations from main, such as "Sent to claude-code". */
   onNotice(cb: (text: string) => void): () => void
 }
