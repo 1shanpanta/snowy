@@ -158,7 +158,8 @@ export class Downloads {
     if (chosen === null) return
     // A lost network or a full disk only interrupts a download that can resume, and nothing here resumes it.
     item.on('updated', (_e, state) => {
-      if (state === 'interrupted' && item.canResume()) item.cancel()
+      // Chromium reports a failed check for a cancel inside this event.
+      if (state === 'interrupted' && item.canResume()) setImmediate(() => item.cancel())
     })
   }
 

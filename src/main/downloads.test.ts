@@ -88,13 +88,17 @@ it("does not give a save that never started to another page's download", () => {
   expect(relative(dir, begin(url, 'cat.png', {}))).toBe(join('snowy', 'claude-code', 'cat.png'))
 })
 
-it('cancels a save from a save box that stopped, and says so once', () => {
+it('cancels a save from a save box that stopped, and says so once', async () => {
   const { wc, begin, downloads, items, onChange } = setup(null)
   downloads.saveTo(wc as never, 'https://a.test/a', join(dir, 'a.pdf'))
   begin('https://a.test/a', 'a.pdf')
   items[0]!.emit('updated', {}, 'progressing')
+  await new Promise(setImmediate)
   expect(items[0]!.cancel).not.toHaveBeenCalled()
   items[0]!.emit('updated', {}, 'interrupted')
+  // Chromium does not allow a cancel inside its own event.
+  expect(items[0]!.cancel).not.toHaveBeenCalled()
+  await new Promise(setImmediate)
   expect(items[0]!.cancel).toHaveBeenCalledTimes(1)
   expect(downloads.toast()).toMatchObject({ name: 'a.pdf', ok: false, page: true })
   expect(onChange).toHaveBeenCalledTimes(1)
