@@ -141,11 +141,14 @@ let visits = parseSavedHistory(readSaved(historyFile(), 'history', badFile('hist
 const historyError = (error: unknown) => console.error('snowy: history file', error)
 const historySaver = createSaver(historyFile(), () => JSON.stringify({ version: 1, history: visits }), 5000, historyError)
 
-/** For history the user removed, so it is gone from the disk at once. A failed write throws. */
-function writeHistoryNow(): void {
+/**
+ * For history the user removed, so it is gone from the disk at once. A failed write throws. A file that
+ * was set aside holds history too, but it is the only copy of what could not be read, so it goes only
+ * with `dropBad`.
+ */
+function writeHistoryNow(dropBad: boolean): void {
   historySaver.save()
-  // A file that was set aside holds history too.
-  rmSync(`${historyFile()}.bad`, { force: true })
+  if (dropBad) rmSync(`${historyFile()}.bad`, { force: true })
 }
 
 /** Tells the History view to read again. The message carries no history. */
@@ -159,11 +162,11 @@ function setVisits(next: Visit[]): void {
 }
 
 /** Removes visits from the list and the file at once. A failed write keeps them, and says so. */
-function removeVisits(gone: (visit: Visit) => boolean): void {
+function removeVisits(gone: (visit: Visit) => boolean, dropBad = false): void {
   const kept = visits
   setVisits(visits.filter((visit) => !gone(visit)))
   try {
-    writeHistoryNow()
+    writeHistoryNow(dropBad)
   } catch (error) {
     setVisits(kept)
     historySaver.schedule()
@@ -1231,7 +1234,7 @@ async function confirmDelete(message: string, detail: string): Promise<boolean> 
 }
 
 async function clearHistory(): Promise<void> {
-  if (await confirmDelete('Clear the history?', 'The visited pages of all spaces are removed.')) removeVisits(() => true)
+  if (await confirmDelete('Clear the history?', 'The visited pages of all spaces are removed.')) removeVisits(() => true, true)
 }
 
 /** Shows the History view. The sidebar comes back if it is hidden, and takes the keyboard. */
@@ -1261,7 +1264,7 @@ async function deleteSpace(id: string): Promise<void> {
   setVisits(visits.filter((visit) => visit.profileId !== id))
   // Before saveSpaces, so a crash between the two leaves no history of a space that is gone.
   try {
-    writeHistoryNow()
+    writeHistoryNow(true)
   } catch (error) {
     historyError(error)
     historySaver.schedule()

@@ -2081,12 +2081,12 @@ describe('history', () => {
       expect(urls()).toEqual([B])
     })
 
-    it('removes one page of one space from the file at once, with the file that was set aside', async () => {
+    it('removes one page of one space from the file at once, and keeps the file that was set aside', async () => {
       await atNoon()
       put('history.json.bad', 'old')
       ipc('history:remove', 'personal', C)
       expect(onDisk().map((entry) => entry.url)).toEqual([B, D, `${D}old`, `${B}work`])
-      expect(existsSync(file('history.json.bad'))).toBe(false)
+      expect(readFileSync(file('history.json.bad'), 'utf8')).toBe('old')
       expect(urls()).toEqual([B, D, `${D}old`])
     })
 
@@ -2104,7 +2104,9 @@ describe('history', () => {
       ['All history of this space...', []]
     ])('%s removes that time from this space only', async (label, left) => {
       await atNoon()
+      put('history.json.bad', 'old')
       await clearRange(label)
+      expect(existsSync(file('history.json.bad'))).toBe(true)
       expect(urls()).toEqual(left)
       expect(onDisk().map((entry) => entry.url)).toEqual([...left, `${B}work`])
       expect(fake.boxes.at(-1).detail).toContain('Other spaces keep their history')
