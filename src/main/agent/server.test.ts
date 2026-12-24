@@ -893,6 +893,20 @@ describe('taking over a tab', () => {
     expect(agents.questions()).toEqual([])
   })
 
+  it('gives no reply the name and password of the address', async () => {
+    const live = await twoTabs()
+    page.url = 'https://ada:fake-pass@a.test/form'
+    const replies = []
+    for (const tool of ['read_page', 'get_page_text', 'screenshot', 'wait_for_signin']) {
+      replies.push(await live.send(tool, { tabId: 'one' }))
+    }
+    replies.push(await live.send('find', { tabId: 'one', query: 'Field' }))
+    replies.push(await live.send('click', { tabId: 'one', ref: 7 }))
+    replies.push(await live.send('navigate', { tabId: 'one', url: 'https://ada:fake-pass@a.test/next' }))
+    expect(replies.filter((reply) => !reply.ok)).toEqual([])
+    expect(JSON.stringify(replies)).not.toContain('fake-pass')
+  })
+
   it('logs nothing of the page for the agent while the user has the tab', async () => {
     const live = await twoTabs()
     rig.logs.watch(page.wc, () => agents.activeClients('one'))

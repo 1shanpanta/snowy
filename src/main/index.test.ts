@@ -1801,6 +1801,79 @@ describe('a page that did not load', () => {
   })
 })
 
+describe('an address with a name and password', () => {
+  const FULL = 'http://ada:fake-pass@a.test/staging'
+  const CLEAN = 'http://a.test/staging'
+  const onDisk = () => readFileSync(file('tabs.json'), 'utf8')
+  /** All that the window and the disk hold, after the saver's delay. */
+  const kept = () => {
+    vi.advanceTimersByTime(2000)
+    return JSON.stringify([state(), main().webContents.sent, onDisk(), host().tabs(state().tabs.map((tab) => tab.id))])
+  }
+  async function opened(): Promise<any> {
+    putTabs(saved('b', B))
+    await start()
+    ipc('open', FULL, 'personal', 'personal-main', false)
+    await settle()
+    return viewOn(FULL)!.webContents
+  }
+
+  it('loads the page with them, and keeps them out of the state and tabs.json', async () => {
+    const page = await opened()
+    expect(page.loaded).toEqual([FULL])
+    page.emit('did-navigate', {}, FULL, 200)
+    expect(state().tabs.at(-1)?.url).toBe(CLEAN)
+    expect(kept()).not.toContain('fake-pass')
+  })
+
+  it('takes them from the address bar of a tab that is open', async () => {
+    putTabs(saved('b', B))
+    await start()
+    ipc('activate', 'b')
+    ipc('navigate', 'b', FULL)
+    const page = viewOn(FULL)!.webContents
+    page.emit('did-navigate', {}, FULL, 200)
+    expect(kept()).not.toContain('fake-pass')
+  })
+
+  it('keeps them out of the problem of a page that did not load', async () => {
+    const page = await opened()
+    page.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', FULL, true)
+    expect(state().problem?.url).toBe(CLEAN)
+    expect(kept()).not.toContain('fake-pass')
+  })
+
+  it('wakes a sleeping tab with the history Chromium had, so it stays signed in', async () => {
+    const page = await opened()
+    page.emit('did-navigate', {}, FULL, 200)
+    const id = state().activeTabId
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(page.destroyed).toBe(true)
+    ipc('activate', id)
+    await settle()
+    expect(fake.views.at(-1).webContents.loaded).toEqual([FULL])
+    expect(kept()).not.toContain('fake-pass')
+  })
+
+  it('reopens a closed tab without them', async () => {
+    await opened()
+    ipc('close', state().activeTabId)
+    ipc('reopen', 'personal', 1)
+    await settle()
+    expect(fake.views.at(-1).webContents.loaded).toEqual([CLEAN])
+  })
+
+  it('drops them from a tabs.json that has them, at a restart', async () => {
+    putTabs(saved('a', FULL))
+    await start()
+    ipc('activate', 'a')
+    await settle()
+    expect(viewOn(CLEAN)!.webContents.loaded).toEqual([CLEAN])
+    expect(kept()).not.toContain('fake-pass')
+  })
+})
+
 describe('history', () => {
   const C = 'https://c.com/'
   const visit = (url: string, profileId = 'personal') => ({ url, title: '', profileId })

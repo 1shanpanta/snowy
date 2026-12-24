@@ -1,4 +1,5 @@
 import { cut } from './bookmarks'
+import { withoutLogin } from './url'
 
 /** One page the user visited in one space. */
 export type Visit = { url: string; title: string; profileId: string }
@@ -21,14 +22,12 @@ function secret(names: Iterable<string>): boolean {
 export function historyUrl(url: string): string | null {
   let parsed: URL
   try {
-    parsed = new URL(url)
+    parsed = new URL(withoutLogin(url))
   } catch {
     return null
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
   if (secret(parsed.searchParams.keys())) return null
-  parsed.username = ''
-  parsed.password = ''
   // A route names a page. Any other fragment is a place in one, or data such as a token.
   const route = /^#[/!]/.test(parsed.hash)
   if (!route || secret(Array.from(parsed.hash.matchAll(/([^#!/?&=]+)=/g), (match) => match[1]!))) parsed.hash = ''

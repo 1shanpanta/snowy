@@ -3,6 +3,7 @@ import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { clip } from '../../shared/clip'
 import { TEXT_MAX } from '../../shared/tools'
+import { withoutLogin } from '../../shared/url'
 import { plain } from '../plain'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
@@ -327,7 +328,7 @@ export async function pageState(
 ): Promise<{ url: string; title: string; outlineHash: string }> {
   const outline = hide((await readOutline(wc)).entries)
   const outlineHash = createHash('sha1').update(JSON.stringify(outline)).digest('hex').slice(0, 8)
-  return { url: wc.getURL(), title: wc.getTitle(), outlineHash }
+  return { url: withoutLogin(wc.getURL()), title: wc.getTitle(), outlineHash }
 }
 
 /** A handle on the element behind a node id. The debugger refuses an id that is no longer in the page. */

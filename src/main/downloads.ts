@@ -2,6 +2,7 @@ import { Menu, type BrowserWindow, type DownloadItem, type Session, type WebCont
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { DownloadToast } from '../shared/types'
+import { withoutLogin } from '../shared/url'
 import {
   AgentDownloads,
   downloadFolder,
@@ -123,7 +124,7 @@ export class Downloads {
 
   private writeSource(file: string, url: string): void {
     try {
-      writeFileSync(sidecarPath(file), url)
+      writeFileSync(sidecarPath(file), withoutLogin(url))
     } catch (error) {
       console.error('source file failed', error)
     }

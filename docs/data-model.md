@@ -68,6 +68,8 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 
 When `spaces.json`, `tabs.json`, `bookmarks.json` or `history.json` cannot be read, snowy renames it to `<name>.bad` and shows a notice. Clear History and Delete space remove `history.json.bad`.
 
+An address such as `http://name:password@host/` loads with its name and password, and no tab keeps them. The tab state, `tabs.json`, closed tabs and agent replies hold the address without them. A reload and a wake from sleep stay signed in, because Chromium keeps the full address in the memory of the page. After a restart the site asks again.
+
 ## Agent state in memory
 
 For each client the server keeps:
