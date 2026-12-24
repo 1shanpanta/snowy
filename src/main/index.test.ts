@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -2081,6 +2081,19 @@ describe('open a file, save a page and view its source', () => {
   it('says so when the page could not be written', async () => {
     await shown()
     fake.savePath = file('missing/plan.html')
+    await offered()
+    expect(state().toast).toMatchObject({ ok: false, page: true })
+  })
+
+  it('does not take the old file for a new save when the page could not be written over it', async () => {
+    const page = await shown()
+    fake.savePath = file('plan.html')
+    writeFileSync(fake.savePath, 'old')
+    utimesSync(fake.savePath, 0, 0)
+    await offered()
+    expect(state().toast).toMatchObject({ ok: true, page: true })
+    // Chromium resolves and leaves the file as it was.
+    page.savePage = async () => {}
     await offered()
     expect(state().toast).toMatchObject({ ok: false, page: true })
   })

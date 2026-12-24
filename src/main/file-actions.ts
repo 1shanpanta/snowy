@@ -1,5 +1,5 @@
 import { dialog, shell, type BrowserWindow, type WebContents } from 'electron'
-import { existsSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { clip } from '../shared/clip'
 import { opensInTab } from '../shared/filetype'
@@ -55,6 +55,12 @@ function fileName(type: string, title: string, url: string): string {
   return safeFileName((clip(basename(last, extname(last)), MAX_STEM) || 'download') + ext)
 }
 
+/** Changes when the file is written again. Null without a file. */
+function stamp(path: string): string | null {
+  const stats = statSync(path, { throwIfNoEntry: false })
+  return stats ? `${stats.ino} ${stats.mtimeMs}` : null
+}
+
 /** Open File, Save Page As and View Source. All three work only while a page is on screen. */
 export class FileActions {
   constructor(private deps: FileActionDeps) {}
@@ -90,9 +96,12 @@ export class FileActions {
       // The box can stay open long enough for the tab to move on, and its name belongs to the old page.
       if (wc.isDestroyed() || wc.getURL() !== shown) return this.deps.notify('The page changed, so nothing was saved')
       if (!PAGE_TYPES.has(type)) return this.deps.downloads.saveTo(wc, url, filePath)
-      // Chromium resolves also when it could not write the file.
+      // Chromium resolves also when it could not write the file, and an older file can be there.
+      // A temporary name is no way out: the page refers to its _files folder by name.
+      const before = stamp(filePath)
       await wc.savePage(filePath, 'HTMLComplete')
-      this.deps.downloads.announcePage(filePath, existsSync(filePath))
+      const after = stamp(filePath)
+      this.deps.downloads.announcePage(filePath, after !== null && after !== before)
     } catch (error) {
       console.error('snowy: save page', error)
       this.deps.notify('Could not save the page')
