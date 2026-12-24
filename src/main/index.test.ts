@@ -1660,6 +1660,20 @@ describe('the site in the address field', () => {
     expect(loads.mock.calls).toEqual([['https://shop.a.co.uk/']])
   })
 
+  it('after a delete, reloads each tab that shows the site now, not the page the question started on', async () => {
+    const page = await userPage()
+    ipc('open', `${A}two`, 'personal', 'personal-main', false)
+    const second = viewOn(`${A}two`).webContents
+    load(second, `${A}two`)
+    ipc('activate', 'a')
+    const loads = [page, second].map((wc) => vi.spyOn(wc, 'loadURL'))
+    deleteItem().click()
+    // The page moves while the question is open.
+    load(page, B)
+    await settle()
+    expect(loads.map((spy) => spy.mock.calls)).toEqual([[], [[`${A}two`]]])
+  })
+
   it('deletes nothing after Cancel', async () => {
     const page = await userPage()
     page.session.jar.push({ name: 'sid', domain: 'a.com', path: '/' })

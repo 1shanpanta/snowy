@@ -130,7 +130,7 @@ export class SiteInfo {
       const host = shortHost(new URL(address).hostname)
       items.push(
         { type: 'separator' },
-        { label: `Delete cookies and data of ${host}...`, click: () => void this.deleteData(wc, profileId, address) }
+        { label: `Delete cookies and data of ${host}...`, click: () => void this.deleteData(wc.session, profileId, address) }
       )
     }
     Menu.buildFromTemplate(items).popup({ window: this.deps.window(), x, y })
@@ -149,8 +149,7 @@ export class SiteInfo {
    * Removes the storage of the page's origin and every cookie its host receives. A cookie cannot be set on a
    * public suffix such as `.co.uk`, so a domain above the host is never wider than one owner.
    */
-  private async deleteData(wc: WebContents, profileId: string, address: string): Promise<void> {
-    const { session } = wc
+  private async deleteData(session: Session, profileId: string, address: string): Promise<void> {
     const { hostname, origin } = new URL(address)
     const host = shortHost(hostname)
     try {
@@ -163,8 +162,8 @@ export class SiteInfo {
       // Through this host, so a cookie of the same name that only a parent host receives stays.
       for (const { name, path } of await cookiesOf(session, hostname)) await session.cookies.remove(`https://${hostname}${path}`, name)
       await session.cookies.flushStore()
-      const page = this.committed.get(wc)
-      if (!wc.isDestroyed() && page !== undefined) loadAgain(wc, page)
+      // Every open page of the site, so none writes its data back from memory.
+      this.reloadSite(session, siteOf(address))
     } catch (error) {
       this.deps.notify(`Could not delete the data: ${(error as Error).message}`)
     }
