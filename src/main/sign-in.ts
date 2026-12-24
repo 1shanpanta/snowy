@@ -16,7 +16,10 @@ function bare(address: string): string {
 
 const originOf = (address: string): string => (URL.canParse(address) ? new URL(address).origin : '')
 
-/** `heading` is where the main frame goes while it loads. The rest lasts until the tab navigates. */
+/**
+ * `heading` is where the main frame goes while it loads. `told` lasts until the tab navigates. `tries` and
+ * `refused` also last while the page loads its own site again.
+ */
 type Page = { heading: string; told: boolean; tries: Map<string, number>; refused: Set<string> }
 
 export type SignInDeps = {
@@ -77,7 +80,8 @@ export function guardSignIn(deps: SignInDeps) {
     // One question at a time. A request for the same place waits for its answer.
     if (open) return open.key === key && open.wc === wc ? open.answer : null
     const tries = page.tries.get(key) ?? 0
-    if (page.refused.has(key) || (!details.firstAuthAttempt && tries >= MAX_TRIES)) return null
+    if (!details.firstAuthAttempt && tries >= MAX_TRIES) page.refused.add(key)
+    if (page.refused.has(key)) return null
 
     const gone = new AbortController()
     const window = deps.window()
@@ -126,12 +130,15 @@ export function guardSignIn(deps: SignInDeps) {
     watch(wc: WebContents): void {
       const page: Page = { heading: '', told: false, tries: new Map(), refused: new Set() }
       pages.set(wc, page)
-      wc.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
+      wc.on('did-start-navigation', ({ url, isMainFrame, isSameDocument, initiator }) => {
         if (!isMainFrame || isSameDocument) return
         page.heading = bare(url)
         page.told = false
-        page.tries.clear()
-        page.refused.clear()
+        // A 401 page with a meta refresh must not bring the card back after every Cancel.
+        if (!initiator || originOf(url) !== originOf(wc.mainFrame.url)) {
+          page.tries.clear()
+          page.refused.clear()
+        }
         dismiss(wc)
       })
       wc.on('did-redirect-navigation', ({ url, isMainFrame }) => {

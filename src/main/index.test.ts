@@ -1664,6 +1664,50 @@ describe('an HTTP sign-in', () => {
     expect(cards()).toHaveLength(1)
   })
 
+  /** A navigation that the page itself starts, such as a meta refresh or `location.reload()`. */
+  const selfNavigate = (page: any, url: string) =>
+    page.emit('did-start-navigation', { url, isMainFrame: true, isSameDocument: false, initiator: {} })
+
+  it.each(['a Cancel', 'three wrong answers'])('keeps %s when the page loads itself again', async (end) => {
+    const page = await pageOn()
+    login(page)
+    await settle()
+    if (end === 'a Cancel') await cancel()
+    else {
+      await answer('ada', 'no')
+      for (let n = 0; n < 2; n++) {
+        login(page, SITE, { first: false })
+        await settle()
+        await answer('ada', 'no')
+      }
+      login(page, SITE, { first: false })
+      await settle()
+    }
+    selfNavigate(page, SITE)
+    const again = login(page)
+    await settle()
+    expect([again.calls, cards()]).toEqual([[[]], []])
+    // A reload of the user, or an address the user types, starts over.
+    navigate(page, SITE)
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('asks again when the page itself goes to another site', async () => {
+    const page = await pageOn()
+    login(page)
+    await settle()
+    await cancel()
+    selfNavigate(page, 'http://b.test/')
+    page.committed = 'http://b.test/'
+    selfNavigate(page, SITE)
+    page.committed = SITE
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
   it.each<[string, (page: any) => unknown]>([
     ['the tab navigates away', (page) => navigate(page, B)],
     ['the tab closes', () => ipc('close', state().activeTabId)],
