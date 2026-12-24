@@ -2094,3 +2094,136 @@ describe('links from other apps', () => {
     expect(menuItem('snowy', 'Set as Default Browser...').enabled).toBe(false)
   })
 })
+
+describe('a page in full screen', () => {
+  const whole = { x: 0, y: 0, width: 1280, height: 800 }
+  const tile = { x: 248, y: 56, width: 1024, height: 736 }
+  const EXIT = 'document.exitFullscreen()'
+
+  async function watching(): Promise<any> {
+    putTabs(saved('b', B), saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A)
+  }
+
+  async function full(): Promise<any> {
+    const view = await watching()
+    view.webContents.emit('enter-html-full-screen')
+    await settle()
+    return view
+  }
+
+  it('gets the whole window with square corners, and its tile back when it leaves', async () => {
+    const view = await full()
+    expect(view.bounds).toEqual(whole)
+    expect(view.radius).toBe(0)
+    expect(main().isFullScreen()).toBe(true)
+    view.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(view.bounds).toEqual(tile)
+    expect(view.radius).toBe(12)
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('leaves the sidebar hidden when it was hidden before', async () => {
+    const view = await watching()
+    ipc('sidebar', false)
+    view.webContents.emit('enter-html-full-screen')
+    await settle()
+    expect(view.bounds).toEqual(whole)
+    view.webContents.emit('leave-html-full-screen')
+    expect(view.bounds).toMatchObject({ x: 8 })
+    expect(state().sidebar).toBe(false)
+  })
+
+  it('leaves a window in full screen that was there before', async () => {
+    const view = await watching()
+    main().fullScreen = true
+    view.webContents.emit('enter-html-full-screen')
+    view.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    expect(view.bounds).toEqual(tile)
+  })
+
+  it.each([
+    ['another tab', () => ipc('activate', 'b')],
+    ['the next tab', () => menuItem('Go', 'Next Tab').click()],
+    ['Home', () => ipc('home', true)],
+    ['Devices', () => ipc('devices-open', true)],
+    ['a new tab', () => menuItem('File', 'New Tab').click()],
+    ['a link from another app', () => fake.app.emit('open-url', { preventDefault: () => undefined }, 'https://c.com/')],
+    ['the address field', () => menuItem('File', 'Open Address').click()],
+    ['find', () => menuItem('View', 'Find in Page').click()],
+    ['a failed load', () => viewOn(A).webContents.emit('did-fail-load', {}, -105, 'ERR_FAILED', A, true)],
+    ['a crash', () => viewOn(A).webContents.emit('render-process-gone', {}, { reason: 'crashed' })]
+  ])('leaves full screen for %s', async (_name, act) => {
+    const view = await full()
+    act()
+    await settle()
+    expect(view.webContents.scripts).toEqual([EXIT])
+    expect(view.bounds).not.toEqual(whole)
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it.each([
+    ['the tab closes', () => ipc('close', 'a')],
+    ['the page closes itself', () => viewOn(A).webContents.close()]
+  ])('leaves full screen when %s', async (_name, act) => {
+    await full()
+    act()
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('takes the page out when the user takes the window out', async () => {
+    const view = await full()
+    main().setFullScreen(false)
+    await settle()
+    expect(view.webContents.scripts).toEqual([EXIT])
+    expect(view.bounds).toEqual(tile)
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('hides a window closed in full screen, with the page back in its tile', async () => {
+    const view = await full()
+    server.agents = [agent()]
+    main().close()
+    await settle()
+    expect(main().isVisible()).toBe(false)
+    expect(main().isFullScreen()).toBe(false)
+    expect(view.bounds).toEqual(tile)
+  })
+
+  it.each([
+    ['the tab of an agent the user watches', () => void ipc('activate', host().newTab('personal', 'https://c.com/', 'bot'))],
+    ['the tab of an agent behind', () => void host().newTab('personal', 'https://c.com/', 'bot')],
+    ['a tab of the user behind', () => ipc('activate', 'b')],
+    ['a page under Home', () => ipc('home', true)]
+  ])('never moves the window for %s', async (name, arrange) => {
+    await watching()
+    arrange()
+    const view = name.includes('agent') ? viewOn('https://c.com/') : viewOn(A)
+    const before = view.bounds
+    const move = vi.spyOn(main(), 'setFullScreen')
+    view.webContents.emit('enter-html-full-screen')
+    expect(move).not.toHaveBeenCalled()
+    expect(view.bounds).toEqual(before)
+  })
+
+  it('is allowed only for the page in front of a window that has the keyboard', async () => {
+    const { webContents: page } = await watching()
+    const may = (wc: any) => new Promise<boolean>((resolve) => wc.session.request(wc, 'fullscreen', resolve, {}))
+    expect(await may(page)).toBe(true)
+    main().focused = false
+    expect(await may(page)).toBe(false)
+    main().focused = true
+    ipc('activate', 'b')
+    expect(await may(page)).toBe(false)
+    ipc('activate', host().newTab('personal', 'https://c.com/', 'bot'))
+    expect(await may(viewOn('https://c.com/').webContents)).toBe(false)
+    vi.advanceTimersByTime(2000)
+    expect(await may(viewOn(NEW_TAB_URL).webContents)).toBe(false)
+  })
+})

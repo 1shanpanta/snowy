@@ -34,6 +34,8 @@ export type PermissionDeps = {
   window(): BrowserWindow
   /** True for a page that gets only the free permissions, with no question. */
   refused(wc: WebContents): boolean
+  /** True for the one page that may take the window to full screen. */
+  fillsScreen(wc: WebContents): boolean
 }
 
 const siteOf = (address: string): string => {
@@ -86,6 +88,8 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
   }
 
   session.setPermissionRequestHandler((wc, permission, callback, details) => {
+    // Free of a question, but it covers the screen, so a page behind never gets it.
+    if (permission === 'fullscreen') return callback(deps.fillsScreen(wc))
     if (FREE.has(permission)) return callback(true)
     if (deps.refused(wc)) return callback(false)
     const media = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []

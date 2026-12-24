@@ -46,6 +46,7 @@ import { Inspector } from './inspect'
 import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
+import { PageFullScreen } from './page-fullscreen'
 import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
 import { Finder } from './find'
@@ -206,7 +207,9 @@ const mayOpenApp = new WeakMap<Session, (page: string, link: string) => Promise<
 app.on('session-created', (created) => {
   // The user does not see the spare page, so it must not ask for anything either.
   const refused = (wc: WebContents) => spare.holds(wc) || ownerOf(wc) !== null
-  mayOpenApp.set(created, guardPermissions(created, { window: () => win, refused }))
+  // Focus too: a click of an agent in a shared tab must not pull the window over another app.
+  const fillsScreen = (wc: WebContents) => wc === frontPage() && ownerOf(wc) === null && win.isFocused()
+  mayOpenApp.set(created, guardPermissions(created, { window: () => win, refused, fillsScreen }))
   created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
 })
 
@@ -255,6 +258,7 @@ const pageLogs = new PageLogs()
 
 const inspector = new Inspector(onInspectChange, notify)
 const finder = new Finder(emit)
+const pageFullScreen = new PageFullScreen(() => win)
 
 let menuRecording = false
 let addressFocus = 0
@@ -380,6 +384,7 @@ async function toggleInspect(): Promise<void> {
   if (!tab || !wc) return notify('Open a tab to point at')
   if (!agentServer || agentsStopped) return notify('Agents are stopped')
   if (eligibleAgents(agentServer.agents(), tab.profileId).length === 0) return notify('No agent has access to this space')
+  leavePageFullScreen()
   try {
     await inspector.start(wc, tab.id)
     wc.focus()
@@ -393,6 +398,7 @@ async function toggleInspect(): Promise<void> {
 function startFind(): void {
   const wc = frontPage()
   if (!wc || !store.activeId) return notify('Open a tab to search it')
+  leavePageFullScreen()
   inspector.end()
   finder.start(wc, store.activeId)
   win.webContents.focus()
@@ -402,6 +408,7 @@ const stepFind = (forward: boolean) => (finder.tabId() ? finder.step(forward) : 
 
 /** Puts the keyboard in the address field. Point and Find take its place, so they end. */
 function focusAddress(): void {
+  leavePageFullScreen()
   inspector.end()
   finder.end()
   addressFocus++
@@ -450,16 +457,26 @@ const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: PA
  * A parked view keeps its size: Chromium gives its page no new size until it is on screen again.
  */
 function layout(): void {
+  // A page in full screen leaves it once another tab, Home or an error takes its place.
+  pageFullScreen.keepOnly(problems.has(store.activeId ?? '') ? undefined : frontPage())
   const shown = pageArea()
+  const { width, height } = win.getContentBounds()
   for (const [id, view] of views) {
     const front = id === store.activeId && !covered()
     const agent = store.get(id)?.owner != null
+    const full = pageFullScreen.holds(view.webContents)
     view.setVisible(front || agent)
-    view.setBounds(front && !problems.has(id) ? shown : parked(view.getBounds()))
+    view.setBounds(full ? { x: 0, y: 0, width, height } : front && !problems.has(id) ? shown : parked(view.getBounds()))
     // Only on screen, so a screenshot of an agent tab behind keeps its corners.
-    view.setBorderRadius(front ? PAGE_RADIUS : 0)
+    view.setBorderRadius(front && !full ? PAGE_RADIUS : 0)
   }
   placeOverlay()
+}
+
+/** For what needs the sidebar or the toolbar, which a page in full screen hides. */
+function leavePageFullScreen(): void {
+  pageFullScreen.leave()
+  layout()
 }
 
 const watchedAgentTab = (): WebContentsView | undefined => {
@@ -584,6 +601,8 @@ const pagePreferences = ({ profileId, owner }: Pick<Tab, 'profileId' | 'owner'>)
   backgroundThrottling: owner === null,
   focusOnNavigation: owner === null,
   disableDialogs: owner !== null,
+  // Electron would take the window to full screen itself. See PageFullScreen.
+  disableHtmlFullscreenWindowResize: true,
   // disableDialogs does not stop window.print().
   ...(owner !== null && { preload: join(__dirname, '../preload/agent-page.js'), nodeIntegrationInSubFrames: true })
 })
@@ -622,6 +641,17 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   }
   wc.on('page-title-updated', (_e, title, explicitSet) => named(title, explicitSet))
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
+  wc.on('enter-html-full-screen', () => {
+    // The permission handler refuses the others. Checked again, because this moves the window.
+    if (ownerOf(wc) !== null || wc !== frontPage()) return
+    inspector.end()
+    finder.end()
+    pageFullScreen.enter(wc)
+    layout()
+  })
+  wc.on('leave-html-full-screen', () => {
+    if (pageFullScreen.left(wc)) layout()
+  })
   const failed = (code: string, url: string, crashed: boolean) => {
     problems.set(id, { id: ++lastProblem, code, url, crashed })
     layout()
@@ -1842,6 +1872,8 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
+  // The green button or Ctrl+Cmd+F. Electron does not tell the page views.
+  win.on('leave-full-screen', leavePageFullScreen)
   win.on('close', (event) => {
     if (quitting || !agentInUse()) return
     event.preventDefault()

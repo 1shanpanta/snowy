@@ -16,13 +16,14 @@
 | `persist.ts` | Saves and restores the user's tabs. Saves a file after a quiet period. Sets a damaged file aside. |
 | `look.ts` | Saves the wallpaper and the colors. Copies the user's picture. |
 | `per-frame.ts` | Limits the state messages to one for each frame. |
-| `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs and the spare start page. |
+| `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs and the spare start page. Gives full screen only to the page in front. |
 | `spare-tab.ts` | Keeps one start page loaded for the next new tab. |
 | `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
+| `page-fullscreen.ts` | A page in full screen: takes the window with it, and puts the window back. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
