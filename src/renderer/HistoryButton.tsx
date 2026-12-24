@@ -16,10 +16,14 @@ export default function HistoryButton({ back, tabId, disabled }: { back: boolean
       className="icon"
       aria-label={back ? 'Back' : 'Forward'}
       disabled={disabled}
-      onContextMenu={menu}
+      onContextMenu={() => {
+        release()
+        menu()
+      }}
       onPointerDown={(e) => {
         held.current = false
-        if (e.button !== 0) return
+        // Ctrl+click is a right-click on macOS.
+        if (e.button !== 0 || e.ctrlKey) return
         timer.current = setTimeout(() => {
           held.current = true
           menu()

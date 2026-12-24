@@ -221,6 +221,20 @@ describe('back, forward, reload and stop', () => {
     expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/')
   })
 
+  it.each([
+    ['a Ctrl+click', true],
+    ['a right-click during a press', false]
+  ])('opens one menu for %s', async (_name, ctrlKey) => {
+    const page = await open(appState({ history: { back: true, forward: true } }))
+    const props = () => propsOf(button(page.container, 'Back'))
+    vi.useFakeTimers()
+    props().onPointerDown(event({ button: 0, ctrlKey }))
+    props().onContextMenu(event())
+    vi.advanceTimersByTime(1000)
+    vi.useRealTimers()
+    expect(historyMenu).toHaveBeenCalledOnce()
+  })
+
   it('opens the history on a right-click or a long press, and a long press goes no page back', async () => {
     const page = await open(appState({ history: { back: true, forward: true } }))
     const props = () => propsOf(button(page.container, 'Back'))
