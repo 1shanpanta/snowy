@@ -2,28 +2,20 @@ import { EventEmitter } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-
-const menus = vi.hoisted(() => ({ clicks: [] as (() => void)[] }))
-vi.mock('electron', () => ({
-  Menu: {
-    buildFromTemplate: (items: { click: () => void }[]) => ({ popup: () => menus.clicks.push(items[0]!.click) })
-  }
-}))
+import { afterEach, beforeEach, expect, it } from 'vitest'
 
 import { Downloads } from './downloads'
 
 let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'snowy-dl-'))
-  menus.clicks = []
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 function setup(owner: string | null) {
   const session = new EventEmitter()
   const wc = Object.assign(new EventEmitter(), { session, downloadURL: () => undefined })
-  const downloads = new Downloads({ downloadsDir: () => dir, ownerOf: () => owner, window: () => ({}) as never, onChange: () => undefined })
+  const downloads = new Downloads({ downloadsDir: () => dir, ownerOf: () => owner, onChange: () => undefined })
   downloads.watch(wc as never)
   /** Fires will-download as Electron does, and returns the save path the app picked. */
   const begin = (url: string, name: string, source: object = wc): string => {
@@ -38,7 +30,9 @@ function setup(owner: string | null) {
     session.emit('will-download', {}, item, source)
     return path
   }
-  return { wc, begin, downloads }
+  /** Right-clicks an image, and returns the click on Save image. */
+  const rightClick = (url: string) => downloads.mediaMenu(wc as never, { mediaType: 'image', srcURL: url } as never)[0]!.click
+  return { begin, downloads, rightClick }
 }
 
 it('dismisses a toast by id and ignores a stale id', () => {
@@ -53,12 +47,11 @@ it('dismisses a toast by id and ignores a stale id', () => {
 })
 
 it('treats two quick saves of one image both as saves by the user', () => {
-  const { wc, begin } = setup('claude-code')
+  const { begin, rightClick } = setup('claude-code')
   const url = 'https://a.test/cat.png'
   // The server is slow, so the user saves again before the first answer arrives.
-  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
-  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
-  menus.clicks.forEach((click) => click())
+  const clicks = [rightClick(url), rightClick(url)]
+  clicks.forEach((click) => click())
   expect(relative(dir, begin(url, 'cat.png'))).toBe('cat.png')
   expect(relative(dir, begin(url, 'cat.png'))).toBe('cat (1).png')
   // Both saves started, so the next download of the address belongs to the agent again.
@@ -66,10 +59,9 @@ it('treats two quick saves of one image both as saves by the user', () => {
 })
 
 it("does not give a save that never started to another page's download", () => {
-  const { wc, begin } = setup('claude-code')
+  const { begin, rightClick } = setup('claude-code')
   const url = 'https://a.test/cat.png'
-  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
-  menus.clicks.forEach((click) => click())
+  rightClick(url)()
   expect(relative(dir, begin(url, 'cat.png', {}))).toBe(join('snowy', 'claude-code', 'cat.png'))
 })
 

@@ -98,6 +98,8 @@ export function fakeElectron(fake: FakeElectron) {
     navigationHistory = {
       goBack: () => undefined,
       goForward: () => undefined,
+      canGoBack: () => this.loaded.length > 1,
+      canGoForward: () => false,
       length: () => this.loaded.length,
       getActiveIndex: () => this.loaded.length - 1,
       getAllEntries: () => this.loaded.map((url) => ({ url, title: '' })),

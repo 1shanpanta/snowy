@@ -46,6 +46,7 @@ import { Inspector } from './inspect'
 import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
+import { pageMenu } from './page-menu'
 import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
 import { Finder } from './find'
@@ -238,7 +239,6 @@ const downloads = new Downloads({
   downloadsDir,
   // A download in a tab the user took over is the user's.
   ownerOf: (wc) => ([...views].some(([id, view]) => view.webContents === wc && agentServer?.isTaken(id)) ? null : ownerOf(wc)),
-  window: () => win,
   onChange: () => emit()
 })
 
@@ -610,6 +610,11 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     if (store.update(id, { audible })) emit()
   })
   downloads.watch(wc)
+  wc.on('context-menu', (_e, params) => {
+    if (wc !== frontPage()) return
+    const items = pageMenu(wc, params, downloads.mediaMenu(wc, params), openUrlTab, (text) => clipboard.writeText(text))
+    Menu.buildFromTemplate(items).popup({ window: win })
+  })
   pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])
   const named = (title: string, explicitSet: boolean) => {
     if (store.update(id, { title })) emit()
