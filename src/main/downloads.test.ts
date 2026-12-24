@@ -214,6 +214,32 @@ it('ends a download that starts after its retry was cancelled', () => {
   expect(rows().map((row) => row.state)).toEqual(['cancelled'])
 })
 
+it("does not keep an agent's broken download as pending, and tells the user once", () => {
+  const { start, downloads, changes } = setup('bot')
+  const item = start('https://a.test/a', 'a.zip')
+  item.resumable = true
+  const breakOff = () => {
+    item.state = 'interrupted'
+    item.arrive(1, 2)
+  }
+  changes.length = 0
+  breakOff()
+  breakOff()
+  expect(downloads.last('bot').pending).toBe(0)
+  expect(downloads.toast()).toMatchObject({ ok: false, by: 'bot' })
+  item.resume()
+  item.arrive(1, 2)
+  expect(downloads.last('bot').pending).toBe(1)
+  breakOff()
+  expect(changes).toHaveLength(1)
+  item.resume()
+  item.arrive(2, 2)
+  writeFileSync(item.path, 'ok')
+  item.finish('completed')
+  expect(downloads.last('bot')).toEqual({ path: item.path, pending: 0 })
+  expect(downloads.toast()).toMatchObject({ ok: true })
+})
+
 it('sends a burst of downloads as few lists, and keeps at most 100 when they end', () => {
   vi.useFakeTimers()
   const { start, rows, sent } = setup(null)

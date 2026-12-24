@@ -120,12 +120,30 @@ export class Downloads {
     this.reserved.add(path.toLowerCase())
     item.setSavePath(path)
     if (owner) this.agents.start(owner)
+    // A download that broke off and can resume sends no `done`, so it counts as ended until it goes on.
+    let broken = false
+    let told = false
+    item.on('updated', (_e, state) => {
+      const now = state === 'interrupted' && item.canResume()
+      if (now === broken) return
+      broken = now
+      if (!now) {
+        if (owner) this.agents.start(owner)
+        return
+      }
+      if (owner) this.agents.finish(owner, null)
+      if (!told) this.notify({ name: basename(path), path, ok: false, by: owner })
+      told = true
+    })
     item.once('done', (_e, state) => {
       this.reserved.delete(path.toLowerCase())
       const ok = state === 'completed'
-      if (owner) this.agents.finish(owner, ok ? path : null)
+      if (owner) {
+        if (broken) this.agents.start(owner)
+        this.agents.finish(owner, ok ? path : null)
+      }
       if (ok && isMedia) this.writeSource(path, url)
-      if (state !== 'cancelled') this.notify({ name: basename(path), path, ok, by: owner })
+      if (state !== 'cancelled' && (ok || !told)) this.notify({ name: basename(path), path, ok, by: owner })
     })
     this.list.add(item, path, { session, url, by: owner, media: isMedia })
   }
