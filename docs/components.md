@@ -19,6 +19,7 @@
 | `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
+| `page-menu.ts` | The right-click menu of a page. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |

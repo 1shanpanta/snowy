@@ -1578,6 +1578,20 @@ describe('tab and address shortcuts', () => {
     expect(viewOn(A).webContents.prints).toBe(1)
     expect(main().webContents.prints).toBe(0)
   })
+
+  it('opens a link from the right-click menu next to its page, and shows no menu for a page behind another', async () => {
+    await openTabs()
+    ipc('activate', 'a')
+    const rightClick = (url: string) =>
+      viewOn(url).webContents.emit('context-menu', {}, { linkURL: 'https://link.test/', selectionText: '', editFlags: {} })
+    rightClick(A)
+    fake.menus.at(-1).find((item: any) => item.label === 'Open link in new tab').click()
+    const { tabs, activeTabId } = state()
+    expect(tabs.find((tab) => tab.id === activeTabId)).toMatchObject({ url: 'https://link.test/', profileId: 'personal', owner: null })
+    const shown = fake.menus.length
+    rightClick(A)
+    expect(fake.menus).toHaveLength(shown)
+  })
 })
 
 describe('a page that did not load', () => {

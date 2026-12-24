@@ -38,6 +38,7 @@ flowchart LR
 | **Command bar** | Cmd+K to search, open a tab, go back to a page you visited in this space, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. Go, Clear History removes the visited pages. |
 | **Find in page** | Cmd+F searches the page. Enter or Cmd+G goes to the next match, and Shift goes back. |
 | **Default browser** | snowy, Set as Default Browser. Links and HTML files from other apps then open in the space in front. Only the packaged app can do it. |
+| **Right-click** | Open or copy a link. Copy or search the selected text. Fix a spelling mistake. Copy or save an image. Elsewhere on a page: Back, Forward and Reload. |
 | **Print** | Cmd+P prints the page. To get a PDF, choose Save as PDF in the print window. |
 | **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |
 | **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, add a picture or video to a GitHub pull request comment, open a folder in Cursor or on GitHub, review a video. |

@@ -1,4 +1,4 @@
-import { Menu, type BrowserWindow, type DownloadItem, type Session, type WebContents } from 'electron'
+import type { ContextMenuParams, DownloadItem, Session, WebContents } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { DownloadToast } from '../shared/types'
@@ -17,7 +17,6 @@ export type DownloadDeps = {
   downloadsDir(): string
   /** The agent that owns the tab showing this page, or null for a tab the user opened. */
   ownerOf(wc: WebContents): string | null
-  window(): BrowserWindow
   /** The toast changed, so the window needs new state. */
   onChange(): void
 }
@@ -50,12 +49,13 @@ export class Downloads {
       this.hooked.add(wc.session)
       wc.session.on('will-download', (_e, item, source) => this.begin(item, source))
     }
-    wc.on('context-menu', (_e, params) => {
-      const items = mediaMenuTemplate(params.mediaType, params.srcURL, (url) => {
-        this.media.set(wc, [...(this.media.get(wc) ?? []), url])
-        wc.downloadURL(url)
-      })
-      if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: this.deps.window() })
+  }
+
+  /** The right-click items that save the image or video under the pointer. */
+  mediaMenu(wc: WebContents, { mediaType, srcURL }: ContextMenuParams): ReturnType<typeof mediaMenuTemplate> {
+    return mediaMenuTemplate(mediaType, srcURL, (url) => {
+      this.media.set(wc, [...(this.media.get(wc) ?? []), url])
+      wc.downloadURL(url)
     })
   }
 

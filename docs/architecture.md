@@ -192,7 +192,7 @@ Main keeps the pages the user visited in `history.json`, and Cmd+K searches thos
 
 ## Downloads
 
-`downloads.ts` watches every session. A finished download gives a toast with Show in Finder. An agent download goes to `Downloads/snowy/<client>`, and `last_download` returns its path. The right-click menu on an image or video saves it with a `.source.txt` file that names the page. The variable `SNOWY_DOWNLOADS_DIR` moves the root.
+`downloads.ts` watches every session. A finished download gives a toast with Show in Finder. An agent download goes to `Downloads/snowy/<client>`, and `last_download` returns its path. The right-click menu of a page (`page-menu.ts`) saves an image or video with a `.source.txt` file that names the page. The variable `SNOWY_DOWNLOADS_DIR` moves the root.
 
 ## Agent input and output
 
