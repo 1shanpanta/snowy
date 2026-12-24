@@ -33,10 +33,10 @@ erDiagram
 | --- | --- |
 | `Profile` (a space) | `id`, `name` |
 | `Group` | `id`, `profileId`, `name` |
-| `Tab` | `id`, `profileId`, `groupId`, `url`, `title`, `favicon`, `sleeping`, `owner`, `audible`, `muted`, `source` |
+| `Tab` | `id`, `profileId`, `groupId`, `url`, `title`, `favicon`, `sleeping`, `loading`, `owner`, `audible`, `muted`, `source` |
 
 - `owner` is the name of the agent that opened the tab. It is `null` for a tab the user opened.
-- `audible`, `muted` and `source` are not saved. An agent tab starts muted. `source` is the repo and branch of a localhost server, when snowy can find them.
+- `loading`, `audible`, `muted` and `source` are not saved. An agent tab starts muted. `source` is the repo and branch of a localhost server, when snowy can find them.
 - Every space has a group named `Main`. Its id is `<space id>-main`. An agent tab goes in a group named `Agent: <client>`.
 - The user can drag a tab to another place in its group. `tabs.json` keeps the order. A tab cannot move to another group or space.
 - Close Group closes the tabs of a group. A group other than `Main` is removed with them. A tab reopened from it goes to `Main`. snowy asks first when the group has more than 5 tabs, because Reopen keeps only 5.

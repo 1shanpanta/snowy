@@ -8,14 +8,14 @@ import type { AppState, Tab } from '../shared/types'
 
 export const tab = (patch: Partial<Tab> = {}): Tab => ({
   id: 't1', profileId: 'personal', groupId: 'personal-main', url: 'https://example.com/', title: 'Tab', favicon: null,
-  sleeping: false, owner: null, audible: false, muted: false, source: null, ...patch
+  sleeping: false, loading: false, owner: null, audible: false, muted: false, source: null, ...patch
 })
 
 /** One space with one tab in front, and nothing else going on. */
 export const appState = (patch: Partial<AppState> = {}): AppState => ({
   profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
   tabs: [tab()], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' }, find: null, addressFocus: 0, problem: null,
-  devices: false, sidebar: true, look: DEFAULT_LOOK, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, control: null, ...patch
+  devices: false, sidebar: true, look: DEFAULT_LOOK, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, control: null, history: { back: false, forward: false }, ...patch
 })
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any

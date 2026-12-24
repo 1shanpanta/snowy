@@ -16,11 +16,17 @@ it.each([
   expect(explain(given)[1]).toMatch(advice)
 })
 
-it('loads the page again and says that it tries', async () => {
+it('loads the page again', async () => {
   const reload = vi.fn()
   Object.assign(window, { snowy: { reload } })
-  const page = await mount(<ErrorPage problem={problem('ERR_TIMED_OUT')} tabId="t1" />)
+  const page = await mount(<ErrorPage problem={problem('ERR_TIMED_OUT')} tabId="t1" loading={false} />)
   await page.act(() => propsOf(byText(page.container, 'button', 'Try again')).onClick(event()))
   expect(reload).toHaveBeenCalledWith('t1')
-  expect(byText(page.container, 'button', 'Trying...')).toBeTruthy()
+})
+
+it('says that it tries only while the page loads, so a stopped try can run again', async () => {
+  const page = await mount(<ErrorPage problem={problem('ERR_TIMED_OUT')} tabId="t1" loading />)
+  expect(page.container.textContent).toContain('Trying...')
+  await page.act(() => page.render(<ErrorPage problem={problem('ERR_TIMED_OUT')} tabId="t1" loading={false} />))
+  expect(page.container.textContent).toContain('Try again')
 })

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Problem } from '../shared/types'
 import { localPort } from '../shared/local'
 
@@ -31,21 +30,14 @@ export function explain({ code, url, crashed }: Problem): [title: string, advice
 }
 
 /** Fills the page area of a tab whose page did not load or crashed. */
-export default function ErrorPage({ problem, tabId }: { problem: Problem; tabId: string }) {
-  const [tried, setTried] = useState(0)
+export default function ErrorPage({ problem, tabId, loading }: { problem: Problem; tabId: string; loading: boolean }) {
   const [title, advice] = explain(problem)
   return (
     <main className="home error-page">
       <h1>{title}</h1>
       <p>{advice}</p>
-      <button
-        title="Try again (Cmd+R)"
-        onClick={() => {
-          setTried(problem.id)
-          window.snowy.reload(tabId)
-        }}
-      >
-        {tried === problem.id ? 'Trying...' : 'Try again'}
+      <button title="Try again (Cmd+R)" onClick={() => window.snowy.reload(tabId)}>
+        {loading ? 'Trying...' : 'Try again'}
       </button>
       <p className="code">{problem.code}</p>
     </main>
