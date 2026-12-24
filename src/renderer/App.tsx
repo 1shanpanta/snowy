@@ -126,9 +126,10 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
     () =>
       window.snowy.onShowDownloads(() => {
         setView('downloads')
-        window.snowy.setDevices(false)
+        // Closing Devices gives the keyboard to the page, so only when it is open.
+        if (state.devices) window.snowy.setDevices(false)
       }),
-    []
+    [state.devices]
   )
   // A bookmark opens in the current space.
   const activeTab = state.tabs.find((tab) => tab.id === state.activeTabId)

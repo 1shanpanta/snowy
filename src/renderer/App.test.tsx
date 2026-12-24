@@ -97,9 +97,13 @@ it('shows the downloads button only when there is a download, and the menu opens
   expect(byClass(page.container, 'downloads')).toEqual([])
   await page.act(() => showDownloads())
   expect(byClass(page.container, 'download')).toHaveLength(1)
-  expect(setDevices).toHaveBeenCalledWith(false)
+  // Closing Devices when it is not open would take the keyboard back to the page.
+  expect(setDevices).not.toHaveBeenCalled()
   await page.act(() => propsOf(byClass(page.container, 'downloads-button')[0]!).onClick())
   expect(byClass(page.container, 'downloads')).toEqual([])
+  await page.act(() => publish(appState({ devices: true })))
+  await page.act(() => showDownloads())
+  expect(setDevices).toHaveBeenCalledWith(false)
 })
 
 it('keeps a half-typed answer while the user looks at a tab', async () => {
