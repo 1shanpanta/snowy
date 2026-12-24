@@ -88,6 +88,24 @@ it("does not give a save that never started to another page's download", () => {
   expect(relative(dir, begin(url, 'cat.png', {}))).toBe(join('snowy', 'claude-code', 'cat.png'))
 })
 
+it('forgets a save that never started once the same address is saved again', () => {
+  const { wc, begin, downloads } = setup(null)
+  const url = 'https://a.test/a'
+  downloads.saveTo(wc as never, url, join(dir, 'first.pdf'))
+  downloads.saveTo(wc as never, url, join(dir, 'second.pdf'))
+  expect(begin(url, 'a.pdf')).toBe(join(dir, 'second.pdf'))
+  expect(begin(url, 'first.pdf')).toBe(join(dir, 'first.pdf'))
+})
+
+it('forgets a save that never started once the page moves on', () => {
+  const { wc, begin, downloads } = setup(null)
+  downloads.saveTo(wc as never, 'https://a.test/a', join(dir, 'picked.pdf'))
+  wc.emit('did-navigate')
+  // It is a download like any other now, and the picked name is free again.
+  expect(begin('https://a.test/a', 'a.pdf')).toBe(join(dir, 'a.pdf'))
+  expect(begin('https://b.test/other', 'picked.pdf')).toBe(join(dir, 'picked.pdf'))
+})
+
 it('gives two running downloads different files when the names differ only in case', () => {
   const { begin } = setup(null)
   const first = begin('https://a.test/1', 'Report.pdf')

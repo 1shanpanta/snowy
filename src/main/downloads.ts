@@ -52,6 +52,7 @@ export class Downloads {
       this.hooked.add(wc.session)
       wc.session.on('will-download', (_e, item, source) => this.begin(item, source))
     }
+    wc.on('did-navigate', () => this.forget(wc))
     wc.on('context-menu', (_e, params) => {
       const items = mediaMenuTemplate(params.mediaType, params.srcURL, (url) => {
         this.media.set(wc, [...(this.media.get(wc) ?? []), url])
@@ -79,6 +80,7 @@ export class Downloads {
 
   /** Downloads an address to the path the user picked in a save box. */
   saveTo(wc: WebContents, url: string, path: string): void {
+    this.forget(wc, url)
     this.chosen.set(wc, [...(this.chosen.get(wc) ?? []), { url, path }])
     // No other download may take the name, also while the server has not answered.
     this.reserved.add(path.toLowerCase())
@@ -103,6 +105,17 @@ export class Downloads {
     const path = uniquePath(dir, `${name}.jpg`, (p) => this.reserved.has(p.toLowerCase()) || existsSync(p))
     writeFileSync(path, data, { flag: 'wx', mode: 0o600 })
     return path
+  }
+
+  /**
+   * Drops the saves of this page, or of one address, that have not started. One that failed with no
+   * event would else claim a later download of its address and replace the file.
+   */
+  private forget(wc: WebContents, url?: string): void {
+    const saves = this.chosen.get(wc) ?? []
+    const stale = (save: { url: string }) => url === undefined || save.url === url
+    for (const { path } of saves.filter(stale)) this.reserved.delete(path.toLowerCase())
+    this.chosen.set(wc, saves.filter((save) => !stale(save)))
   }
 
   private begin(item: DownloadItem, source: WebContents): void {
