@@ -2173,6 +2173,28 @@ describe('Back and Forward', () => {
     expect(main().webContents.sent.at(-1)[1].history).toEqual({ back: true, forward: false })
   })
 
+  it('keeps up with a frame after a woken tab drops its doubled entry', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    ipc('home', true)
+    ipc('close', 'b')
+    // An agent's read loads the address again, on top of the restored entry.
+    const page = host().wc('a') as any
+    const told = () => {
+      vi.advanceTimersByTime(100)
+      return main().webContents.sent.filter(([channel]: [string]) => channel === 'state').at(-1)[1].history.back
+    }
+    page.emit('did-frame-navigate')
+    page.emit('did-navigate', {}, A, 200)
+    expect(told()).toBe(false)
+    page.loaded.push('https://ads.test/')
+    page.emit('did-navigate-in-page', {}, 'https://ads.test/', false)
+    expect(told()).toBe(true)
+  })
+
   it('lists up to 10 pages on one side, nearest first, and goes to the one picked', async () => {
     const page = await shown(12)
     ipc('history-menu', 'a', true)

@@ -10,7 +10,8 @@ type Watcher = {
   moved(): void
 }
 
-export function watchNavigation(wc: WebContents, { loading, moved }: Watcher): void {
+/** Returns a function that reads the history again, for a change that no event tells of. */
+export function watchNavigation(wc: WebContents, { loading, moved }: Watcher): () => void {
   // Only a new document of the main frame starts it, so an in-page move and a frame that loads late, such
   // as an ad, do not. The end is the same as for a browser's spinner.
   wc.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
@@ -19,15 +20,18 @@ export function watchNavigation(wc: WebContents, { loading, moved }: Watcher): v
   wc.on('did-stop-loading', () => loading(false))
   wc.on('render-process-gone', () => loading(false))
   // A move inside a frame adds to the history too, and the tab's address stays as it was.
+  const read = () => `${wc.navigationHistory.canGoBack()} ${wc.navigationHistory.canGoForward()}`
   let last = 'false false'
-  const check = () => {
-    const now = `${wc.navigationHistory.canGoBack()} ${wc.navigationHistory.canGoForward()}`
-    if (now === last) return
-    last = now
+  const reread = () => {
+    last = read()
     moved()
+  }
+  const check = () => {
+    if (read() !== last) reread()
   }
   wc.on('did-frame-navigate', check)
   wc.on('did-navigate-in-page', check)
+  return reread
 }
 
 /** Menu text for a title or an address, which both come from the page. */

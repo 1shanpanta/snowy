@@ -562,7 +562,7 @@ const busyPages = new Set<number>()
  * Gives a new page the history its tab had before it slept, and loads the entry it was on. Chromium
  * takes that page from its cache, however old it is, and puts back the scroll position and form text.
  */
-function wake(wc: WebContents, past: SleepingHistory, fresh: boolean): void {
+function wake(wc: WebContents, past: SleepingHistory, fresh: boolean, historyChanged: () => void): void {
   const url = past.entries[past.index]?.url ?? ''
   const restored = wc.navigationHistory.restore(past)
   // An agent must never read the old copy, so the address loads again at once and the page state is lost.
@@ -573,7 +573,7 @@ function wake(wc: WebContents, past: SleepingHistory, fresh: boolean): void {
       const at = wc.navigationHistory.getActiveIndex()
       if (at !== past.index + 1) return
       wc.navigationHistory.removeEntryAtIndex(past.index)
-      emit()
+      historyChanged()
     })
     return void wc.loadURL(url).catch(() => undefined)
   }
@@ -667,7 +667,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     layout()
     emit()
   }
-  watchNavigation(wc, {
+  const historyChanged = watchNavigation(wc, {
     loading(loading) {
       // Only a change goes to the window.
       if (views.get(id) !== view || store.get(id)?.loading === loading) return
@@ -797,7 +797,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   problems.delete(id)
   const past = asleep.get(id)
   asleep.delete(id)
-  if (past) wake(wc, past, fresh)
+  if (past) wake(wc, past, fresh, historyChanged)
   else if (ready) {
     // A spare that still loads sends its events to the tab. One that is there already sends none.
     // Not length(), which counts the empty entry of a page that has shown nothing.
