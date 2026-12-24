@@ -95,15 +95,31 @@ export function fakeElectron(fake: FakeElectron) {
     focused = 0
     backgroundThrottling = true
     openHandler: any
+    /** What Back, Forward and Stop asked of the page. */
+    asked: (string | number)[] = []
+    loadingMain = false
+    isLoadingMainFrame = () => this.loadingMain
+    stop = () => void this.asked.push('stop')
     navigationHistory = {
-      goBack: () => undefined,
-      goForward: () => undefined,
-      length: () => this.loaded.length,
-      getActiveIndex: () => this.loaded.length - 1,
+      goBack: () => void this.asked.push('back'),
+      goForward: () => void this.asked.push('forward'),
+      goToIndex: (index: number) => void this.asked.push(index),
+      canGoBack: (): boolean => this.navigationHistory.getActiveIndex() > 0,
+      canGoForward: (): boolean => this.navigationHistory.getActiveIndex() < this.loaded.length - 1,
+      // As in Chromium: a page that has not loaded counts one empty entry, and lists none.
+      length: () => Math.max(1, this.loaded.length),
+      getActiveIndex: () => Math.max(0, this.loaded.length - 1),
       getAllEntries: () => this.loaded.map((url) => ({ url, title: '' })),
       getEntryAtIndex: (index: number) => ({ url: this.loaded[index] ?? '', title: '' }),
-      restore: async ({ entries }: { entries: { url: string }[] }) => void (this.loaded = entries.map((entry) => entry.url))
+      removeEntryAtIndex: (index: number) => this.loaded.splice(index, 1).length > 0,
+      restore: ({ entries, index = entries.length - 1 }: { entries: { url: string }[]; index?: number }) => {
+        if (index < 0 || index >= entries.length) throw new Error('Invalid index.')
+        this.loaded = entries.map((entry) => entry.url)
+        this.restored = index
+        return Promise.resolve()
+      }
     }
+    restored: number | undefined
     reloads = 0
     prints = 0
     finds: unknown[] = []

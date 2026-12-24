@@ -51,6 +51,7 @@ import { wireFileDrag } from './file-drag'
 import { Finder } from './find'
 import { wireFileMenu } from './file-menu'
 import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
+import { historyChoices, watchNavigation } from './navigation'
 import { perFrame } from './per-frame'
 import { guardCertificates } from './certificates'
 import { guardPermissions } from './permissions'
@@ -316,8 +317,45 @@ const appState = (): AppState => ({
   recipeRuns: agentServer?.recipeRuns() ?? [],
   activity: agentServer?.activityTotal() ?? 0,
   recording: recorder.state(),
-  control: control()
+  control: control(),
+  history: canMove(store.activeId)
 })
+
+/** Whether the tab has a page to go back or forward to, asleep or not. */
+function canMove(id: string | null): AppState['history'] {
+  const history = views.get(id ?? '')?.webContents?.navigationHistory
+  if (history) return { back: history.canGoBack(), forward: history.canGoForward() }
+  const past = asleep.get(id ?? '')
+  return { back: !!past && past.index > 0, forward: !!past && past.index < past.entries.length - 1 }
+}
+
+/** A sleeping tab wakes on the entry asked for, and comes to the front. */
+function goToEntry(id: string, index: number): void {
+  const wc = views.get(id)?.webContents
+  if (wc) return wc.navigationHistory.goToIndex(index)
+  const past = asleep.get(id)
+  if (!past?.entries[index] || !store.activate(id)) return
+  asleep.set(id, { entries: past.entries, index })
+  showActive()
+}
+
+/** One step back or forward. */
+function step(id: string, by: 1 | -1): void {
+  const history = views.get(id)?.webContents?.navigationHistory
+  if (history) return by < 0 ? history.goBack() : history.goForward()
+  const past = asleep.get(id)
+  if (past) goToEntry(id, past.index + by)
+}
+
+/** The native menu of the Back and Forward buttons. A page view would hide a menu drawn by the window. */
+function historyMenu(id: string, back: boolean): void {
+  const history = views.get(id)?.webContents?.navigationHistory
+  const past = history ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : asleep.get(id)
+  if (!past) return
+  const items = historyChoices(past.entries, past.index, back)
+  if (items.length === 0) return
+  Menu.buildFromTemplate(items.map(({ index, label }) => ({ label, click: () => goToEntry(id, index) }))).popup({ window: win })
+}
 
 /** Newest first. A mention of a deleted space has nowhere to open, so it is left out. */
 function openableMentions(): Mention[] {
@@ -524,7 +562,7 @@ const busyPages = new Set<number>()
  * Gives a new page the history its tab had before it slept, and loads the entry it was on. Chromium
  * takes that page from its cache, however old it is, and puts back the scroll position and form text.
  */
-function wake(wc: WebContents, past: SleepingHistory, fresh: boolean): void {
+function wake(wc: WebContents, past: SleepingHistory, fresh: boolean, historyChanged: () => void): void {
   const url = past.entries[past.index]?.url ?? ''
   const restored = wc.navigationHistory.restore(past)
   // An agent must never read the old copy, so the address loads again at once and the page state is lost.
@@ -533,7 +571,9 @@ function wake(wc: WebContents, past: SleepingHistory, fresh: boolean): void {
     // The load adds an entry after the restored one for the same page, so Back would do nothing once.
     wc.once('did-navigate', () => {
       const at = wc.navigationHistory.getActiveIndex()
-      if (at === past.index + 1) wc.navigationHistory.removeEntryAtIndex(past.index)
+      if (at !== past.index + 1) return
+      wc.navigationHistory.removeEntryAtIndex(past.index)
+      historyChanged()
     })
     return void wc.loadURL(url).catch(() => undefined)
   }
@@ -627,8 +667,18 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     layout()
     emit()
   }
-  wc.on('did-fail-load', (_e, _code, name, url, isMainFrame) => {
-    if (!isMainFrame) return
+  const historyChanged = watchNavigation(wc, {
+    loading(loading) {
+      // Only a change goes to the window.
+      if (views.get(id) !== view || store.get(id)?.loading === loading) return
+      store.update(id, { loading })
+      emit()
+    },
+    moved: emit
+  })
+  wc.on('did-fail-load', (_e, code, name, url, isMainFrame) => {
+    // ERR_ABORTED: the user stopped the load, or another load took its place.
+    if (!isMainFrame || code === -3) return
     visited.delete(id)
     // Chromium moves to the address that failed, but sends no did-navigate for it.
     const source = localPort(store.get(id)?.url ?? '') === localPort(url) ? {} : { source: null }
@@ -740,16 +790,18 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   view.setBounds(parked(tab.owner === null ? pageArea() : AGENT_VIEWPORT))
   win.contentView.addChildView(view)
   views.set(id, view)
-  store.update(id, { sleeping: false })
+  // A spare or a pop-up page can be in the middle of its load, with the start of it already past.
+  store.update(id, { sleeping: false, loading: wc.isLoadingMainFrame() })
   syncThrottling()
   layout()
   problems.delete(id)
   const past = asleep.get(id)
   asleep.delete(id)
-  if (past) wake(wc, past, fresh)
+  if (past) wake(wc, past, fresh, historyChanged)
   else if (ready) {
     // A spare that still loads sends its events to the tab. One that is there already sends none.
-    if (wc.navigationHistory.length() > 0) {
+    // Not length(), which counts the empty entry of a page that has shown nothing.
+    if (wc.navigationHistory.getAllEntries().length > 0) {
       arrived(wc.getURL(), 200)
       named(wc.getTitle(), true)
       store.update(id, { favicon: ready.favicon })
@@ -987,8 +1039,9 @@ function sleepIdleTabs(): void {
     if (inUse) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
     const history = view.webContents.navigationHistory
-    // A page that never loaded has no history, and wakes with a plain load.
-    fallingAsleep.set(id, history.length() > 0 ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : null)
+    // A page that never loaded has no entries, and wakes with a plain load.
+    const entries = history.getAllEntries()
+    fallingAsleep.set(id, entries.length > 0 ? { entries, index: history.getActiveIndex() } : null)
     // A page with unsaved work refuses, and stays awake. See will-prevent-unload.
     view.webContents.close({ waitForBeforeUnload: true })
   }
@@ -1002,7 +1055,7 @@ function fellAsleep(id: string): void {
   const past = fallingAsleep.get(id)
   fallingAsleep.delete(id)
   if (past) asleep.set(id, past)
-  store.update(id, { sleeping: true })
+  store.update(id, { sleeping: true, loading: false })
   if (id === store.activeId) refresh()
   else emit()
 }
@@ -1594,9 +1647,17 @@ function wireIpc(): void {
     showActive()
   })
   const page = (id: unknown) => (isStr(id) ? views.get(id)?.webContents : undefined)
-  onChrome('back', (id) => page(id)?.navigationHistory.goBack())
-  onChrome('forward', (id) => page(id)?.navigationHistory.goForward())
+  onChrome('back', (id) => {
+    if (isStr(id)) step(id, -1)
+  })
+  onChrome('forward', (id) => {
+    if (isStr(id)) step(id, 1)
+  })
+  onChrome('history-menu', (id, back) => {
+    if (isStr(id) && typeof back === 'boolean') historyMenu(id, back)
+  })
   onChrome('reload', (id) => page(id)?.reload())
+  onChrome('stop', (id) => page(id)?.stop())
 }
 
 /** An agent thinks or runs other tools between two calls, so a recent call counts as work. */
@@ -1687,6 +1748,7 @@ function buildMenu(): void {
           // Not the roles for these: a role acts on snowy's own window when the keyboard is in the toolbar.
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
           { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
+          { label: 'Stop', accelerator: 'CmdOrCtrl+.', click: () => frontPage()?.stop() },
           { role: 'toggleDevTools' },
           { type: 'separator' },
           { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: startFind },

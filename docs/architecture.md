@@ -57,6 +57,8 @@ flowchart LR
 
 A page view covers the window UI below it. When the user hides the sidebar, main moves the page views and the pointer overlay to the left edge. The toolbar then shows the notices, the count of open questions and the Resume button.
 
+A tab loads from the start of a new document in its main frame until the page stops loading (`navigation.ts`). A move inside a page, or a frame that loads late, starts no spinner. The history menu of Back and Forward is a native menu, because a page view would hide one that the window draws.
+
 ## Wallpaper and colors
 
 The window draws one picture, and the sidebar and the toolbar are see-through tiles on it. A page view is a tile too: main places it with the same gaps as `styles.css` and gives it round corners while it is on screen.
