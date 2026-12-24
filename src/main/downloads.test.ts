@@ -31,11 +31,13 @@ function setup(owner: string | null) {
   const opened: string[] = []
   const notices: string[] = []
   const sent: { list: DownloadEntry[]; progress: number }[] = []
+  /** One entry for each time the toast changed. */
+  const changes: true[] = []
   const downloads = new Downloads({
     downloadsDir: () => dir,
     ownerOf: () => owner,
     window: () => ({}) as never,
-    onChange: () => undefined,
+    onChange: () => changes.push(true),
     openTab: (path) => opened.push(path),
     notify: (text) => notices.push(text),
     onList: (list, progress) => sent.push({ list, progress })
@@ -49,7 +51,7 @@ function setup(owner: string | null) {
   }
   const begin = (url: string, name: string, source: object = wc): string => start(url, name, source).path
   const rows = () => downloads.list.entries()
-  return { wc, begin, start, rows, downloads, asked, opened, notices, sent }
+  return { wc, begin, start, rows, downloads, asked, opened, notices, sent, changes }
 }
 
 it('dismisses a toast by id and ignores a stale id', () => {
@@ -132,11 +134,13 @@ it('sends bytes that arrive at most 4 times a second, and only a list that chang
   vi.advanceTimersByTime(250)
   expect(sent).toHaveLength(1)
   item.finish('completed')
+  vi.advanceTimersByTime(250)
   expect(sent.at(-1)!.progress).toBe(-1)
   vi.useRealTimers()
 })
 
 it('pauses, resumes and cancels, and does nothing for an action that does not fit', () => {
+  vi.useFakeTimers()
   const { start, rows, downloads, sent } = setup(null)
   const item = start('https://a.test/a', 'a.zip')
   item.arrive(1, 2)
@@ -148,6 +152,7 @@ it('pauses, resumes and cancels, and does nothing for an action that does not fi
   downloads.list.run(id, 'pause')
   expect(rows()[0]?.state).toBe('paused')
   // A paused download does not move the Dock bar, and it still counts at quit.
+  vi.advanceTimersByTime(250)
   expect([sent.at(-1)!.progress, downloads.list.unfinished()]).toEqual([-1, 1])
   downloads.list.run(id, 'resume')
   expect(rows()[0]?.state).toBe('running')
@@ -155,6 +160,7 @@ it('pauses, resumes and cancels, and does nothing for an action that does not fi
   expect([rows()[0]?.state, item.cancelled, downloads.list.unfinished()]).toEqual(['cancelled', true, 0])
   downloads.list.run(id, 'retry')
   expect(rows()[0]?.state).toBe('cancelled')
+  vi.useRealTimers()
 })
 
 it('retries a failed download for the same agent, and takes the failed row out', () => {
@@ -168,6 +174,56 @@ it('retries a failed download for the same agent, and takes the failed row out',
   expect(relative(dir, again.path)).toBe(join('snowy', 'bot', 'a.zip'))
   expect(rows().map((row) => [row.state, row.by])).toEqual([['running', 'bot']])
   expect(downloads.last('bot').pending).toBe(1)
+})
+
+it('asks once for a retry that is clicked twice, and shows the row as starting', () => {
+  const { start, rows, downloads, asked } = setup(null)
+  start('https://a.test/a', 'a.zip').finish('interrupted')
+  const { id } = rows()[0]!
+  downloads.list.run(id, 'retry')
+  downloads.list.run(id, 'retry')
+  expect(asked).toEqual(['https://a.test/a'])
+  expect(rows()).toMatchObject([{ id, state: 'running', waiting: true, canRetry: false }])
+  expect(downloads.list.unfinished()).toBe(1)
+})
+
+it('cancels a retry that has not started, and the old one claims no later retry', () => {
+  const { start, rows, downloads } = setup('bot')
+  start('https://a.test/a', 'a.zip').finish('interrupted')
+  start('https://a.test/a', 'a.zip').finish('interrupted')
+  const [newer, older] = rows()
+  downloads.list.run(older!.id, 'retry')
+  downloads.list.run(older!.id, 'cancel')
+  expect(rows()[1]).toMatchObject({ state: 'cancelled' })
+  downloads.list.run(newer!.id, 'retry')
+  const item = start('https://a.test/a', 'a.zip', null)
+  expect(item.cancelled).toBe(false)
+  expect(rows().map((row) => [row.state, row.id === older!.id])).toEqual([
+    ['running', false],
+    ['cancelled', true]
+  ])
+})
+
+it('ends a download that starts after its retry was cancelled', () => {
+  const { start, rows, downloads } = setup(null)
+  start('https://a.test/a', 'a.zip').finish('interrupted')
+  downloads.list.run(rows()[0]!.id, 'retry')
+  downloads.list.run(rows()[0]!.id, 'cancel')
+  const item = start('https://a.test/a', 'a.zip', null)
+  expect([item.cancelled, item.path]).toEqual([true, ''])
+  expect(rows().map((row) => row.state)).toEqual(['cancelled'])
+})
+
+it('sends a burst of downloads as few lists, and keeps at most 100 when they end', () => {
+  vi.useFakeTimers()
+  const { start, rows, sent } = setup(null)
+  const items = Array.from({ length: 1000 }, (_, n) => start(`https://a.test/${n}`, `${n}.zip`))
+  items.forEach((item) => item.finish('completed'))
+  expect(sent).toHaveLength(1)
+  expect(rows()).toHaveLength(100)
+  vi.advanceTimersByTime(250)
+  expect(sent.map(({ list }) => list.length)).toEqual([1, 100])
+  vi.useRealTimers()
 })
 
 it('keeps the source file when a saved image is retried', () => {
@@ -188,7 +244,7 @@ it('does not give a retry to the download of a page', () => {
   start('https://a.test/a', 'a.zip').finish('interrupted')
   downloads.list.run(rows()[0]!.id, 'retry')
   start('https://a.test/a', 'a.zip')
-  expect(rows().map((row) => row.state)).toEqual(['running', 'failed'])
+  expect(rows().map((row) => row.waiting)).toEqual([undefined, true])
 })
 
 it('offers no retry for a download that a web address cannot give again', () => {

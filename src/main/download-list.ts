@@ -21,6 +21,8 @@ export type ListDeps = {
 
 type Origin = { session: Session; url: string; by: string | null; media: boolean }
 
+type Retry = Origin & { id: number; cancelled?: true }
+
 type Row = Origin & {
   id: number
   path: string
@@ -33,8 +35,9 @@ type Row = Origin & {
 
 const retriable = (url: string): boolean => /^https?:/i.test(url)
 
-function entryOf({ id, path, by, url, item, ended, received, total }: Row): DownloadEntry {
+function entryOf({ id, path, by, url, item, ended, received, total }: Row, waiting: boolean): DownloadEntry {
   const row = { id, name: plain(basename(path)), by }
+  if (waiting) return { ...row, state: 'running', received: 0, total: 0, canRetry: false, waiting }
   if (!item) return { ...row, state: ended, received, total, canRetry: ended === 'failed' && retriable(url) }
   // Chromium keeps a download that broke off and can go on from where it was.
   const state = item.getState() === 'interrupted' ? 'failed' : item.isPaused() ? 'paused' : 'running'
@@ -54,8 +57,10 @@ export class DownloadList {
   private rows: Row[] = []
   private seq = 0
   /** Retries that were asked for and have not started. */
-  private retries: (Origin & { id: number })[] = []
+  private retries: Retry[] = []
+  /** Set for 250 ms after a list is sent. */
   private timer: NodeJS.Timeout | undefined
+  private stale = false
   private sent = JSON.stringify([])
 
   constructor(private deps: ListDeps) {}
@@ -63,33 +68,35 @@ export class DownloadList {
   add(item: DownloadItem, path: string, origin: Origin): void {
     const row: Row = { ...origin, id: ++this.seq, path, item, ended: 'done', received: 0, total: 0 }
     this.rows.unshift(row)
-    const old = this.rows.findLastIndex((other) => !other.item)
-    if (this.rows.length > LIMIT && old >= 0) this.rows.splice(old, 1)
-    item.on('updated', () => (this.timer ??= setTimeout(() => this.send(), UPDATE_MS)))
+    this.trim()
+    item.on('updated', () => this.changed())
     item.once('done', (_e, state) => {
       row.received = item.getReceivedBytes()
       row.total = item.getTotalBytes()
       row.ended = state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : 'failed'
       row.item = null
-      this.send()
+      this.trim()
+      this.changed()
     })
-    this.send()
+    this.changed()
   }
 
   /**
    * The retry that this new download answers, which then leaves the list. A retry starts from the
-   * session and not from a page, so a download of a page never takes it.
+   * session and not from a page, so a download of a page never takes it. A cancelled one keeps its
+   * row, and the caller ends the download. Chromium starts a download even when the server refuses,
+   * so a retry does not wait for ever.
    */
-  claim(session: Session, url: string): Origin | undefined {
+  claim(session: Session, url: string): Retry | undefined {
     const at = this.retries.findIndex((retry) => retry.session === session && retry.url === url)
     if (at < 0) return undefined
     const [retry] = this.retries.splice(at, 1)
-    this.rows = this.rows.filter((row) => row.id !== retry!.id)
+    if (!retry!.cancelled) this.rows = this.rows.filter((row) => row.id !== retry!.id)
     return retry
   }
 
   entries(): DownloadEntry[] {
-    return this.rows.map(entryOf)
+    return this.rows.map((row) => this.entry(row))
   }
 
   unfinished(): number {
@@ -100,26 +107,48 @@ export class DownloadList {
   run(id: number, action: DownloadAction): void {
     const row = this.rows.find((other) => other.id === id)
     if (!row) return
-    const entry = entryOf(row)
+    const entry = this.entry(row)
     if (action === 'pause' && entry.state === 'running') row.item?.pause()
     if (action === 'resume' && entry.state === 'paused') row.item?.resume()
-    if (action === 'cancel' && unfinished(entry)) row.item?.cancel()
+    if (action === 'cancel' && unfinished(entry)) this.cancel(row)
     if (action === 'retry' && entry.canRetry) this.retry(row)
     if (action === 'open' && entry.state === 'done') this.open(row)
     if (action === 'reveal' && entry.state === 'done' && this.present(row)) shell.showItemInFolder(row.path)
     if (action === 'remove' && !unfinished(entry)) this.drop(row)
-    this.send()
+    this.changed()
   }
 
   clear(): void {
-    this.rows.filter((row) => !unfinished(entryOf(row))).forEach((row) => this.drop(row))
-    this.send()
+    this.rows.filter((row) => !unfinished(this.entry(row))).forEach((row) => this.drop(row))
+    this.changed()
+  }
+
+  private entry(row: Row): DownloadEntry {
+    return entryOf(row, this.retries.some((retry) => retry.id === row.id && !retry.cancelled))
+  }
+
+  private trim(): void {
+    while (this.rows.length > LIMIT) {
+      const old = this.rows.findLastIndex((row) => !row.item && !unfinished(this.entry(row)))
+      if (old < 0) return
+      this.rows.splice(old, 1)
+    }
+  }
+
+  private cancel(row: Row): void {
+    if (row.item) return row.item.cancel()
+    // A retry that has not started: its download is ended when it arrives.
+    this.retries.find((retry) => retry.id === row.id)!.cancelled = true
+    row.ended = 'cancelled'
   }
 
   private retry(row: Row): void {
     if (row.item) return row.item.resume()
     const { id, session, url, by, media } = row
+    // An old cancelled one must not take the download that this one starts.
+    this.retries = this.retries.filter((retry) => !(retry.cancelled && retry.session === session && retry.url === url))
     this.retries.push({ id, session, url, by, media })
+    // This asks with GET, and a download does not say whether a form POST made it.
     session.downloadURL(url)
   }
 
@@ -128,12 +157,12 @@ export class DownloadList {
     if (!this.present(row)) return
     if (opensInTab(row.path) && !SCRIPTED.test(row.path)) return this.deps.openTab(row.path)
     shell.showItemInFolder(row.path)
-    this.deps.notify(`${entryOf(row).name} was not opened. Shown in Finder`)
+    this.deps.notify(`${this.entry(row).name} was not opened. Shown in Finder`)
   }
 
   private present(row: Row): boolean {
     if (existsSync(row.path)) return true
-    this.deps.notify(`${entryOf(row).name} is not there anymore`)
+    this.deps.notify(`${this.entry(row).name} is not there anymore`)
     return false
   }
 
@@ -143,9 +172,22 @@ export class DownloadList {
     row.item?.cancel()
   }
 
+  /** Sends now, or once when the 250 ms after the last list are over. */
+  private changed(): void {
+    if (this.timer) {
+      this.stale = true
+      return
+    }
+    this.send()
+    this.timer = setTimeout(() => {
+      this.timer = undefined
+      if (!this.stale) return
+      this.stale = false
+      this.changed()
+    }, UPDATE_MS)
+  }
+
   private send(): void {
-    clearTimeout(this.timer)
-    this.timer = undefined
     const list = this.entries()
     const next = JSON.stringify(list)
     if (next === this.sent) return

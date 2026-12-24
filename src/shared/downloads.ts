@@ -11,6 +11,8 @@ export type DownloadEntry = {
   /** The agent whose tab asked for it, or null for the user. */
   by: string | null
   canRetry: boolean
+  /** A retry that the server has not answered yet. There is nothing to pause. */
+  waiting?: true
 }
 
 export const DOWNLOAD_ACTIONS = ['pause', 'resume', 'cancel', 'retry', 'open', 'reveal', 'remove'] as const
@@ -31,7 +33,8 @@ const inUnit = (bytes: number, unit: number): string => {
 }
 
 /** "80 MB", or "12 of 80 MB" while the file is not whole and its size is known. */
-export function sizeText({ state, received, total }: DownloadEntry): string {
+export function sizeText({ state, received, total, waiting }: DownloadEntry): string {
+  if (waiting) return 'Starting'
   if (state === 'done') return `${inUnit(received, unitOf(received))} ${UNITS[unitOf(received)]}`
   const unit = unitOf(total || received)
   const size = total ? `${inUnit(received, unit)} of ${inUnit(total, unit)}` : inUnit(received, unit)

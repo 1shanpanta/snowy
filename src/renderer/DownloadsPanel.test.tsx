@@ -23,6 +23,7 @@ const detail = (root: FakeNode) => byClass(root, 'download-detail')[0]!.textCont
 
 it.each<[string, Partial<DownloadEntry>, string, string[]]>([
   ['running', {}, '12 of 80 MB', ['Cancel a.zip', 'Pause a.zip']],
+  ['starting again', { waiting: true, received: 0, total: 0 }, 'Starting', ['Cancel a.zip']],
   ['paused', { state: 'paused' }, 'Paused · 12 of 80 MB', ['Cancel a.zip', 'Resume a.zip', 'Clear finished']],
   ['done', { state: 'done', received: 80_000_000, by: 'bot' }, '80 MB · bot', ['a.zip', 'Remove from the list a.zip', 'Show in Finder a.zip']],
   ['failed', { state: 'failed', canRetry: true }, 'Failed', ['Remove from the list a.zip', 'Retry a.zip']],

@@ -74,7 +74,7 @@ function Row({ entry }: { entry: DownloadEntry }) {
       <span className="download-detail" title={detail(entry)}>
         {detail(entry)}
       </span>
-      {state === 'running' && act('Pause', Pause, 'pause')}
+      {state === 'running' && !entry.waiting && act('Pause', Pause, 'pause')}
       {state === 'paused' && act('Resume', Play, 'resume')}
       {entry.canRetry && act('Retry', RotateCw, 'retry')}
       {state === 'done' && act('Show in Finder', FolderSearch, 'reveal')}

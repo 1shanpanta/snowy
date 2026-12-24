@@ -99,6 +99,7 @@ export class Downloads {
     const url = item.getURLChain()[0] ?? item.getURL()
     // A retry from the list has no page. It keeps who asked first.
     const again = source ? undefined : this.list.claim(session, url)
+    if (again?.cancelled) return item.cancel()
     const asked = source ? this.media.get(source) : undefined
     const at = asked?.indexOf(url) ?? -1
     if (at >= 0) asked?.splice(at, 1)
