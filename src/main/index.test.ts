@@ -2138,6 +2138,14 @@ describe('the menu of a tab', () => {
     expect(fake.views.at(-1).webContents.loaded).toEqual([at(0), B])
   })
 
+  it('duplicates a tab that still loads with a plain load', async () => {
+    await open(1, 't0')
+    // Nothing has committed yet.
+    viewOn(at(0)).webContents.loaded.length = 0
+    await pick('t0', 'Duplicate')
+    expect(fake.views.at(-1).webContents.loaded).toEqual([at(0)])
+  })
+
   it('does not share the copy of a shared tab', async () => {
     server.agents = [agent()]
     server.shared.set('t0', ['bot'])

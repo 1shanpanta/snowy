@@ -521,9 +521,11 @@ function keepDrawing(): () => void {
 // The overlay hears only about the tab in front, so it can miss the end of an action. Main keeps the state.
 const busyPages = new Set<number>()
 
-/** A page that never loaded has no history, and its tab starts again with a plain load. */
+/** A page that has not committed lists no entry, and its tab starts again with a plain load. */
 function historyOf({ navigationHistory: history }: WebContents): SleepingHistory | null {
-  return history.length() > 0 ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : null
+  // Not length(), which Chromium never gives as 0.
+  const entries = history.getAllEntries()
+  return entries.length > 0 ? { entries, index: history.getActiveIndex() } : null
 }
 
 /**
