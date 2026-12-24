@@ -1588,10 +1588,23 @@ describe('the site in the address field', () => {
     const other = viewOn(B).webContents
     load(other, B)
     ipc('activate', 'a')
+    const loads = [page, second, other].map((wc) => vi.spyOn(wc, 'loadURL'))
     choose('Camera: Allowed', 'Allow')
-    expect([page.reloads, second.reloads]).toEqual([0, 0])
+    expect(loads.flatMap((spy) => spy.mock.calls)).toEqual([])
     choose('Camera: Allowed', 'Deny')
-    expect([page.reloads, second.reloads, other.reloads]).toEqual([1, 1, 0])
+    expect(loads.map((spy) => spy.mock.calls)).toEqual([[[A]], [[`${A}two`]], []])
+  })
+
+  // `reload` does nothing on a page that came from a form, and a load of an address with a fragment only scrolls.
+  it('loads the address the page is on now, without its fragment, and never calls reload', async () => {
+    const page = await userPage()
+    await request(page, 'media', { mediaTypes: ['video'] })
+    page.emit('did-navigate-in-page', {}, `${A}room/7#chat`, true)
+    page.emit('did-navigate-in-page', {}, B, false)
+    const loads = vi.spyOn(page, 'loadURL')
+    choose('Camera: Allowed', 'Deny')
+    expect(loads.mock.calls).toEqual([[`${A}room/7`]])
+    expect(page.reloads).toBe(0)
   })
 
   it('neither reloads an agent tab of the site nor gives it what the user allowed', async () => {
@@ -1601,8 +1614,9 @@ describe('the site in the address field', () => {
     const agentPage = viewOn(`${A}agent`).webContents
     load(agentPage, `${A}agent`)
     expect(await request(agentPage, 'media', { mediaTypes: ['video'] })).toBe(false)
+    const loads = [page, agentPage].map((wc) => vi.spyOn(wc, 'loadURL'))
     choose('Camera: Allowed', 'Deny')
-    expect([page.reloads, agentPage.reloads]).toEqual([1, 0])
+    expect(loads.map((spy) => spy.mock.calls.length)).toEqual([1, 0])
     expect(fake.menus).toHaveLength(1)
   })
 
@@ -1618,6 +1632,7 @@ describe('the site in the address field', () => {
       { name: 'lookalike', domain: 'op.a.co.uk', path: '/' },
       { name: 'stranger', domain: '.b.co.uk', path: '/' }
     )
+    const loads = vi.spyOn(page, 'loadURL')
     deleteItem().click()
     await settle()
     expect(fake.boxes[0]).toMatchObject({ message: 'Delete cookies and data of shop.a.co.uk?', buttons: ['Cancel', 'Delete'], defaultId: 0 })
@@ -1629,16 +1644,17 @@ describe('the site in the address field', () => {
     ])
     expect(page.session.cleared).toEqual([expect.objectContaining({ origin: 'https://shop.a.co.uk' })])
     expect(page.session.cleared[0].storages).not.toContain('cookies')
-    expect(page.reloads).toBe(1)
+    expect(loads.mock.calls).toEqual([['https://shop.a.co.uk/']])
   })
 
   it('deletes nothing after Cancel', async () => {
     const page = await userPage()
     page.session.jar.push({ name: 'sid', domain: 'a.com', path: '/' })
     fake.response = 0
+    const loads = vi.spyOn(page, 'loadURL')
     deleteItem().click()
     await settle()
-    expect([page.session.removed, page.session.cleared, page.reloads]).toEqual([[], [], 0])
+    expect([page.session.removed, page.session.cleared, loads.mock.calls]).toEqual([[], [], []])
   })
 
   it('tells the user when the delete fails', async () => {
@@ -1646,10 +1662,11 @@ describe('the site in the address field', () => {
     fake.clearStorage = async () => {
       throw new Error('disk full')
     }
+    const loads = vi.spyOn(page, 'loadURL')
     deleteItem().click()
     await settle()
     expect(notices()).toEqual([['notice', 'Could not delete the data: disk full']])
-    expect(page.reloads).toBe(0)
+    expect(loads).not.toHaveBeenCalled()
   })
 
   it('has no delete for a local file', async () => {

@@ -46,6 +46,14 @@ async function cookiesOf(session: Session, host: string) {
 }
 
 /**
+ * Not `reload`: on a page that came from a form, Chromium stops it at a "submit the form again" check.
+ * The fragment goes, because a load of the same address with one only scrolls.
+ */
+function loadAgain(wc: WebContents, address: string): void {
+  void wc.loadURL(address.replace(/#.*/s, '')).catch(() => undefined)
+}
+
+/**
  * What the button in the address field says and does. The state comes only from the page that
  * Chromium committed, never from the text of the address field or an address that still loads.
  */
@@ -65,6 +73,9 @@ export class SiteInfo {
     }
     wc.on('did-start-navigation', heading)
     wc.on('did-redirect-navigation', heading)
+    wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+      if (isMainFrame) this.committed.set(wc, url)
+    })
     // A cancelled load or a download leaves the old page on screen.
     wc.on('did-stop-loading', () => {
       if (this.leaving.delete(wc)) this.deps.onChange()
@@ -128,7 +139,7 @@ export class SiteInfo {
   private reloadSite(session: Session, site: string): void {
     for (const wc of this.deps.userPages()) {
       const page = this.committed.get(wc)
-      if (wc.session === session && page !== undefined && siteOf(page) === site) wc.reload()
+      if (wc.session === session && page !== undefined && siteOf(page) === site) loadAgain(wc, page)
     }
   }
 
@@ -150,7 +161,8 @@ export class SiteInfo {
       // Through this host, so a cookie of the same name that only a parent host receives stays.
       for (const { name, path } of await cookiesOf(session, hostname)) await session.cookies.remove(`https://${hostname}${path}`, name)
       await session.cookies.flushStore()
-      if (!wc.isDestroyed()) wc.reload()
+      const page = this.committed.get(wc)
+      if (!wc.isDestroyed() && page !== undefined) loadAgain(wc, page)
     } catch (error) {
       this.deps.notify(`Could not delete the data: ${(error as Error).message}`)
     }
