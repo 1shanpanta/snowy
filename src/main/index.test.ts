@@ -2169,6 +2169,20 @@ describe('the menu of a tab', () => {
     expect(state().activeTabId).toBe('t0')
   })
 
+  it.each([
+    ['another agent with access', [agent(), agent({ client: 'helper' })], 'Share with helper'],
+    ['no other one', [agent()], 'No other agent has access to this profile']
+  ])('does not offer to share an agent tab with its owner, beside %s', async (_name, agents, label) => {
+    server.agents = agents
+    await open(1, 't0')
+    const id = host().newTab('personal', B, 'bot')!
+    // The server counts the owner among the agents that can use its tab.
+    server.shared.set(id, ['bot'])
+    ipc('tab-menu', id)
+    const labels = items().map((item: any) => item.label)
+    expect(labels.slice(labels.lastIndexOf(undefined) + 1)).toEqual([label])
+  })
+
   it('wakes a sleeping tab behind to reload it', async () => {
     await open(2, 't1')
     await pick('t0', 'Reload')

@@ -1453,12 +1453,14 @@ function wireTabMenu(): void {
     const server = agentServer
     const shared = new Set(server?.sharedWith(tab.id))
     const share: Electron.MenuItemConstructorOptions[] = (server?.agents() ?? [])
-      .filter((agent) => agent.profiles.includes(tab.profileId) && !agent.stopped)
+      // The owner has its tab without a share.
+      .filter((agent) => agent.client !== tab.owner && agent.profiles.includes(tab.profileId) && !agent.stopped)
       .map(({ client }) => {
         const on = shared.has(client)
         return { label: `${on ? 'Stop sharing' : 'Share'} with ${client}`, click: () => server?.setShared(client, tab.id, !on) }
       })
-    if (share.length === 0) share.push({ label: 'No agent has access to this profile', enabled: false })
+    const none = `No ${tab.owner === null ? '' : 'other '}agent has access to this profile`
+    if (share.length === 0) share.push({ label: none, enabled: false })
     const { tabs, closedCount } = store.snapshot()
     const canReopen = (closedCount[tab.profileId] ?? 0) > 0
     const items = tabMenu(tab, tabs, { canReopen, share }, {
