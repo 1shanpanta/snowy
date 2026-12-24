@@ -19,7 +19,8 @@ export type ListDeps = {
   onList(list: DownloadEntry[], progress: number): void
 }
 
-type Origin = { session: Session; url: string; by: string | null; media: boolean }
+/** `picked` is the path the user chose in a save box. */
+type Origin = { session: Session; url: string; by: string | null; media: boolean; picked: string | null }
 
 type Retry = Origin & { id: number; cancelled?: true }
 
@@ -31,6 +32,8 @@ type Row = Origin & {
   ended: 'done' | 'failed' | 'cancelled'
   received: number
   total: number
+  /** The app ended it because it broke off, so it failed and was not cancelled. */
+  broke?: true
 }
 
 const retriable = (url: string): boolean => /^https?:/i.test(url)
@@ -73,12 +76,19 @@ export class DownloadList {
     item.once('done', (_e, state) => {
       row.received = item.getReceivedBytes()
       row.total = item.getTotalBytes()
-      row.ended = state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : 'failed'
+      row.ended = state === 'completed' ? 'done' : state === 'cancelled' && !row.broke ? 'cancelled' : 'failed'
       row.item = null
       this.trim()
       this.changed()
     })
     this.changed()
+  }
+
+  /** Ends a download that broke off and that nothing resumes. */
+  fail(item: DownloadItem): void {
+    const row = this.rows.find((other) => other.item === item)
+    if (row) row.broke = true
+    item.cancel()
   }
 
   /**
@@ -144,10 +154,10 @@ export class DownloadList {
 
   private retry(row: Row): void {
     if (row.item) return row.item.resume()
-    const { id, session, url, by, media } = row
+    const { id, session, url, by, media, picked } = row
     // An old cancelled one must not take the download that this one starts.
     this.retries = this.retries.filter((retry) => !(retry.cancelled && retry.session === session && retry.url === url))
-    this.retries.push({ id, session, url, by, media })
+    this.retries.push({ id, session, url, by, media, picked })
     // This asks with GET, and a download does not say whether a form POST made it.
     session.downloadURL(url)
   }

@@ -24,6 +24,7 @@
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `download-list.ts` | The list of downloads and its actions. |
+| `file-actions.ts` | Open File, Save Page As and View Source. No agent gets a source tab, and it is not saved, slept or reopened. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
 | `tab-menu.ts` | The right-click menu of a tab. No Electron at run time. |
@@ -146,6 +147,9 @@
 | Cmd+Shift+I | Point at an element and send it |
 | Cmd+Shift+H | Take over a tab, or hand it back |
 | Cmd+Option+R | Record tab, or stop |
+| Cmd+O | Open a file in a tab |
+| Cmd+S | Save the page |
+| Option+Cmd+U | View the source of the page |
 | Cmd+P | Print the page, or save it as a PDF |
 | Cmd+D | Bookmark the page, or remove the bookmark |
 | Cmd+F | Find in page |

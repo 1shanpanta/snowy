@@ -4,6 +4,7 @@ import './toast.css'
 
 function headline(toast: Toast): string {
   if (toast.recording) return toast.ok ? 'Recording saved' : 'Recording failed'
+  if (toast.page) return toast.ok ? 'Page saved' : 'Could not save the page'
   if (!toast.ok) return 'Download failed'
   return toast.by ? `${toast.by} downloaded` : 'Downloaded'
 }

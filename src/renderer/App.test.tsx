@@ -124,7 +124,8 @@ describe('the list under the address field', () => {
   const docsTabs = [
     tab({ title: 'Docs home' }),
     tab({ id: 't2', title: 'Docs search', url: 'https://docs.example/search' }),
-    tab({ id: 'w', title: 'Docs at work', profileId: 'work' })
+    tab({ id: 'w', title: 'Docs at work', profileId: 'work' }),
+    tab({ id: 'src', title: 'Docs source', url: 'view-source:https://docs.example/search' })
   ]
   /** An agent opens a matching tab behind, which comes before the bookmarks. */
   const agentTab = tab({ id: 't3', title: 'Docs of the agent', url: 'https://docs.example/agent', owner: 'bot' })
@@ -525,7 +526,7 @@ describe('find bar', () => {
 })
 
 describe('the site button', () => {
-  const button = (root: FakeNode) => findAll(addressForm(root), (n) => n.nodeName === 'BUTTON')[0]
+  const button = (root: FakeNode) => byClass(addressForm(root), 'site').find((n) => n.nodeName === 'BUTTON')
 
   it('says an http page is not secure, and opens its menu under itself without submitting', async () => {
     const page = await openApp(appState({ connection: 'insecure' }))
