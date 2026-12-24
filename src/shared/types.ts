@@ -17,6 +17,8 @@ export type Tab = {
   title: string
   favicon: string | null
   sleeping: boolean
+  /** The page of the tab loads now. Never saved. */
+  loading: boolean
   /** Name of the agent that opened the tab, or null for a tab the user opened. */
   owner: string | null
   /** The page makes sound now. Set by main from the page's audio state. */
@@ -121,6 +123,8 @@ export type AppState = TabState & {
   recording: Recording | null
   /** Who works in the tab on screen. Null when no tab is on screen, or no agent can use it. */
   control: 'agent' | 'user' | null
+  /** Whether the active tab has a page to go back or forward to. */
+  history: { back: boolean; forward: boolean }
 }
 
 /** `path` means installed, but the terminal does not look in that folder until the user runs `line`. */
@@ -137,6 +141,10 @@ export type SnowyApi = {
   back(tabId: string): void
   forward(tabId: string): void
   reload(tabId: string): void
+  /** Stops the load of the tab's page. */
+  stop(tabId: string): void
+  /** Opens the menu of the history entries on one side of the tab's page. */
+  historyMenu(tabId: string, back: boolean): void
   /** Puts a tab before another one of its group, or last when `beforeId` is null. */
   moveTab(tabId: string, beforeId: string | null): void
   setTabMuted(tabId: string, muted: boolean): void

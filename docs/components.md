@@ -23,6 +23,7 @@
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
+| `navigation.ts` | Follows the load of a page, and lists its history for the Back and Forward menus. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
@@ -92,6 +93,7 @@
 | `VideoViewer.tsx` | The video review page. |
 | `ErrorPage.tsx` | Says why a page did not load or crashed, with Try again. |
 | `FindBar.tsx` | The find bar, in the place of the address field. |
+| `HistoryButton.tsx` | Back and Forward, with the history menu on a right-click or a long press. |
 | `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
@@ -123,6 +125,7 @@
 | Cmd+K | Command bar |
 | Cmd+L | Go to the address field |
 | Cmd+[, Cmd+] | Back, forward |
+| Cmd+. | Stop the load of the page |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next tab, previous tab of the space |
 | Cmd+1 to Cmd+8 | That tab of the space, from the top. Cmd+9 is the last one. |
 | Cmd+W | Close tab |

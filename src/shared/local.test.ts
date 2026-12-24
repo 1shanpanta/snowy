@@ -11,6 +11,7 @@ const tab = (groupId: string, url: string, source: Tab['source'] = shop): Tab =>
   title: '',
   favicon: null,
   sleeping: false,
+  loading: false,
   owner: null,
   audible: false,
   muted: false,

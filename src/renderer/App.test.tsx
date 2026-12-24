@@ -176,6 +176,76 @@ describe('toolbar buttons', () => {
   })
 })
 
+describe('back, forward, reload and stop', () => {
+  const button = (root: FakeNode, label: string) => findAll(root, (n) => n.getAttribute('aria-label') === label)[0]
+  const back = vi.fn()
+  const reload = vi.fn()
+  const stop = vi.fn()
+  const historyMenu = vi.fn()
+  const loading = appState({ tabs: [tab({ loading: true })] })
+  async function open(state: AppState) {
+    const page = await openApp(state)
+    Object.assign(window.snowy, { back, reload, stop, historyMenu })
+    return page
+  }
+
+  it('turns Back and Forward off when there is no page that way', async () => {
+    const page = await open(appState({ history: { back: true, forward: false } }))
+    expect(propsOf(button(page.container, 'Back')).disabled).toBe(false)
+    expect(propsOf(button(page.container, 'Forward')).disabled).toBe(true)
+  })
+
+  it('has Stop in the place of Reload while the page loads, and a spinner on its tab', async () => {
+    const page = await open(loading)
+    expect(button(page.container, 'Loading')).toBeDefined()
+    await page.act(() => propsOf(button(page.container, 'Stop')).onClick(event()))
+    expect(stop).toHaveBeenCalledWith('t1')
+    await page.act(() => publish(appState({})))
+    expect(button(page.container, 'Loading')).toBeUndefined()
+    await page.act(() => propsOf(button(page.container, 'Reload')).onClick(event()))
+    expect(reload).toHaveBeenCalledWith('t1')
+  })
+
+  it('stays Reload while Home covers the page', async () => {
+    const page = await open({ ...loading, home: true })
+    expect(button(page.container, 'Stop')).toBeUndefined()
+  })
+
+  it('shows the address of the page again after a typed address was stopped', async () => {
+    const page = await open(appState({}))
+    await page.act(() => propsOf(addressInput(page.container)).onChange(event({ target: { value: 'slow.example' } })))
+    await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
+    await page.act(() => publish(loading))
+    expect(propsOf(addressInput(page.container)).value).toBe('slow.example')
+    await page.act(() => publish(appState({})))
+    expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/')
+  })
+
+  it('opens the history on a right-click or a long press, and a long press goes no page back', async () => {
+    const page = await open(appState({ history: { back: true, forward: true } }))
+    const props = () => propsOf(button(page.container, 'Back'))
+    await page.act(() => props().onContextMenu(event()))
+    expect(historyMenu).toHaveBeenCalledWith('t1', true)
+    historyMenu.mockClear()
+    vi.useFakeTimers()
+    props().onPointerDown(event({ button: 0 }))
+    vi.advanceTimersByTime(499)
+    props().onPointerUp(event())
+    vi.advanceTimersByTime(1000)
+    expect(historyMenu).not.toHaveBeenCalled()
+    props().onPointerDown(event({ button: 0 }))
+    vi.advanceTimersByTime(500)
+    vi.useRealTimers()
+    props().onPointerUp(event())
+    props().onClick(event({ detail: 1 }))
+    expect(historyMenu).toHaveBeenCalledOnce()
+    expect(back).not.toHaveBeenCalled()
+    // Enter or Space on the button still works after it.
+    props().onClick(event({ detail: 0 }))
+    expect(back).toHaveBeenCalledWith('t1')
+  })
+})
+
 describe('find bar', () => {
   it('takes the place of the address field, shows the count and reads Enter, Shift+Enter and Esc', async () => {
     const page = await openApp(appState({ find: { at: 2, of: 5, opened: 1 } }))

@@ -1,7 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react'
 import {
-  ArrowLeft,
-  ArrowRight,
   BookmarkIcon,
   ChevronDown,
   Download,
@@ -12,6 +10,7 @@ import {
   Hand,
   House,
   Layers,
+  LoaderCircle,
   Paintbrush,
   PanelLeft,
   Pause,
@@ -37,6 +36,7 @@ import DownloadToast from './DownloadToast'
 import ErrorPage from './ErrorPage'
 import FilesPanel from './FilesPanel'
 import FindBar from './FindBar'
+import HistoryButton from './HistoryButton'
 import Home, { type Drafts } from './Home'
 import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
@@ -69,7 +69,7 @@ function Shell({ state }: { state: AppState }) {
       {state.home && <Home state={state} drafts={drafts} onDrafts={setDrafts} />}
       {state.devices && <DeviceScreen />}
       {!state.home && !state.devices && <div className="page-frame" />}
-      {active && state.problem && !state.home && !state.devices && <ErrorPage problem={state.problem} tabId={active.id} />}
+      {active && state.problem && !state.home && !state.devices && <ErrorPage problem={state.problem} tabId={active.id} loading={active.loading} />}
       <Toast />
       <DownloadToast toast={state.toast} />
     </div>
@@ -316,7 +316,9 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
       onClick={() => window.snowy.activate(tab.id)}
       onContextMenu={() => window.snowy.tabMenu(tab.id)}
     >
-      {tab.sleeping ? (
+      {tab.loading ? (
+        <LoaderCircle size={14} className="spin" aria-label="Loading" />
+      ) : tab.sleeping ? (
         <Snowflake size={14} />
       ) : tab.favicon && tab.favicon !== brokenIcon ? (
         <img src={tab.favicon} alt="" width={14} height={14} draggable={false} onError={() => setBrokenIcon(tab.favicon)} />
@@ -381,6 +383,14 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
     setDraft(shownAddress(active))
     setTyping(false)
   }
+  // A load that was stopped, or became a download, leaves the page the tab had, so the typed text goes.
+  const [wasLoading, setWasLoading] = useState(active?.loading)
+  if (wasLoading !== active?.loading) {
+    setWasLoading(active?.loading)
+    if (!active?.loading && !typing) setDraft(shownAddress(active))
+  }
+  // Home and Devices cover the page, so there the button stays Reload.
+  const stoppable = !!active?.loading && !state.home && !state.devices
   const address = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (!state.addressFocus) return
@@ -410,14 +420,16 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
           {state.questions.length > 0 && <span className="badge">{state.questions.length}</span>}
         </button>
       )}
-      <button className="icon" aria-label="Back" disabled={!active} onClick={() => active && window.snowy.back(active.id)}>
-        <ArrowLeft size={16} />
-      </button>
-      <button className="icon" aria-label="Forward" disabled={!active} onClick={() => active && window.snowy.forward(active.id)}>
-        <ArrowRight size={16} />
-      </button>
-      <button className="icon" aria-label="Reload" disabled={!active} onClick={() => active && window.snowy.reload(active.id)}>
-        <RotateCw size={16} />
+      <HistoryButton back tabId={active?.id} disabled={!state.history.back} />
+      <HistoryButton back={false} tabId={active?.id} disabled={!state.history.forward} />
+      <button
+        className="icon"
+        aria-label={stoppable ? 'Stop' : 'Reload'}
+        title={stoppable ? 'Stop' : undefined}
+        disabled={!active}
+        onClick={() => active && (stoppable ? window.snowy.stop(active.id) : window.snowy.reload(active.id))}
+      >
+        {stoppable ? <X size={16} /> : <RotateCw size={16} />}
       </button>
       {state.find ? (
         <FindBar find={state.find} />

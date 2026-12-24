@@ -2031,6 +2031,181 @@ describe('history', () => {
   })
 })
 
+const startLoad = (page: any, over: object = {}) =>
+  page.emit('did-start-navigation', { url: B, isMainFrame: true, isSameDocument: false, ...over })
+const tabNow = (id = 'a') => state().tabs.find((tab) => tab.id === id)!
+
+describe('a page that loads', () => {
+  async function shown() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+  const states = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'state').length
+
+  it('loads from the start of a new document until the page stops', async () => {
+    const page = await shown()
+    startLoad(page)
+    expect(tabNow().loading).toBe(true)
+    page.emit('did-stop-loading')
+    expect(tabNow().loading).toBe(false)
+  })
+
+  it('does not load for a move inside the page or a frame that loads late', async () => {
+    const page = await shown()
+    startLoad(page, { isSameDocument: true })
+    startLoad(page, { isMainFrame: false })
+    expect(tabNow().loading).toBe(false)
+  })
+
+  it('sends nothing when the value stays the same', async () => {
+    const page = await shown()
+    startLoad(page)
+    vi.advanceTimersByTime(100)
+    const before = states()
+    startLoad(page)
+    page.emit('did-finish-load')
+    vi.advanceTimersByTime(100)
+    expect(states()).toBe(before)
+  })
+
+  it('is never written to the saved tabs', async () => {
+    const page = await shown()
+    startLoad(page)
+    fake.app.emit('before-quit', { preventDefault: () => undefined })
+    expect(readFileSync(file('tabs.json'), 'utf8')).not.toContain('loading')
+  })
+
+  it('ends when the process of the page ends', async () => {
+    const page = await shown()
+    startLoad(page)
+    page.emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(tabNow().loading).toBe(false)
+  })
+
+  it('ends when a tab that never finished falls asleep', async () => {
+    const page = await shown()
+    startLoad(page)
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(tabNow()).toMatchObject({ sleeping: true, loading: false })
+  })
+
+  it('stops from the button and from the menu', async () => {
+    const page = await shown()
+    ipc('stop', 'a')
+    menuItem('View', 'Stop').click()
+    expect(page.asked).toEqual(['stop', 'stop'])
+    expect(menuItem('View', 'Stop').accelerator).toBe('CmdOrCtrl+.')
+  })
+
+  it('shows no error page for a load that was stopped', async () => {
+    const page = await shown()
+    page.emit('did-fail-load', {}, -3, 'ERR_ABORTED', B, true)
+    expect(state().problem).toBeNull()
+    expect(tabNow().url).toBe(A)
+  })
+
+  it('keeps the asked address when a first load is stopped, and wakes it with a plain load', async () => {
+    await shown()
+    ipc('open', 'https://never.com/', 'personal', 'personal-main', false)
+    const page = viewOn('https://never.com/').webContents
+    const id = state().activeTabId!
+    startLoad(page)
+    ipc('stop', id)
+    page.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://never.com/', true)
+    page.emit('did-stop-loading')
+    expect(tabNow(id)).toMatchObject({ url: 'https://never.com/', title: '', loading: false })
+    // Chromium counts the empty entry, and gives no entries for it.
+    page.navigationHistory.getAllEntries = () => []
+    ipc('activate', 'a')
+    vi.advanceTimersByTime(11 * 60_000)
+    ipc('activate', id)
+    expect(fake.views.at(-1).webContents.loaded).toEqual(['https://never.com/'])
+  })
+
+  it('shows a pop-up page that already loads as loading', async () => {
+    const page = await shown()
+    const made = new page.constructor(page.session)
+    made.loadingMain = true
+    page.openHandler({ url: 'about:blank' }).createWindow({ webContents: made })
+    expect(tabNow(state().activeTabId!).loading).toBe(true)
+  })
+})
+
+describe('Back and Forward', () => {
+  const PAGES = Array.from({ length: 14 }, (_, n) => `https://a.com/${n}`)
+
+  async function shown(at = 0) {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    page.navigationHistory.getAllEntries = () => PAGES.map((url, n) => ({ url, title: n === 1 ? '' : `Page ${n}` }))
+    page.loaded = [...PAGES]
+    page.navigationHistory.getActiveIndex = () => at
+    return page
+  }
+
+  it('says which way the page on screen can go', async () => {
+    const page = await shown()
+    page.emit('did-navigate', {}, A, 200)
+    expect(state().history).toEqual({ back: false, forward: true })
+  })
+
+  it('tells the window after a move inside a frame', async () => {
+    const page = await shown()
+    vi.advanceTimersByTime(100)
+    page.navigationHistory.getActiveIndex = () => 13
+    page.emit('did-navigate-in-page', {}, 'https://ads.test/#2', false)
+    vi.advanceTimersByTime(100)
+    expect(main().webContents.sent.at(-1)[1].history).toEqual({ back: true, forward: false })
+  })
+
+  it('lists up to 10 pages on one side, nearest first, and goes to the one picked', async () => {
+    const page = await shown(12)
+    ipc('history-menu', 'a', true)
+    const items = fake.menus.at(-1)
+    expect(items.map((item: any) => item.label)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((n) => `Page ${n}`))
+    items[2].click()
+    expect(page.asked).toEqual([9])
+  })
+
+  it('names a page with no title by its address, and cuts a long title', async () => {
+    const page = await shown(2)
+    page.navigationHistory.getAllEntries = () => [
+      { url: A, title: `Long\n${'x'.repeat(100)}` },
+      { url: B, title: '' },
+      { url: A, title: 'now' }
+    ]
+    ipc('history-menu', 'a', true)
+    expect(fake.menus.at(-1).map((item: any) => item.label)).toEqual([B, `Long ${'x'.repeat(54)}…`])
+  })
+
+  it('opens no menu when there is no page on that side', async () => {
+    await shown()
+    ipc('history-menu', 'a', true)
+    expect(fake.menus).toEqual([])
+  })
+
+  it('knows the history of a sleeping tab, and wakes it on the page asked for', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('navigate', 'a', 'https://a.com/second')
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    // Closing the tab in front on Home leaves the sleeping one active.
+    ipc('home', true)
+    ipc('close', 'b')
+    expect(state()).toMatchObject({ activeTabId: 'a', history: { back: true, forward: false } })
+    ipc('back', 'a')
+    expect(fake.views.at(-1).webContents.restored).toBe(0)
+    expect(state().home).toBe(false)
+  })
+})
+
 describe('links from other apps', () => {
   const link = (url: string) => {
     const event = { preventDefault: vi.fn() }
