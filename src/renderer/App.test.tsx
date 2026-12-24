@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { appState, byClass, byText, event, findAll, mount, propsOf, tab, type FakeNode } from './test-dom'
 import type { AppState } from '../shared/types'
+import { NEW_TAB_URL } from '../shared/url'
 
 const navigate = vi.fn()
 const setSidebar = vi.fn()
@@ -9,6 +10,8 @@ const focusPage = vi.fn()
 const findStep = vi.fn()
 const closeFind = vi.fn()
 const moveTab = vi.fn()
+const close = vi.fn()
+const openTab = vi.fn()
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -18,7 +21,7 @@ async function openApp(state: AppState) {
   Object.assign(window, {
     snowy: {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
-      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab, close, open: openTab
     },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
@@ -243,5 +246,40 @@ describe('dragging a tab', () => {
     expect(over.preventDefault).not.toHaveBeenCalled()
     await run('x', 'onDrop')
     expect(moveTab).not.toHaveBeenCalled()
+  })
+})
+
+describe('the mouse on the tab list', () => {
+  const press = (button: number) => event({ button, preventDefault: vi.fn() })
+
+  it('closes a tab with a middle click, and with no other button', async () => {
+    const page = await openApp(appState({}))
+    const row = byClass(page.container, 'tab')[0]!
+    await page.act(() => propsOf(row).onAuxClick(press(2)))
+    expect(close).not.toHaveBeenCalled()
+    await page.act(() => propsOf(row).onAuxClick(press(1)))
+    expect(close).toHaveBeenCalledWith('t1')
+  })
+
+  it('stops autoscroll for the middle button only', async () => {
+    const page = await openApp(appState({}))
+    const list = byClass(page.container, 'tree')[0]!
+    const middle = press(1)
+    const left = press(0)
+    await page.act(() => propsOf(list).onMouseDown(middle))
+    await page.act(() => propsOf(list).onMouseDown(left))
+    expect(middle.preventDefault).toHaveBeenCalledOnce()
+    expect(left.preventDefault).not.toHaveBeenCalled()
+  })
+
+  it('opens a tab in the space in front with a double click on the empty part only', async () => {
+    const profiles = [{ id: 'personal', name: 'Personal' }, { id: 'work', name: 'Work' }]
+    const groups = profiles.map(({ id }) => ({ id: `${id}-main`, profileId: id, name: 'Main' }))
+    const page = await openApp(appState({ profiles, groups, activeProfileId: 'work' }))
+    const list = byClass(page.container, 'tree')[0]!
+    await page.act(() => propsOf(list).onDoubleClick(event({ target: {}, currentTarget: list })))
+    expect(openTab).not.toHaveBeenCalled()
+    await page.act(() => propsOf(list).onDoubleClick(event({ target: list, currentTarget: list })))
+    expect(openTab).toHaveBeenCalledWith(NEW_TAB_URL, 'work', 'work-main', false)
   })
 })

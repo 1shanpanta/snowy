@@ -63,6 +63,7 @@ import { sendToAgent } from './send'
 import { DEFAULT_SPACES, parseSpaces } from './spaces'
 import { SpareTab } from './spare-tab'
 import { CLOSED_LIMIT, TabStore } from './store'
+import { tabMenu, tabsBelow } from './tab-menu'
 
 /** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
 const GAP = 8
@@ -519,6 +520,11 @@ function keepDrawing(): () => void {
 
 // The overlay hears only about the tab in front, so it can miss the end of an action. Main keeps the state.
 const busyPages = new Set<number>()
+
+/** A page that never loaded has no history, and its tab starts again with a plain load. */
+function historyOf({ navigationHistory: history }: WebContents): SleepingHistory | null {
+  return history.length() > 0 ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : null
+}
 
 /**
  * Gives a new page the history its tab had before it slept, and loads the entry it was on. Chromium
@@ -986,9 +992,7 @@ function sleepIdleTabs(): void {
     const inUse = view.webContents.isCurrentlyAudible() || agentServer?.sharedWith(id).some((client) => busy.has(client))
     if (inUse) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
-    const history = view.webContents.navigationHistory
-    // A page that never loaded has no history, and wakes with a plain load.
-    fallingAsleep.set(id, history.length() > 0 ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : null)
+    fallingAsleep.set(id, historyOf(view.webContents))
     // A page with unsaved work refuses, and stays awake. See will-prevent-unload.
     view.webContents.close({ waitForBeforeUnload: true })
   }
@@ -1381,21 +1385,92 @@ function wireSpacesIpc(): void {
   })
 }
 
-/** Right-click on a tab: share it with an agent that has access to its profile, or take it back. */
+/** Opens a tab right below another one, in its group. It does not show it yet. */
+function openBelow(tab: Tab, url: string): Tab | null {
+  const next = tabsBelow(store.snapshot().tabs, tab)[0]
+  const opened = store.open(url, tab.profileId, tab.groupId, false)
+  if (opened) store.move(opened.id, next?.id ?? null)
+  return opened
+}
+
+/** Opens the same page right below the tab, with its back history. */
+function duplicateTab(id: string): void {
+  const tab = store.get(id)
+  if (!tab) return
+  const wc = views.get(id)?.webContents
+  const past = asleep.get(id) ?? (wc && historyOf(wc))
+  const copy = openBelow(tab, tab.url)
+  if (!copy) return
+  store.update(copy.id, { title: tab.title, favicon: tab.favicon, muted: tab.muted })
+  // The new view starts like one that wakes from sleep.
+  if (past) asleep.set(copy.id, past)
+  showActive()
+}
+
+function reloadTab(id: string): void {
+  const view = views.get(id)
+  if (view) return view.webContents.reload()
+  // A sleeping tab wakes behind, and asks the server again.
+  if (!ensureView(id, true)) return
+  lastActive.set(id, Date.now())
+  emit()
+}
+
+function setMuted(id: string, muted: boolean): void {
+  if (!store.update(id, { muted })) return
+  views.get(id)?.webContents.setAudioMuted(muted)
+  emit()
+}
+
+/** Closes several tabs beside `keep`. It asks first when Reopen cannot bring them all back. */
+async function closeTabs(keep: string, ids: string[]): Promise<void> {
+  if (ids.length > CLOSED_LIMIT) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Close ${ids.length} tabs?`,
+      detail: `Reopen can bring back only ${CLOSED_LIMIT} of them.`,
+      buttons: ['Close Tabs', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response === 1) return
+  }
+  if (!store.get(keep)) return
+  // The kept tab comes to the front first, so no tab wakes only to be closed.
+  const takes = store.activeId !== null && ids.includes(store.activeId)
+  if (takes) store.activate(keep)
+  ids.forEach((id) => closeTab(id))
+  if (takes) refresh()
+}
+
+/** Right-click on a tab: the usual tab actions, then sharing it with an agent that has access to its profile. */
 function wireTabMenu(): void {
   onChrome('tab-menu', (id) => {
     const tab = isStr(id) ? store.get(id) : undefined
-    if (!tab || !agentServer) return
+    if (!tab) return
     const server = agentServer
-    const shared = new Set(server.sharedWith(tab.id))
-    const items: Electron.MenuItemConstructorOptions[] = server
-      .agents()
+    const shared = new Set(server?.sharedWith(tab.id))
+    const share: Electron.MenuItemConstructorOptions[] = (server?.agents() ?? [])
       .filter((agent) => agent.profiles.includes(tab.profileId) && !agent.stopped)
       .map(({ client }) => {
         const on = shared.has(client)
-        return { label: `${on ? 'Stop sharing' : 'Share'} with ${client}`, click: () => server.setShared(client, tab.id, !on) }
+        return { label: `${on ? 'Stop sharing' : 'Share'} with ${client}`, click: () => server?.setShared(client, tab.id, !on) }
       })
-    if (items.length === 0) items.push({ label: 'No agent has access to this profile', enabled: false })
+    if (share.length === 0) share.push({ label: 'No agent has access to this profile', enabled: false })
+    const { tabs, closedCount } = store.snapshot()
+    const canReopen = (closedCount[tab.profileId] ?? 0) > 0
+    const items = tabMenu(tab, tabs, { canReopen, share }, {
+      newBelow: () => {
+        if (openBelow(tab, NEW_TAB_URL)) showActive()
+      },
+      reload: () => reloadTab(tab.id),
+      duplicate: () => duplicateTab(tab.id),
+      setMuted: (muted) => setMuted(tab.id, muted),
+      copyAddress: () => clipboard.writeText(tab.url),
+      close: () => closeTab(tab.id),
+      closeMany: (ids) => void closeTabs(tab.id, ids),
+      reopen: () => reopen(tab.profileId, 1)
+    })
     Menu.buildFromTemplate(items).popup({ window: win })
   })
 }
@@ -1564,11 +1639,7 @@ function wireIpc(): void {
     if (isStr(id) && (beforeId === null || isStr(beforeId)) && store.move(id, beforeId)) emit()
   })
   onChrome('tab-mute', (id, muted) => {
-    if (!isStr(id) || typeof muted !== 'boolean') return
-    const wc = views.get(id)?.webContents
-    if (!wc || !store.update(id, { muted })) return
-    wc.setAudioMuted(muted)
-    emit()
+    if (isStr(id) && typeof muted === 'boolean') setMuted(id, muted)
   })
   onChrome('close', (id) => {
     if (isStr(id)) closeTab(id)
