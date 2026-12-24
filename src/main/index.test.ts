@@ -2181,6 +2181,8 @@ describe('the menu of a tab', () => {
     await open(2, 't1')
     await pick('t0', 'Mute')
     expect(state().tabs[0]).toMatchObject({ muted: true, sleeping: true })
+    ipc('activate', 't0')
+    expect(viewOn(at(0)).webContents.audioMuted).toBe(true)
   })
 
   it('copies the address', async () => {

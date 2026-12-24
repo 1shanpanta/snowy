@@ -133,7 +133,8 @@ export function fakeElectron(fake: FakeElectron) {
     getZoomFactor = () => 1
     isDestroyed = () => this.destroyed
     isCurrentlyAudible = () => false
-    setAudioMuted = () => undefined
+    audioMuted = false
+    setAudioMuted = (muted: boolean) => void (this.audioMuted = muted)
     setWindowOpenHandler = (fn: any) => void (this.openHandler = fn)
     focus = () => void this.focused++
     reload = () => void this.reloads++
