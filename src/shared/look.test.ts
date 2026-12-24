@@ -31,7 +31,7 @@ describe('parseLook', () => {
   it('takes the picture of the user only with a palette of plain colors', () => {
     const palette = { base: '#101010', text: '#ffffff', accent: '#ff0000', second: '#00ff00' }
     expect(parseLook({ wallpaper: 'own', own: { id: 1, palette } }).wallpaper).toBe('own')
-    expect(parseLook({ wallpaper: 'own' }).wallpaper).toBe('aurora')
+    expect(parseLook({ wallpaper: 'own' }).wallpaper).toBe('mist')
     const bad = { ...palette, base: 'url(https://example.com)' }
     expect(parseLook({ wallpaper: 'own', own: { id: 1, palette: bad } })).toEqual(DEFAULT_LOOK)
   })

@@ -521,14 +521,14 @@ describe('the look', () => {
     fake.openPaths = [resolve('README.md')]
     ipc('look-picture')
     await vi.waitFor(() => expect(notices().at(-1)?.[1]).toBe('Could not change the look: not a picture'), 10_000)
-    expect(state().look.wallpaper).toBe('aurora')
+    expect(state().look.wallpaper).toBe('mist')
   })
 
   it('takes a change only from the window', async () => {
     await start()
     fake.ipc.get('look')!({ sender: {} }, 'dunes', 'auto')
     await settle()
-    expect(state().look.wallpaper).toBe('aurora')
+    expect(state().look.wallpaper).toBe('mist')
     expect(await fake.ipc.get('look-picture-bytes')!({ sender: {} })).toBeNull()
   })
 })

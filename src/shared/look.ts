@@ -3,9 +3,9 @@ export type Palette = { base: string; text: string; accent: string; second: stri
 
 /** The pictures that come with snowy. Each has the palette of the Auto colors. */
 export const WALLPAPERS = {
+  mist: { name: 'Mist', palette: { base: '#131d1a', text: '#e8eee4', accent: '#b5d3a6', second: '#e3d6a0' } },
   aurora: { name: 'Aurora', palette: { base: '#0a1622', text: '#e4f3f5', accent: '#6fe3c4', second: '#a88bf0' } },
   alpenglow: { name: 'Alpenglow', palette: { base: '#1b1330', text: '#f6eaf4', accent: '#ff9eb5', second: '#a98bff' } },
-  mist: { name: 'Mist', palette: { base: '#131d1a', text: '#e8eee4', accent: '#b5d3a6', second: '#e3d6a0' } },
   dunes: { name: 'Dunes', palette: { base: '#24130e', text: '#faecdd', accent: '#ffb765', second: '#ec7a5c' } },
   silk: { name: 'Silk', palette: { base: '#190f24', text: '#f6e9f3', accent: '#efa9cb', second: '#b48cf2' } },
   contour: { name: 'Contour', palette: { base: '#121316', text: '#eceef2', accent: '#d5dae3', second: '#7f8794' } }
@@ -36,7 +36,7 @@ export type Look = {
   own: { id: number; palette: Palette } | null
 }
 
-export const DEFAULT_LOOK: Look = { wallpaper: 'aurora', colors: 'auto', own: null }
+export const DEFAULT_LOOK: Look = { wallpaper: 'mist', colors: 'auto', own: null }
 
 export function paletteOf(look: Look): Palette {
   if (look.colors !== 'auto') return SCHEMES[look.colors].palette
