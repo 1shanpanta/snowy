@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
@@ -2028,6 +2028,182 @@ describe('history', () => {
     await clear()
     expect(notices().at(-1)[1]).toContain('Could not clear the history')
     expect(found('.com')).toEqual([B])
+  })
+})
+
+describe('open a file, save a page and view its source', () => {
+  const openFile = () => menuItem('File', 'Open File...').click()
+  const save = () => menuItem('File', 'Save Page As...').click()
+  const source = () => menuItem('View', 'View Source').click()
+  const urls = () => state().tabs.map((tab) => tab.url)
+
+  async function shown(url = A, title = 'a'): Promise<any> {
+    putTabs({ ...saved('a', url), title }, saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(url)!.webContents
+  }
+  /** Saves and gives what the save box offered. */
+  async function offered(): Promise<string> {
+    save()
+    await settle()
+    return fake.boxes.at(-1).defaultPath
+  }
+  const startDownload = async (page: any, url: string) => {
+    const item = { getURLChain: () => [url], setSavePath: vi.fn(), once: vi.fn(), on: vi.fn() }
+    page.session.emit('will-download', {}, item, page)
+    await settle()
+    return item
+  }
+
+  it('opens each chosen file in a tab, and says where one that no tab can show went', async () => {
+    await shown()
+    fake.openPaths = ['/tmp/notes/plan #1.html', '/tmp/notes/all.zip', '/tmp/notes/photo.PNG']
+    openFile()
+    await settle()
+    expect(urls()).toEqual([A, B, 'file:///tmp/notes/plan%20%231.html', 'file:///tmp/notes/photo.PNG'])
+    expect(notices().at(-1)[1]).toBe('all.zip cannot open in a tab. Shown in Finder')
+  })
+
+  it('saves a web page complete, under a clean name from its title', async () => {
+    const page = await shown(A, '../Plan: a/b')
+    fake.savePath = file('plan.html')
+    expect(await offered()).toBe(join(dir, 'downloads', '_Plan_ a_b.html'))
+    expect(page.saves).toEqual([file('plan.html')])
+    expect(state().toast).toMatchObject({ name: 'plan.html', ok: true, page: true })
+  })
+
+  it('cuts a long title so that the name fits on the disk', async () => {
+    await shown(A, '雪'.repeat(200))
+    expect(basename(await offered())).toBe(`${'雪'.repeat(80)}.html`)
+  })
+
+  it('says so when the page could not be written', async () => {
+    await shown()
+    fake.savePath = file('missing/plan.html')
+    await offered()
+    expect(state().toast).toMatchObject({ ok: false, page: true })
+  })
+
+  it('does not take the old file for a new save when the page could not be written over it', async () => {
+    const page = await shown()
+    fake.savePath = file('plan.html')
+    writeFileSync(fake.savePath, 'old')
+    utimesSync(fake.savePath, 0, 0)
+    await offered()
+    expect(state().toast).toMatchObject({ ok: true, page: true })
+    // Chromium resolves and leaves the file as it was.
+    page.savePage = async () => {}
+    await offered()
+    expect(state().toast).toMatchObject({ ok: false, page: true })
+  })
+
+  it('saves nothing after Cancel, or when the page moved on while the box was open', async () => {
+    const page = await shown()
+    await offered()
+    fake.savePath = file('plan.html')
+    save()
+    page.loaded.push(`${A}next`)
+    await settle()
+    expect(page.saves).toEqual([])
+    expect(notices().at(-1)[1]).toBe('The page changed, so nothing was saved')
+  })
+
+  it.each([
+    ['application/pdf', 'https://a.com/files/report%202.pdf?key=1#page=2', 'report 2.pdf', 'https://a.com/files/report%202.pdf?key=1'],
+    ['image/png', 'https://a.com/image', 'image.png', 'https://a.com/image']
+  ])('downloads a %s as the file itself, to the chosen path', async (type, url, name, fetched) => {
+    const page = await shown(url)
+    page.contentType = type
+    fake.savePath = file('chosen')
+    expect(basename(await offered())).toBe(name)
+    expect(page.downloads).toEqual([fetched])
+    expect(page.saves).toEqual([])
+    const item = await startDownload(page, fetched)
+    expect(item.setSavePath).toHaveBeenCalledWith(file('chosen'))
+    item.once.mock.calls[0]![1]({}, 'completed')
+    expect(state().toast).toMatchObject({ name: 'chosen', ok: true, page: true })
+  })
+
+  it('opens the source in a new tab right after the page', async () => {
+    await shown()
+    source()
+    expect(urls()).toEqual([A, `view-source:${A}`, B])
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(`view-source:${A}`)
+  })
+
+  it('keeps the source address when Chromium reports the page address, and keeps no history or saved tab', async () => {
+    await shown()
+    source()
+    const page = viewOn(`view-source:${A}`)!.webContents
+    page.emit('did-navigate', {}, A, 200)
+    expect(urls()[1]).toBe(`view-source:${A}`)
+    // Again for a source tab: it has no source of its own.
+    source()
+    expect(urls()).toHaveLength(3)
+    vi.advanceTimersByTime(5000)
+    expect(JSON.parse(readFileSync(file('tabs.json'), 'utf8')).tabs.map((tab: { url: string }) => tab.url)).toEqual([A, B])
+    // Chromium reported the page's own address, and the source view is no visit of it.
+    expect(existsSync(file('history.json')) ? readFileSync(file('history.json'), 'utf8') : '').not.toContain(A)
+    ipc('close', state().activeTabId)
+    expect(state().closedCount['personal'] ?? 0).toBe(0)
+  })
+
+  it('saves the source as the file the server sends', async () => {
+    await shown()
+    source()
+    const page = viewOn(`view-source:${A}`)!.webContents
+    fake.savePath = file('a.html')
+    expect(basename(await offered())).toBe('download.html')
+    expect(page.downloads).toEqual([A])
+  })
+
+  it('gives no agent a source, also in a shared tab', async () => {
+    await shown()
+    source()
+    const id = state().activeTabId!
+    expect(host().wc(id)).toBeUndefined()
+    expect(host().tabs(['a', id]).map((tab) => tab.id)).toEqual(['a'])
+    server.agents = [agent()]
+    ipc('tab-menu', id)
+    expect(fake.menus.at(-1).map((item: any) => [item.label, item.enabled])).toEqual([['No agent can read a page source', false]])
+  })
+
+  it('opens a file from Home, from Devices and with no tab open', async () => {
+    await shown()
+    const opened = async (name: string) => {
+      fake.openPaths = [`/tmp/${name}`]
+      openFile()
+      await settle()
+      return state().tabs.find((tab) => tab.id === state().activeTabId)?.url
+    }
+    ipc('home', true)
+    expect(await opened('home.html')).toBe('file:///tmp/home.html')
+    expect(state().home).toBe(false)
+    ipc('devices-open', true)
+    expect(await opened('devices.html')).toBe('file:///tmp/devices.html')
+    expect(state().devices).toBe(false)
+    for (const { id } of state().tabs) ipc('close', id)
+    expect(state().tabs).toEqual([])
+    expect(await opened('alone.html')).toBe('file:///tmp/alone.html')
+  })
+
+  it('saves and shows no source behind Home or for a page that did not load', async () => {
+    const page = await shown()
+    fake.savePath = file('plan.html')
+    const all = async () => {
+      save()
+      source()
+      await settle()
+    }
+    ipc('home', true)
+    await all()
+    ipc('home', false)
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)
+    await all()
+    expect(urls()).toEqual([A, B])
+    expect(page.saves).toEqual([])
+    expect(fake.boxes).toEqual([])
   })
 })
 

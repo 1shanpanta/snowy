@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Problem, Profile, Tab } from '../shared/types'
-import { canLoadAgain, NEW_TAB_URL, sameUrl, toUrl } from '../shared/url'
+import { canLoadAgain, isViewSource, NEW_TAB_URL, sameUrl, toUrl } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { eligibleAgents } from './agent/inbox'
@@ -23,7 +23,6 @@ import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark 
 import { addVisit, historyUrl, nameVisit, parseSavedHistory, searchHistory } from '../shared/history'
 import { addCookies, copyFiles, memoryCookies } from './copy-space'
 import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
-import { opensInTab } from '../shared/filetype'
 import { groupServers, localPort, sameSource, serverLine } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import {
@@ -47,6 +46,7 @@ import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
+import { FileActions } from './file-actions'
 import { wireFileDrag } from './file-drag'
 import { Finder } from './find'
 import { wireFileMenu } from './file-menu'
@@ -639,7 +639,9 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     // The process of a page that closes ends too.
     if (reason !== 'clean-exit' && views.get(id) === view && !fallingAsleep.has(id)) failed(reason, wc.getURL(), true)
   })
-  const arrived = (url: string, httpResponseCode: number) => {
+  const arrived = (address: string, httpResponseCode: number) => {
+    // Chromium gives the event of a source view the address of the page itself.
+    const url = wc.getURL() === `view-source:${address}` ? wc.getURL() : address
     loaded.add(wc)
     if (problems.delete(id)) {
       layout()
@@ -1077,6 +1079,30 @@ function openMention(mention: Mention): void {
 
 const openFileTab = (path: string): void => openUrlTab(pathToFileURL(path).href)
 
+/** The source of a page opens right after it, in its space and group. */
+function openSourceTab(page: Tab, url: string): void {
+  const beside = store.snapshot().tabs.filter((tab) => tab.groupId === page.groupId)
+  const next = beside[beside.findIndex((tab) => tab.id === page.id) + 1]?.id ?? null
+  const tab = store.open(url, page.profileId, page.groupId, false)
+  if (!tab) return
+  store.move(tab.id, next)
+  showActive()
+}
+
+const fileActions = new FileActions({
+  win: () => win,
+  front() {
+    const wc = frontPage()
+    const tab = activeTab()
+    return wc && tab && !problems.has(tab.id) ? { tab, wc } : undefined
+  },
+  downloads,
+  downloadsDir,
+  openTab: openFileTab,
+  openSource: openSourceTab,
+  notify
+})
+
 function togglePalette(): void {
   const snapshot = store.snapshot()
   const names = Object.fromEntries(snapshot.profiles.map((profile) => [profile.id, profile.name]))
@@ -1180,11 +1206,7 @@ function wireFilesIpc(): void {
     fromChrome(e) && isStr(root) && isStr(query) && fileRoots.includes(root) ? searchFiles(root, query) : []
   )
   onChrome('files:open', async (path) => {
-    if (!isStr(path) || !(await isInside(fileRoots, path))) return
-    if (opensInTab(path)) return openFileTab(path)
-    // A tab stays blank for a zip or a document. Finder shows the file and runs nothing.
-    shell.showItemInFolder(path)
-    notify(`${basename(path)} cannot open in a tab. Shown in Finder`)
+    if (isStr(path) && (await isInside(fileRoots, path))) fileActions.openPath(path)
   })
   // Showing a file in Finder changes nothing, so any existing absolute path is fine, including a typed file: tab.
   onChrome('files:reveal', (path) => {
@@ -1396,6 +1418,7 @@ function wireTabMenu(): void {
         return { label: `${on ? 'Stop sharing' : 'Share'} with ${client}`, click: () => server.setShared(client, tab.id, !on) }
       })
     if (items.length === 0) items.push({ label: 'No agent has access to this profile', enabled: false })
+    if (isViewSource(tab.url)) items.splice(0, items.length, { label: 'No agent can read a page source', enabled: false })
     Menu.buildFromTemplate(items).popup({ window: win })
   })
 }
@@ -1650,6 +1673,7 @@ function buildMenu(): void {
         label: 'File',
         submenu: [
           { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
+          { label: 'Open File...', accelerator: 'CmdOrCtrl+O', click: () => void fileActions.openFiles() },
           { label: 'Command Bar', accelerator: 'CmdOrCtrl+K', click: togglePalette },
           { label: 'Open Address', accelerator: 'CmdOrCtrl+L', click: focusAddress },
           {
@@ -1667,6 +1691,7 @@ function buildMenu(): void {
           { label: 'Point at Element', accelerator: 'CmdOrCtrl+Shift+I', click: () => void toggleInspect() },
           { label: menuRecording ? 'Stop Recording' : 'Record Tab', accelerator: 'CmdOrCtrl+Alt+R', click: toggleRecording },
           { type: 'separator' },
+          { label: 'Save Page As...', accelerator: 'CmdOrCtrl+S', click: () => void fileActions.savePageAs() },
           // The print window of macOS also saves a PDF, and it opens with no printer too.
           { label: 'Print...', accelerator: 'CmdOrCtrl+P', click: () => frontPage()?.print() },
           { type: 'separator' },
@@ -1688,6 +1713,7 @@ function buildMenu(): void {
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
           { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
           { role: 'toggleDevTools' },
+          { label: 'View Source', accelerator: 'Alt+CmdOrCtrl+U', click: () => fileActions.viewSource() },
           { type: 'separator' },
           { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: startFind },
           { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => stepFind(true) },
@@ -1902,7 +1928,7 @@ const host: Host = {
     const wanted = new Set(ids)
     return store
       .snapshot()
-      .tabs.filter((tab) => wanted.has(tab.id))
+      .tabs.filter((tab) => wanted.has(tab.id) && !isViewSource(tab.url))
       .map((tab) => ({
         id: tab.id,
         profile: tab.profileId,
@@ -1928,7 +1954,8 @@ const host: Host = {
   devices,
   wc(id) {
     const tab = store.get(id)
-    if (!tab) return undefined
+    // A source shows the text of hidden and secret fields, so no agent reads one, also in a shared tab.
+    if (!tab || isViewSource(tab.url)) return undefined
     const wasAsleep = tab.sleeping
     const view = ensureView(id, true)
     lastActive.set(id, Date.now())

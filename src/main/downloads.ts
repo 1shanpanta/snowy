@@ -40,6 +40,8 @@ export class Downloads {
    * with no event, so it is tied to its page and never claims another page's download.
    */
   private media = new WeakMap<WebContents, string[]>()
+  /** The same for Save Page As, where the user also picked the path. */
+  private chosen = new WeakMap<WebContents, { url: string; path: string }[]>()
   private timer: NodeJS.Timeout | undefined
 
   constructor(private deps: DownloadDeps) {}
@@ -50,6 +52,7 @@ export class Downloads {
       this.hooked.add(wc.session)
       wc.session.on('will-download', (_e, item, source) => this.begin(item, source))
     }
+    wc.on('did-navigate', () => this.forget(wc))
     wc.on('context-menu', (_e, params) => {
       const items = mediaMenuTemplate(params.mediaType, params.srcURL, (url) => {
         this.media.set(wc, [...(this.media.get(wc) ?? []), url])
@@ -75,6 +78,20 @@ export class Downloads {
     this.notify({ name: path ? basename(path) : '', path: path ?? '', ok: path !== null, by: null, recording: true })
   }
 
+  /** Downloads an address to the path the user picked in a save box. */
+  saveTo(wc: WebContents, url: string, path: string): void {
+    this.forget(wc, url)
+    this.chosen.set(wc, [...(this.chosen.get(wc) ?? []), { url, path }])
+    // No other download may take the name, also while the server has not answered.
+    this.reserved.add(path.toLowerCase())
+    wc.downloadURL(url)
+  }
+
+  /** Save Page As ended. */
+  announcePage(path: string, ok: boolean): void {
+    this.notify({ name: basename(path), path, ok, by: null, page: true })
+  }
+
   /** The agent's newest finished file. A file the user deleted is not reported. */
   last(client: string): { path: string | null; pending: number } {
     const { path, pending } = this.agents.last(client)
@@ -90,24 +107,40 @@ export class Downloads {
     return path
   }
 
+  /**
+   * Drops the saves of this page, or of one address, that have not started. One that failed with no
+   * event would else claim a later download of its address and replace the file.
+   */
+  private forget(wc: WebContents, url?: string): void {
+    const saves = this.chosen.get(wc) ?? []
+    const stale = (save: { url: string }) => url === undefined || save.url === url
+    for (const { path } of saves.filter(stale)) this.reserved.delete(path.toLowerCase())
+    this.chosen.set(wc, saves.filter((save) => !stale(save)))
+  }
+
   private begin(item: DownloadItem, source: WebContents): void {
     const url = item.getURLChain()[0] ?? item.getURL()
+    const picked = this.chosen.get(source)
+    const found = picked?.findIndex((save) => save.url === url) ?? -1
+    const chosen = found >= 0 ? picked!.splice(found, 1)[0]!.path : null
     const asked = this.media.get(source)
-    const at = asked?.indexOf(url) ?? -1
+    const at = chosen === null ? (asked?.indexOf(url) ?? -1) : -1
     const isMedia = at >= 0
     if (isMedia) asked?.splice(at, 1)
-    const owner = isMedia ? null : this.deps.ownerOf(source)
-    const dir = downloadFolder(this.deps.downloadsDir(), owner)
-    let path: string
-    try {
-      mkdirSync(dir, { recursive: true })
-      const taken = (p: string) => this.reserved.has(p.toLowerCase()) || existsSync(p) || (isMedia && existsSync(sidecarPath(p)))
-      path = uniquePath(dir, safeFileName(item.getFilename()), taken)
-    } catch (error) {
-      // No save path would open a Save As dialog, which takes focus.
-      console.error('download folder failed', error)
-      item.cancel()
-      return
+    const owner = chosen !== null || isMedia ? null : this.deps.ownerOf(source)
+    let path = chosen
+    if (path === null) {
+      const dir = downloadFolder(this.deps.downloadsDir(), owner)
+      try {
+        mkdirSync(dir, { recursive: true })
+        const taken = (p: string) => this.reserved.has(p.toLowerCase()) || existsSync(p) || (isMedia && existsSync(sidecarPath(p)))
+        path = uniquePath(dir, safeFileName(item.getFilename()), taken)
+      } catch (error) {
+        // No save path would open a Save As dialog, which takes focus.
+        console.error('download folder failed', error)
+        item.cancel()
+        return
+      }
     }
     this.reserved.add(path.toLowerCase())
     item.setSavePath(path)
@@ -117,7 +150,16 @@ export class Downloads {
       const ok = state === 'completed'
       if (owner) this.agents.finish(owner, ok ? path : null)
       if (ok && isMedia) this.writeSource(path, url)
-      if (state !== 'cancelled') this.notify({ name: basename(path), path, ok, by: owner })
+      // Nothing cancels a save from a save box on purpose, so that end is a failure to tell.
+      if (state !== 'cancelled' || chosen !== null) {
+        this.notify({ name: basename(path), path, ok, by: owner, ...(chosen !== null && { page: true }) })
+      }
+    })
+    if (chosen === null) return
+    // A lost network or a full disk only interrupts a download that can resume, and nothing here resumes it.
+    item.on('updated', (_e, state) => {
+      // Chromium reports a failed check for a cancel inside this event.
+      if (state === 'interrupted' && item.canResume()) setImmediate(() => item.cancel())
     })
   }
 
