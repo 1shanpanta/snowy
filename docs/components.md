@@ -23,6 +23,7 @@
 | `site-info.ts` | Says how the page on screen connected, and opens its site menu: permission answers, and delete of cookies and data. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
+| `download-list.ts` | The list of downloads and its actions. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
 | `tab-menu.ts` | The right-click menu of a tab. No Electron at run time. |
@@ -105,6 +106,7 @@
 | `SiteButton.tsx` | The lock or warning at the left end of the address field. |
 | `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
+| `DownloadsPanel.tsx` | The downloads list in the sidebar, and its button with the progress. |
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
 | `Palette.tsx` | The command bar. |
 | `useSuggestions.ts`, `SuggestionList.tsx` | The lines under an address field, for the toolbar and Home. `suggestions-main.tsx` draws them in their own window. |
@@ -150,4 +152,5 @@
 | Cmd+G, Cmd+Shift+G | Next match, previous match |
 | Cmd+Y | Show the history |
 | Ctrl+Cmd+S | Hide or show the sidebar |
+| Cmd+Option+L | Downloads list. It shows a hidden sidebar |
 | Cmd+Shift+. | Stop all agents |
