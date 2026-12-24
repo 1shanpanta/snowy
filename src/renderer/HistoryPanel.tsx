@@ -31,23 +31,37 @@ export default function HistoryPanel({ where, asked }: { where: Where; asked: nu
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [page, setPage] = useState<HistoryPage | null>(null)
-  const [changes, setChanges] = useState(0)
   const [today, setToday] = useState(() => new Date().toDateString())
   const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const { profileId, groupId } = where
 
-  useEffect(() => window.snowy.onHistory(() => setChanges((count) => count + 1)), [])
-
+  // Changes can come faster than answers, so they wait for the read that runs and then make one more.
   useEffect(() => {
     let stale = false
-    void window.snowy.historyList(profileId, query, limit).then((found) => {
-      if (!stale) setPage(found)
-    })
+    let reading = false
+    let again = false
+    const read = () => {
+      if (reading) {
+        again = true
+        return
+      }
+      reading = true
+      again = false
+      void window.snowy.historyList(profileId, query, limit).then((found) => {
+        reading = false
+        if (stale) return
+        setPage(found)
+        if (again) read()
+      })
+    }
+    read()
+    const stop = window.snowy.onHistory(read)
     return () => {
       stale = true
+      stop()
     }
-  }, [profileId, query, limit, changes])
+  }, [profileId, query, limit])
 
   // A timer set for midnight comes late when the Mac slept, so it looks twice a minute.
   useEffect(() => {

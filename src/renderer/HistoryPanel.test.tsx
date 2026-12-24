@@ -65,6 +65,31 @@ describe('HistoryPanel', () => {
     expect(rows(page.container)).toHaveLength(2)
   })
 
+  it('shows each answer although the history changed again before it came, with one read at a time', async () => {
+    const answers: (() => void)[] = []
+    const held = () => new Promise<{ visits: Visit[]; more: boolean }>((resolve) => {
+      const found = { visits: [...visits], more: false }
+      answers.push(() => resolve(found))
+    })
+    historyList.mockImplementationOnce(held).mockImplementationOnce(held).mockImplementationOnce(held)
+    visits = [visit(1)]
+    const page = await panel()
+    await page.act(() => answers[0]!())
+    visits = [visit(2), visit(1)]
+    await page.act(() => changed())
+    visits = [visit(3), visit(2), visit(1)]
+    await page.act(() => changed())
+    await page.act(() => changed())
+    expect(historyList).toHaveBeenCalledTimes(2)
+    await page.act(() => answers[1]!())
+    expect(rows(page.container)).toHaveLength(2)
+    expect(historyList).toHaveBeenCalledTimes(3)
+    // A new search does not wait for the read that runs.
+    await page.act(() => propsOf(input(page.container)).onChange(type('Page 3')))
+    await page.act(() => answers[2]!())
+    expect(rows(page.container).map((row) => row.getAttribute('title'))).toEqual(['Page 3\nhttps://www.a.com/3'])
+  })
+
   it('takes one more page at the end of the list, and starts over for a search', async () => {
     visits = Array.from({ length: 250 }, (_, n) => visit(n))
     const page = await panel()
