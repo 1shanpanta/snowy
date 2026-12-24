@@ -3767,6 +3767,8 @@ describe('a page in full screen', () => {
     ['a link from another app', () => fake.app.emit('open-url', { preventDefault: () => undefined }, 'https://c.com/')],
     ['the address field', () => menuItem('File', 'Open Address').click()],
     ['find', () => menuItem('View', 'Find in Page').click()],
+    ['the history list', () => menuItem('Go', 'Show History').click()],
+    ['the downloads list', () => menuItem('View', 'Downloads').click()],
     ['a failed load', () => viewOn(A).webContents.emit('did-fail-load', {}, -105, 'ERR_FAILED', A, true)],
     ['a crash', () => viewOn(A).webContents.emit('render-process-gone', {}, { reason: 'crashed' })]
   ])('leaves full screen for %s', async (_name, act) => {

@@ -308,6 +308,7 @@ const downloads = new Downloads({
 
 /** Shows the list in the sidebar, which comes back when it was hidden. */
 function showDownloads(): void {
+  leavePageFullScreen()
   if (!sidebarShown) setSidebar(true)
   win.webContents.focus()
   win.webContents.send('downloads:show')
@@ -1450,6 +1451,7 @@ async function clearHistory(): Promise<void> {
 
 /** Shows the History view. The sidebar comes back if it is hidden, and takes the keyboard. */
 function showHistory(): void {
+  leavePageFullScreen()
   historyAsked++
   if (!sidebarShown) setSidebar(true)
   // The Devices list takes the place of the other sidebar views.
