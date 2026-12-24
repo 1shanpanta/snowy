@@ -1,5 +1,6 @@
 import type { ActivityEntry } from './activity'
 import type { Bookmark } from './bookmarks'
+import type { Look } from './look'
 import type { Mention } from './mentions'
 import type { RecipeRun } from './recipes'
 import type { Recording } from './recording'
@@ -105,6 +106,8 @@ export type AppState = TabState & {
   devices: boolean
   /** False when the user hid the sidebar. The page area then takes the whole window width. */
   sidebar: boolean
+  /** The wallpaper and the colors of the window. */
+  look: Look
   agents: AgentInfo[]
   questions: Question[]
   toast: DownloadToast | null
@@ -142,6 +145,11 @@ export type SnowyApi = {
   setHome(open: boolean): void
   setDevices(open: boolean): void
   setSidebar(shown: boolean): void
+  setLook(look: Pick<Look, 'wallpaper' | 'colors'>): void
+  /** Asks for a picture, and uses it as the wallpaper. */
+  pickWallpaper(): void
+  /** The bytes of the user's own picture, or null when there is none. */
+  ownWallpaper(): Promise<Uint8Array<ArrayBuffer> | null>
   /** Gives the keyboard to the page of the tab in front. */
   focusPage(): void
   answerQuestion(id: string, reply: Reply): void

@@ -1,5 +1,6 @@
 import type { Bookmark } from './bookmarks'
 import type { Visit } from './history'
+import type { Palette } from './look'
 import { SEARCH, toUrl } from './url'
 
 export type PaletteTab = { id: string; title: string; url: string; profile: string }
@@ -32,7 +33,7 @@ export type PaletteAction =
 export type PaletteItem = { id: string; label: string; hint: string; action: PaletteAction }
 
 /** What the command bar window starts with. */
-export type PaletteData = { tabs: PaletteTab[]; available: CommandName[] }
+export type PaletteData = { tabs: PaletteTab[]; available: CommandName[]; colors: Palette }
 
 /** What main found for the typed text. */
 export type PaletteMatches = { bookmarks: Bookmark[]; history: Visit[] }

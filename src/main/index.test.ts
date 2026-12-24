@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
@@ -242,14 +242,14 @@ describe('hidden sidebar', () => {
 
   it('gives the page the whole width, from the menu item too, until it shows again', async () => {
     const view = await shownTab()
-    expect(view.bounds).toEqual({ x: 240, y: 48, width: 1040, height: 752 })
+    expect(view.bounds).toEqual({ x: 248, y: 56, width: 1024, height: 736 })
     expect(menuItem().label).toBe('Hide Sidebar')
     menuItem().click()
-    expect(view.bounds).toEqual({ x: 0, y: 48, width: 1280, height: 752 })
+    expect(view.bounds).toEqual({ x: 8, y: 56, width: 1264, height: 736 })
     expect(state().sidebar).toBe(false)
     expect(menuItem().label).toBe('Show Sidebar')
     ipc('sidebar', true)
-    expect(view.bounds.x).toBe(240)
+    expect(view.bounds.x).toBe(248)
   })
 
   it('places the pointer overlay over the wider page of an agent tab', async () => {
@@ -257,7 +257,7 @@ describe('hidden sidebar', () => {
     const id = host().newTab('personal', B, 'bot')!
     ipc('activate', id)
     ipc('sidebar', false)
-    expect(fake.windows[1].bounds).toEqual({ x: 0, y: 48, width: 1280, height: 752 })
+    expect(fake.windows[1].bounds).toEqual({ x: 8, y: 56, width: 1264, height: 736 })
   })
 
   it('stays hidden after a restart, and a damaged file shows it', async () => {
@@ -492,6 +492,47 @@ it('makes an agent tab that takes no focus and opens no dialog', async () => {
   expect(viewOn(B).options.webPreferences).toMatchObject({ focusOnNavigation: false, disableDialogs: true })
 })
 
+describe('the look', () => {
+  it('stays after a restart, and only the glass look asks macOS for the blur', async () => {
+    await start()
+    expect(main().options.vibrancy).toBeUndefined()
+    ipc('look', 'glass', 'nord')
+    await settle()
+    expect(main().vibrancy).toBe('sidebar')
+    await start()
+    expect(state().look).toMatchObject({ wallpaper: 'glass', colors: 'nord' })
+    expect(main().options.vibrancy).toBe('sidebar')
+  })
+
+  it('copies the picture the user picked, and keeps it when another wallpaper is on', async () => {
+    await start()
+    fake.openPaths = [resolve('assets/icon-512.png')]
+    ipc('look-picture')
+    await vi.waitFor(() => expect(state().look.wallpaper).toBe('own'), 10_000)
+    const copy = await ipc('look-picture-bytes')
+    expect([...copy.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff])
+    ipc('look', 'mist', 'auto')
+    await settle()
+    expect(state().look).toMatchObject({ wallpaper: 'mist', own: { id: expect.any(Number) } })
+  })
+
+  it('keeps the look and says so when the file is not a picture', async () => {
+    await start()
+    fake.openPaths = [resolve('README.md')]
+    ipc('look-picture')
+    await vi.waitFor(() => expect(notices().at(-1)?.[1]).toBe('Could not change the look: not a picture'), 10_000)
+    expect(state().look.wallpaper).toBe('aurora')
+  })
+
+  it('takes a change only from the window', async () => {
+    await start()
+    fake.ipc.get('look')!({ sender: {} }, 'dunes', 'auto')
+    await settle()
+    expect(state().look.wallpaper).toBe('aurora')
+    expect(await fake.ipc.get('look-picture-bytes')!({ sender: {} })).toBeNull()
+  })
+})
+
 it('gives only an agent tab the preload that stops its page from printing, in every frame', async () => {
   putTabs(saved('a', A))
   await start()
@@ -508,17 +549,21 @@ it('gives only an agent tab the preload that stops its page from printing, in ev
 
 describe('the size of a page', () => {
   const agentSize = { width: 1280, height: 800 }
-  const pageArea = { width: 1040, height: 752 }
+  const pageArea = { width: 1024, height: 736 }
 
   it('is set before an agent tab joins the window, and fits the window once the user opens it', async () => {
     await start()
     const id = host().newTab('personal', B, 'bot')!
     expect(viewOn(B).attached).toEqual(agentSize)
     expect(viewOn(B).bounds).toMatchObject({ ...agentSize, x: -1480 })
+    // Round corners would cut a screenshot, so only the page on screen has them.
+    expect(viewOn(B).radius).toBe(0)
     ipc('activate', id)
-    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: 240 })
+    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: 248 })
+    expect(viewOn(B).radius).toBeGreaterThan(0)
     ipc('home', true)
-    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: -1240 })
+    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: -1224 })
+    expect(viewOn(B).radius).toBe(0)
   })
 
   it('is the page area for a tab of the user that loads behind', async () => {

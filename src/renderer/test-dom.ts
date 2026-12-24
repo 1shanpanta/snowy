@@ -3,6 +3,7 @@
  * no event dispatch: a test calls the handler that React attached to a node, inside `act`.
  */
 import type { ReactNode } from 'react'
+import { DEFAULT_LOOK } from '../shared/look'
 import type { AppState, Tab } from '../shared/types'
 
 export const tab = (patch: Partial<Tab> = {}): Tab => ({
@@ -14,7 +15,7 @@ export const tab = (patch: Partial<Tab> = {}): Tab => ({
 export const appState = (patch: Partial<AppState> = {}): AppState => ({
   profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
   tabs: [tab()], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' }, find: null, addressFocus: 0, problem: null,
-  devices: false, sidebar: true, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, control: null, ...patch
+  devices: false, sidebar: true, look: DEFAULT_LOOK, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, control: null, ...patch
 })
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
