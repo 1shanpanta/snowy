@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Problem, Profile, Tab } from '../shared/types'
-import { canLoadAgain, NEW_TAB_URL, toUrl } from '../shared/url'
+import { canLoadAgain, NEW_TAB_URL, sameUrl, toUrl } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { eligibleAgents } from './agent/inbox'
@@ -61,6 +61,7 @@ import { Recorder } from './recorder'
 import { recordingsDir } from './recording-plan'
 import { sendToAgent } from './send'
 import { DEFAULT_SPACES, parseSpaces } from './spaces'
+import { SpareTab } from './spare-tab'
 import { CLOSED_LIMIT, TabStore } from './store'
 
 /** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
@@ -203,7 +204,9 @@ const mayOpenApp = new WeakMap<Session, (page: string, link: string) => Promise<
 
 // Every session passes here once, so each space gets the handlers before its first page loads.
 app.on('session-created', (created) => {
-  mayOpenApp.set(created, guardPermissions(created, { window: () => win, ownedByAgent: (wc) => ownerOf(wc) !== null }))
+  // The user does not see the spare page, so it must not ask for anything either.
+  const refused = (wc: WebContents) => spare.holds(wc) || ownerOf(wc) !== null
+  mayOpenApp.set(created, guardPermissions(created, { window: () => win, refused }))
   created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
 })
 
@@ -237,6 +240,15 @@ const downloads = new Downloads({
   ownerOf: (wc) => ([...views].some(([id, view]) => view.webContents === wc && agentServer?.isTaken(id)) ? null : ownerOf(wc)),
   window: () => win,
   onChange: () => emit()
+})
+
+const spare = new SpareTab({
+  create(profileId) {
+    const view = new WebContentsView({ webPreferences: pagePreferences({ profileId, owner: null }) })
+    view.setBounds(parked(pageArea()))
+    return view
+  },
+  space: () => (quitting || win.isDestroyed() ? null : store.activeProfileId())
 })
 
 const pageLogs = new PageLogs()
@@ -565,7 +577,7 @@ function recordInPage(id: string, wc: WebContents, raw: string): void {
  * An agent tab keeps running in the background, so its throttling is off. It also takes no focus
  * on a navigation and opens no dialog over the window.
  */
-const pagePreferences = ({ profileId, owner }: Tab): WebPreferences => ({
+const pagePreferences = ({ profileId, owner }: Pick<Tab, 'profileId' | 'owner'>): WebPreferences => ({
   partition: `persist:${profileId}`,
   sandbox: true,
   contextIsolation: true,
@@ -588,7 +600,10 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   if (existing) return existing
   const tab = store.get(id)
   if (!tab) return undefined
-  const view = new WebContentsView(popup?.page ? { webContents: popup.page } : { webPreferences: pagePreferences(tab) })
+  const startPage = tab.owner === null && !popup && !asleep.has(id) && sameUrl(tab.url, NEW_TAB_URL)
+  const ready = startPage ? spare.take(tab.profileId) : null
+  const view =
+    ready?.view ?? new WebContentsView(popup?.page ? { webContents: popup.page } : { webPreferences: pagePreferences(tab) })
   const wc = view.webContents
   wc.setAudioMuted(tab.muted)
   wc.on('audio-state-changed', ({ audible }) => {
@@ -596,7 +611,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   })
   downloads.watch(wc)
   pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])
-  wc.on('page-title-updated', (_e, title, explicitSet) => {
+  const named = (title: string, explicitSet: boolean) => {
     if (store.update(id, { title })) emit()
     // A late title can belong to another page.
     const tab = store.get(id)
@@ -604,7 +619,8 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     if (explicitSet === false || !tab || !url || historyUrl(wc.getURL()) !== url || !recordable(id)) return
     visits = nameVisit(visits, tab.profileId, url, title)
     historySaver.schedule()
-  })
+  }
+  wc.on('page-title-updated', (_e, title, explicitSet) => named(title, explicitSet))
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
   const failed = (code: string, url: string, crashed: boolean) => {
     problems.set(id, { id: ++lastProblem, code, url, crashed })
@@ -623,7 +639,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     // The process of a page that closes ends too.
     if (reason !== 'clean-exit' && views.get(id) === view && !fallingAsleep.has(id)) failed(reason, wc.getURL(), true)
   })
-  wc.on('did-navigate', (_e, url, httpResponseCode) => {
+  const arrived = (url: string, httpResponseCode: number) => {
     loaded.add(wc)
     if (problems.delete(id)) {
       layout()
@@ -646,6 +662,10 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     if (!store.update(id, moved ? { url, title, source: null } : { url, title })) return
     refreshSource(id)
     emit()
+  }
+  wc.on('did-navigate', (_e, url, httpResponseCode) => {
+    arrived(url, httpResponseCode)
+    spare.visited(tab.profileId, url)
   })
   // A page with unsaved work asks to stay. Without this, Electron cancels the load and says nothing.
   wc.on('will-prevent-unload', (event) => {
@@ -727,7 +747,14 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   const past = asleep.get(id)
   asleep.delete(id)
   if (past) wake(wc, past, fresh)
-  else if (!popup?.page) void wc.loadURL(tab.url, popup?.load).catch(() => undefined)
+  else if (ready) {
+    // A spare that still loads sends its events to the tab. One that is there already sends none.
+    if (wc.navigationHistory.length() > 0) {
+      arrived(wc.getURL(), 200)
+      named(wc.getTitle(), true)
+      store.update(id, { favicon: ready.favicon })
+    }
+  } else if (!popup?.page) void wc.loadURL(tab.url, popup?.load).catch(() => undefined)
   return view
 }
 
@@ -800,6 +827,7 @@ function showActive(focus = true): void {
   } else {
     layout()
   }
+  spare.schedule()
   emit()
 }
 
@@ -807,6 +835,7 @@ function showActive(focus = true): void {
 function refresh(focus = true): void {
   if (!covered()) return showActive(focus)
   layout()
+  spare.schedule()
   emit()
 }
 
@@ -963,6 +992,7 @@ function sleepIdleTabs(): void {
     // A page with unsaved work refuses, and stays awake. See will-prevent-unload.
     view.webContents.close({ waitForBeforeUnload: true })
   }
+  spare.dropOld()
   // An expired grant fires no event.
   syncThrottling()
 }
@@ -1197,6 +1227,7 @@ async function deleteSpace(id: string): Promise<void> {
   const ids = store.removeProfile(id)
   if (!ids) return
   ids.forEach(forgetTab)
+  spare.drop(id)
   visits = visits.filter((visit) => visit.profileId !== id)
   // Before saveSpaces, so a crash between the two leaves no history of a space that is gone.
   try {
@@ -1848,6 +1879,7 @@ function createWindow(): void {
     homeOpen = true
     layout()
     emit()
+    if (!BACKGROUND_START) spare.schedule()
     if (badFiles.length) {
       notify(`Could not read ${badFiles.splice(0).join(' and ')}. The old file is kept with .bad at the end.`)
     }
@@ -2016,6 +2048,7 @@ app.on('before-quit', (event) => {
     return
   }
   quitting = true
+  spare.stop()
   tabSaver.flush()
   historySaver.flush()
   agentServer?.stop()

@@ -300,6 +300,129 @@ describe('a page that calls window.close()', () => {
   })
 })
 
+describe('the spare start page', () => {
+  const pages = () => fake.views.filter((view) => view.webContents?.loaded[0] === NEW_TAB_URL)
+  const newTab = () => menuItem('File', 'New Tab').click()
+  const front = () => state().tabs.find((tab) => tab.id === state().activeTabId)!
+
+  /** Starts with one tab in front and lets the spare load. */
+  async function ready(): Promise<any> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    vi.advanceTimersByTime(2000)
+    return pages()[0]
+  }
+
+  it('loads after a quiet moment, outside the window, and is no tab', async () => {
+    putTabs(saved('a', A))
+    await start()
+    expect(pages()).toHaveLength(0)
+    vi.advanceTimersByTime(2000)
+    expect(pages()).toHaveLength(1)
+    expect(pages()[0].attached).toBeNull()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a'])
+  })
+
+  it('becomes the new tab with its title and icon, and loads nothing again', async () => {
+    const view = await ready()
+    view.webContents.emit('page-favicon-updated', {}, ['https://icon.test/i.png'])
+    newTab()
+    expect(pages()).toEqual([view])
+    expect(view.webContents.loaded).toEqual([NEW_TAB_URL])
+    expect(view.visible).toBe(true)
+    expect(view.webContents.focused).toBe(1)
+    expect(front()).toMatchObject({ title: 'page', favicon: 'https://icon.test/i.png', owner: null })
+  })
+
+  it('works like any tab after that, and a new spare follows', async () => {
+    const view = await ready()
+    newTab()
+    view.webContents.emit('page-title-updated', {}, 'later', true)
+    expect(front().title).toBe('later')
+    vi.advanceTimersByTime(2000)
+    expect(pages()).toHaveLength(2)
+    ipc('close', front().id)
+    expect(view.webContents).toBeUndefined()
+    expect(pages()).toHaveLength(1)
+  })
+
+  it('is not used for an agent, for another address or in another space', async () => {
+    const view = await ready()
+    host().newTab('personal', NEW_TAB_URL, 'bot')
+    host().newTab('work', B, 'bot')
+    expect(view.attached).toBeNull()
+    ipc('open', NEW_TAB_URL, 'work', 'work-main', false)
+    expect(view.attached).toBeNull()
+    vi.advanceTimersByTime(2000)
+    expect(view.webContents).toBeUndefined()
+  })
+
+  it.each([
+    ['its load fails', (wc: any) => wc.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', NEW_TAB_URL, true)],
+    ['the site answers with an error', (wc: any) => wc.emit('did-navigate', {}, NEW_TAB_URL, 503)],
+    ['its process ends', (wc: any) => wc.emit('render-process-gone', {}, { reason: 'crashed' })]
+  ])('goes away when %s, and the new tab loads by itself', async (_name, fail) => {
+    const view = await ready()
+    fail(view.webContents)
+    expect(view.webContents).toBeUndefined()
+    newTab()
+    expect(pages()).toHaveLength(1)
+    expect(pages()[0].visible).toBe(true)
+  })
+
+  it('stays when only a frame in it fails', async () => {
+    const view = await ready()
+    view.webContents.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://ads.test/', false)
+    expect(pages()).toEqual([view])
+  })
+
+  it('goes away after 30 minutes', async () => {
+    const view = await ready()
+    vi.advanceTimersByTime(31 * 60_000)
+    expect(view.webContents).toBeUndefined()
+  })
+
+  it('loads again after a sign-in on its site, but not after a search', async () => {
+    const view = await ready()
+    const tab = viewOn(A).webContents
+    tab.emit('did-navigate', {}, `${NEW_TAB_URL}/search?q=snow`, 200)
+    tab.emit('did-navigate', {}, B, 200)
+    expect(pages()).toEqual([view])
+    tab.emit('did-navigate', {}, `${NEW_TAB_URL}/`, 200)
+    expect(view.webContents).toBeUndefined()
+    vi.advanceTimersByTime(2000)
+    expect(pages()).toHaveLength(1)
+  })
+
+  it('closes before the data of its space is wiped', async () => {
+    const view = await ready()
+    let open = true
+    fake.clearStorage = async () => void (open = view.webContents !== undefined)
+    ipc('space-delete', 'personal')
+    await settle()
+    expect(open).toBe(false)
+  })
+
+  it('asks for no permission until a tab takes it', async () => {
+    const wc = (await ready()).webContents
+    const ask = () => new Promise((resolve) => wc.session.request(wc, 'notifications', resolve, { requestingUrl: NEW_TAB_URL }))
+    expect(await ask()).toBe(false)
+    expect(fake.boxes).toEqual([])
+    newTab()
+    expect(await ask()).toBe(true)
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it('is closed at quit and does not come back', async () => {
+    const view = await ready()
+    fake.app.quit()
+    vi.advanceTimersByTime(5000)
+    expect(view.webContents).toBeUndefined()
+    expect(pages()).toHaveLength(0)
+  })
+})
+
 describe('a tab that wakes from sleep', () => {
   const LOCAL = 'http://localhost:5173/'
   /** Tab a goes from one page to another, then sleeps behind tab b. */
