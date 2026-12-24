@@ -39,6 +39,7 @@ import { commandState, installCommand, runInstallCommand, userPathCommand } from
 import { startDevices } from './devices/ipc'
 import { Downloads } from './downloads'
 import { downloadsRoot } from './downloads-plan'
+import { DOWNLOAD_ACTIONS, type DownloadAction } from '../shared/downloads'
 import { isInside, listDir, searchFiles } from './files'
 import type { Mention } from '../shared/mentions'
 import { availableCommands, COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
@@ -239,8 +240,22 @@ const downloads = new Downloads({
   // A download in a tab the user took over is the user's.
   ownerOf: (wc) => ([...views].some(([id, view]) => view.webContents === wc && agentServer?.isTaken(id)) ? null : ownerOf(wc)),
   window: () => win,
-  onChange: () => emit()
+  onChange: () => emit(),
+  openTab: (path) => openFileTab(path),
+  notify,
+  onList(list, progress) {
+    if (win.isDestroyed()) return
+    win.webContents.send('downloads', list)
+    win.setProgressBar(progress)
+  }
 })
+
+/** Shows the list in the sidebar, which comes back when it was hidden. */
+function showDownloads(): void {
+  if (!sidebarShown) setSidebar(true)
+  win.webContents.focus()
+  win.webContents.send('downloads:show')
+}
 
 const spare = new SpareTab({
   create(profileId) {
@@ -1455,6 +1470,11 @@ function wireIpc(): void {
   onChrome('toast:dismiss', (id) => {
     if (typeof id === 'number') downloads.dismiss(id)
   })
+  ipcMain.handle('downloads', (e) => (fromChrome(e) ? downloads.list.entries() : []))
+  onChrome('download', (id, action) => {
+    if (typeof id === 'number' && DOWNLOAD_ACTIONS.includes(action as DownloadAction)) downloads.list.run(id, action as DownloadAction)
+  })
+  onChrome('downloads:clear', () => downloads.list.clear())
   onChrome('sidebar', (shown) => {
     if (typeof shown === 'boolean') setSidebar(shown)
   })
@@ -1609,14 +1629,20 @@ let askingToQuit = false
 async function quitFromMenu(): Promise<void> {
   if (askingToQuit) return
   const names = workingAgents()
-  if (names.length === 0) return app.quit()
+  const files = downloads.list.unfinished()
+  if (names.length === 0 && files === 0) return app.quit()
   askingToQuit = true
   if (win.isMinimized()) win.restore()
   // Not the sync call, which would stop the agents while the question is open.
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning',
-    message: `${names.length === 1 ? names[0] : `${names.length} agents`} may still be working. Quit anyway?`,
-    detail: 'Quitting closes the tabs that agents opened and stops their work in snowy.',
+    message: names.length
+      ? `${names.length === 1 ? names[0] : `${names.length} agents`} may still be working. Quit anyway?`
+      : `${files === 1 ? 'A download is' : `${files} downloads are`} not finished. Quit anyway?`,
+    detail: [
+      names.length && 'Quitting closes the tabs that agents opened and stops their work in snowy.',
+      files && 'Downloads that are not finished are lost.'
+    ].filter(Boolean).join(' '),
     buttons: ['Keep Working', 'Quit'],
     defaultId: 0,
     cancelId: 0
@@ -1683,6 +1709,7 @@ function buildMenu(): void {
             accelerator: 'Ctrl+Cmd+S',
             click: () => setSidebar(!sidebarShown)
           },
+          { label: 'Downloads', accelerator: 'Alt+CmdOrCtrl+L', click: showDownloads },
           { type: 'separator' },
           // Not the roles for these: a role acts on snowy's own window when the keyboard is in the toolbar.
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
@@ -1843,9 +1870,12 @@ function createWindow(): void {
   })
   win.contentView.on('bounds-changed', layout)
   win.on('close', (event) => {
-    if (quitting || !agentInUse()) return
+    const inUse = agentInUse()
+    if (quitting || (!inUse && downloads.list.unfinished() === 0)) return
     event.preventDefault()
-    hideWindow()
+    // A close would quit, and so end the downloads.
+    if (inUse) hideWindow()
+    else void quitFromMenu()
   })
   // An open card or the hidden recording window would keep snowy running after its window is gone.
   // before-quit saves a recording first.

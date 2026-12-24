@@ -18,6 +18,8 @@ A decision stays here until it changes. A change adds one line that says what ch
 | The license is MIT. | It is simple, and it allows any use. |
 | Agent tabs start muted. | An agent must not make sound the user did not ask for. |
 | Tabs are saved and restored asleep. An agent tab is never saved. | A restart must not load every page, and an agent tab belongs to a task that ended. |
+| The downloads list holds only the current run and is not saved. | The files stay in their folders. A saved list would keep file names on disk and would point to files that moved. |
+| Open in the downloads list never runs a file. An HTML or SVG file is shown in Finder. | The file came from the web, and a script in a local file can read other local files. |
 | A tab sent to an agent does not share the tab. Access stays by space. | A send must not widen what the agent can see. |
 | A mention is accepted only for a space in the agent's grant. | An agent must not open a page in a space it cannot read. |
 | Recipe steps count from 1. A step with `stop` needs a question first. | The user decides before a risky step. |

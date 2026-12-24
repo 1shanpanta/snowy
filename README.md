@@ -47,7 +47,7 @@ flowchart LR
 | **Take over** | Cmd+Shift+H takes a tab from the agents, and hands it back. An agent can ask you to do one step in a tab. |
 | **Sign-in and secrets** | An agent waits while you sign in. It asks for an API key in a masked card, and never sees the value. |
 | **Screenshots** | An agent takes a picture of the window or of one element, and can save it for a before and after pair. |
-| **Downloads** | A toast for each download. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
+| **Downloads** | A toast for each download, and a list in the sidebar (Option+Cmd+L) with progress, Pause, Cancel, Retry and Show in Finder. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
 | **Recording** | Cmd+Option+R records the active tab to a small MP4 file. |
 | **Devices** | Show iOS simulators and Android emulators in the window. An agent can use one after you open it. |
 | **Recipes** | Save the steps of a console task. The agent reports each step and stops before a risky one. |

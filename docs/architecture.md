@@ -210,6 +210,8 @@ Main keeps the pages the user visited in `history.json`, and Cmd+K searches thos
 
 `downloads.ts` watches every session. A finished download gives a toast with Show in Finder. An agent download goes to `Downloads/snowy/<client>`, and `last_download` returns its path. The right-click menu on an image or video saves it with a `.source.txt` file that names the page. The variable `SNOWY_DOWNLOADS_DIR` moves the root.
 
+`download-list.ts` keeps the downloads of this run and sends them to the window on their own channel, at most 4 times a second. The window sends back an id and an action, never a path. Open shows a file in a tab only when a tab can show it and it runs no script. It shows every other file in Finder. The Dock icon shows the progress, and Cmd+Q asks while a download is running or paused. So does the close button, when no agent is in use. A retry of a download that cannot resume starts from the space's session, so it has no page, and it keeps the agent of the first try.
+
 ## Agent input and output
 
 - **Screenshots.** `screenshot` with a `ref` or a selector scrolls to that element and clips the picture to it. With `save`, `server.ts` writes the picture to the agent's download folder, only when the reply is not hidden.

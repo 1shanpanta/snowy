@@ -1,5 +1,6 @@
 import type { ActivityEntry } from './activity'
 import type { Bookmark } from './bookmarks'
+import type { DownloadAction, DownloadEntry } from './downloads'
 import type { Look } from './look'
 import type { Mention } from './mentions'
 import type { RecipeRun } from './recipes'
@@ -194,6 +195,15 @@ export type SnowyApi = {
   openFile(path: string): void
   reveal(path: string): void
   dismissToast(id: number): void
+  /** The downloads of this run, newest first. */
+  downloads(): Promise<DownloadEntry[]>
+  /** Runs when the list of downloads changed. */
+  onDownloads(cb: (list: DownloadEntry[]) => void): () => void
+  /** Runs when the menu or its shortcut asks for the list. */
+  onShowDownloads(cb: () => void): () => void
+  download(id: number, action: DownloadAction): void
+  /** Takes every download that is not running or paused out of the list. */
+  clearDownloads(): void
   /** Opens the right-click menu of a files panel row. `compareFirst` is the video picked earlier for a compare, if any. */
   filesMenu(path: string, compareFirst: string | null): void
   /** Tells the panel which video starts a compare, or null when the compare ended. */

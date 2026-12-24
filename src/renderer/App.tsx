@@ -33,6 +33,7 @@ import BookmarksPanel from './BookmarksPanel'
 import { colorVars } from './colors'
 import DeviceScreen from './DeviceScreen'
 import DevicesPanel from './DevicesPanel'
+import DownloadsPanel, { DownloadsButton, useDownloads } from './DownloadsPanel'
 import DownloadToast from './DownloadToast'
 import ErrorPage from './ErrorPage'
 import FilesPanel from './FilesPanel'
@@ -113,12 +114,23 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [view, setView] = useState<'tabs' | 'bookmarks' | 'files' | 'look'>('tabs')
+  const [view, setView] = useState<'tabs' | 'bookmarks' | 'files' | 'look' | 'downloads'>('tabs')
+  const downloads = useDownloads()
   const looking = !state.devices && view === 'look'
+  const downloading = !state.devices && view === 'downloads'
   const show = (next: typeof view) => {
     setView(next)
     if (state.devices) window.snowy.setDevices(false)
   }
+  useEffect(
+    () =>
+      window.snowy.onShowDownloads(() => {
+        setView('downloads')
+        // Closing Devices gives the keyboard to the page, so only when it is open.
+        if (state.devices) window.snowy.setDevices(false)
+      }),
+    [state.devices]
+  )
   // A bookmark opens in the current space.
   const activeTab = state.tabs.find((tab) => tab.id === state.activeTabId)
   const bookmarkProfile = state.activeProfileId
@@ -135,6 +147,9 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
         >
           <Paintbrush size={15} />
         </button>
+        {(downloads.length > 0 || downloading) && (
+          <DownloadsButton list={downloads} open={downloading} onClick={() => show(downloading ? 'tabs' : 'downloads')} />
+        )}
         <button className="icon" aria-label="Hide sidebar" title="Hide sidebar" onClick={() => window.snowy.setSidebar(false)}>
           <PanelLeft size={16} />
         </button>
@@ -149,6 +164,8 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
       </div>
       {state.devices ? (
         <DevicesPanel />
+      ) : view === 'downloads' ? (
+        <DownloadsPanel list={downloads} onClose={() => show('tabs')} />
       ) : view === 'look' ? (
         <LookPanel look={state.look} />
       ) : view === 'files' ? (
