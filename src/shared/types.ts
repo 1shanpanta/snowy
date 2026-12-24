@@ -1,5 +1,6 @@
 import type { ActivityEntry } from './activity'
 import type { Bookmark } from './bookmarks'
+import type { Connection } from './connection'
 import type { Look } from './look'
 import type { Mention } from './mentions'
 import type { RecipeRun } from './recipes'
@@ -100,6 +101,8 @@ export type AppState = TabState & {
   find: FindState | null
   /** Why the tab in front shows no page, or null. */
   problem: Problem | null
+  /** For the page on screen. Null with no page, on a blank one, and while it moves to another site. */
+  connection: Connection | null
   /** Goes up on each Cmd+L, which puts the keyboard in the address field. */
   addressFocus: number
   /** The Devices panel is open. It fills the page area, like Home. */
@@ -137,6 +140,8 @@ export type SnowyApi = {
   back(tabId: string): void
   forward(tabId: string): void
   reload(tabId: string): void
+  /** Opens the menu of the site on screen, at this point of the window UI. */
+  siteMenu(x: number, y: number): void
   /** Puts a tab before another one of its group, or last when `beforeId` is null. */
   moveTab(tabId: string, beforeId: string | null): void
   setTabMuted(tabId: string, muted: boolean): void

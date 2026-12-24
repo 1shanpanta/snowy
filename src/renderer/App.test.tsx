@@ -9,6 +9,7 @@ const focusPage = vi.fn()
 const findStep = vi.fn()
 const closeFind = vi.fn()
 const moveTab = vi.fn()
+const siteMenu = vi.fn()
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -18,7 +19,7 @@ async function openApp(state: AppState) {
   Object.assign(window, {
     snowy: {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
-      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab, siteMenu
     },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
@@ -190,6 +191,35 @@ describe('find bar', () => {
     expect(byClass(page.container, 'find-count')[0]!.textContent).toBe('No matches')
     await page.act(() => publish(appState({})))
     expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/')
+  })
+})
+
+describe('the site button', () => {
+  const button = (root: FakeNode) => findAll(addressForm(root), (n) => n.nodeName === 'BUTTON')[0]
+
+  it('says an http page is not secure, and opens its menu under itself without submitting', async () => {
+    const page = await openApp(appState({ connection: 'insecure' }))
+    expect(button(page.container)!.textContent).toBe('Not secure')
+    expect(button(page.container)!.getAttribute('type')).toBe('button')
+    const currentTarget = { getBoundingClientRect: () => ({ left: 90, bottom: 40 }) }
+    await page.act(() => propsOf(button(page.container)).onClick(event({ currentTarget })))
+    expect(siteMenu).toHaveBeenCalledWith(90, 44)
+  })
+
+  it('says nothing about the page while the field holds other text', async () => {
+    const page = await openApp(appState({ connection: 'secure' }))
+    await page.act(() => propsOf(addressInput(page.container)).onChange(event({ target: { value: 'https://mybank.example' } })))
+    expect(button(page.container)).toBeUndefined()
+    // Sent, and main has not moved yet, so the field still holds the new text.
+    await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
+    expect(button(page.container)).toBeUndefined()
+    await page.act(() => publish(appState({ connection: 'secure', tabs: [tab({ url: 'https://mybank.example/' })] })))
+    expect(propsOf(button(page.container)!)['aria-label']).toBe('Connection is secure')
+  })
+
+  it('is not there for a page with no connection', async () => {
+    const page = await openApp(appState({}))
+    expect(button(page.container)).toBeUndefined()
   })
 })
 

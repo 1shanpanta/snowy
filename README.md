@@ -40,6 +40,7 @@ flowchart LR
 | **Find in page** | Cmd+F searches the page. Enter or Cmd+G goes to the next match, and Shift goes back. |
 | **Default browser** | snowy, Set as Default Browser. Links and HTML files from other apps then open in the space in front. Only the packaged app can do it. |
 | **Print** | Cmd+P prints the page. To get a PDF, choose Save as PDF in the print window. |
+| **Site button** | The address field shows a lock, Not secure or Not trusted. Click it to change what you allowed the site, or to delete its cookies and data. |
 | **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |
 | **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, add a picture or video to a GitHub pull request comment, open a folder in Cursor or on GitHub, review a video. |
 | **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. See what agents did, and save it as JSON. A review queue holds the pull requests agents made. |

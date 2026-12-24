@@ -42,6 +42,7 @@ import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
 import LookPanel from './LookPanel'
 import RecordButton from './RecordButton'
+import SiteButton from './SiteButton'
 import { getSnapshot, subscribe } from './state'
 import Toast from './Toast'
 import Wallpaper from './Wallpaper'
@@ -423,6 +424,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
         <FindBar find={state.find} />
       ) : state.inspect.phase === 'off' ? (
         <form className="address" onSubmit={submit}>
+          {state.connection && <SiteButton connection={state.connection} edited={typing || draft !== shownAddress(active)} />}
           <input
             ref={address}
             value={draft}

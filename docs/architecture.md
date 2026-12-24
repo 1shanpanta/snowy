@@ -71,6 +71,12 @@ A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
 - An empty pop-up, a `blob:` page and a form with data keep the page Chromium made for them, so the opener can fill it and talk to it. Such a blank or `blob:` tab never sleeps and is not saved, because nothing can load it again.
 - A mail or phone link asks before another app opens.
 
+## Site button
+
+The button in the address field gets its state from main (`site-info.ts`), from the page that Chromium committed and never from the field's text. It is gone for a page that did not load, on Home and Devices, and while the page moves to another site. A host that the user or snowy opened with an untrusted certificate shows as not trusted until quit, because Chromium keeps that yes.
+
+A click opens a native menu, because a panel of the window would be behind the page. A change that takes back the camera, the microphone or the location reloads the pages of the site, because a running stream goes on until then. Delete cookies and data covers one space: the storage of the page's origin, and each cookie that its host receives, those of a parent domain too.
+
 ## Spare start page
 
 Main loads one start page before the user asks for a new tab (`spare-tab.ts`). The next new tab in the space in front takes that page, so it does not wait for the site.

@@ -1453,6 +1453,207 @@ describe('a certificate that is not trusted', () => {
   })
 })
 
+describe('the site in the address field', () => {
+  const load = (page: any, url: string) => {
+    page.loaded.push(url)
+    page.emit('did-navigate', {}, url, 200)
+  }
+  const heading = (page: any, url: string, more: object = {}) =>
+    page.emit('did-start-navigation', { url, isMainFrame: true, isSameDocument: false, ...more })
+  const request = (page: any, permission: string, details: object = {}) =>
+    new Promise<boolean>((resolve) => page.session.request(page, permission, resolve, { requestingUrl: A, ...details }))
+  const allowCertificate = (page: any, url: string) =>
+    new Promise<boolean>((resolve) =>
+      fake.app.emit('certificate-error', { preventDefault: () => undefined }, page, url, 'net::ERR_CERT', { fingerprint: 'c1' }, resolve, true)
+    )
+
+  async function userPage(url = A): Promise<any> {
+    putTabs(saved('a', url))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(url).webContents
+    load(page, url)
+    return page
+  }
+
+  const openMenu = (): any[] => {
+    ipc('site-menu', 10, 40)
+    return fake.menus.at(-1) ?? []
+  }
+  const item = (label: string) => openMenu().find((entry) => entry.label === label)
+  const choose = (label: string, choice: string) => item(label).submenu.find((entry: any) => entry.label === choice).click()
+  const deleteItem = () => openMenu().find((entry) => entry.label?.startsWith('Delete cookies'))
+
+  it.each([
+    ['https://a.com/', 'secure'],
+    ['http://a.com/', 'insecure'],
+    ['http://localhost:3000/', 'local'],
+    ['http://app.localhost/', 'local'],
+    ['http://127.0.0.1:8080/', 'local'],
+    ['http://[::1]/', 'local'],
+    ['http://localhost.a.com/', 'insecure'],
+    ['file:///tmp/notes.html', 'file']
+  ])('reads %s as %s', async (url, connection) => {
+    await userPage(url)
+    expect(state().connection).toBe(connection)
+  })
+
+  it('says nothing before the page loads, on Home, on Devices, and for a blank page', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    expect(state().connection).toBeNull()
+    const page = viewOn(A).webContents
+    load(page, A)
+    ipc('home', true)
+    expect(state().connection).toBeNull()
+    ipc('devices-open', true)
+    expect(state().connection).toBeNull()
+    ipc('devices-open', false)
+    expect(state().connection).toBe('secure')
+    load(page, 'about:blank')
+    expect(state().connection).toBeNull()
+  })
+
+  it('never shows a lock while the page leaves for another site, and keeps it for a move inside the site', async () => {
+    const page = await userPage()
+    heading(page, 'https://a.com/next')
+    heading(page, B, { isMainFrame: false })
+    heading(page, B, { isSameDocument: true })
+    expect(state().connection).toBe('secure')
+    heading(page, B)
+    expect(state().connection).toBeNull()
+    expect(openMenu()).toEqual([])
+    // Cancelled, so the old page stays.
+    page.emit('did-stop-loading')
+    expect(state().connection).toBe('secure')
+    page.emit('did-redirect-navigation', { url: B, isMainFrame: true, isSameDocument: false })
+    expect(state().connection).toBeNull()
+    load(page, 'http://b.com/')
+    expect(state().connection).toBe('insecure')
+  })
+
+  it('shows nothing for a page that failed', async () => {
+    const page = await userPage()
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://gone.example/', true)
+    expect(state().connection).toBeNull()
+    page.emit('did-stop-loading')
+    expect(state().connection).toBeNull()
+  })
+
+  it('shows a certificate the user allowed as not trusted, on that port only', async () => {
+    const page = await userPage()
+    expect(await allowCertificate(page, 'https://app.test/')).toBe(true)
+    load(page, 'https://app.test/later')
+    expect(state().connection).toBe('untrusted')
+    load(page, 'https://app.test:8443/')
+    expect(state().connection).toBe('secure')
+  })
+
+  it('does not mark a certificate the user refused', async () => {
+    const page = await userPage()
+    fake.response = 0
+    expect(await allowCertificate(page, 'https://app.test/')).toBe(false)
+    load(page, 'https://app.test/')
+    expect(state().connection).toBe('secure')
+  })
+
+  it('lists the answers of this site in this space, and changes them', async () => {
+    const page = await userPage()
+    fake.response = 0
+    await request(page, 'geolocation')
+    await request(page, 'notifications', { requestingUrl: B })
+    expect(openMenu().flatMap((entry) => entry.label ?? [])).toEqual([
+      'Connection is secure', 'Location: Denied', 'Delete cookies and data of a.com...'
+    ])
+    choose('Location: Denied', 'Allow')
+    expect(page.session.check(page, 'geolocation', A, {})).toBe(true)
+    choose('Location: Allowed', 'Deny')
+    expect(page.session.check(page, 'geolocation', A, {})).toBe(false)
+    expect(await request(page, 'geolocation')).toBe(false)
+    expect(fake.boxes).toHaveLength(2)
+    choose('Location: Denied', 'Ask Again')
+    fake.response = 1
+    expect(await request(page, 'geolocation')).toBe(true)
+    expect(fake.boxes).toHaveLength(3)
+  })
+
+  it('reloads the pages of the site when the camera is taken back, and not when it is given', async () => {
+    const page = await userPage()
+    await request(page, 'media', { mediaTypes: ['video'] })
+    ipc('open', `${A}two`, 'personal', 'personal-main', false)
+    const second = viewOn(`${A}two`).webContents
+    load(second, `${A}two`)
+    ipc('open', B, 'personal', 'personal-main', false)
+    const other = viewOn(B).webContents
+    load(other, B)
+    ipc('activate', 'a')
+    choose('Camera: Allowed', 'Allow')
+    expect([page.reloads, second.reloads]).toEqual([0, 0])
+    choose('Camera: Allowed', 'Deny')
+    expect([page.reloads, second.reloads, other.reloads]).toEqual([1, 1, 0])
+  })
+
+  it('deletes only the cookies the host receives, the data of its origin, and then reloads', async () => {
+    const page = await userPage('https://shop.a.co.uk/')
+    page.session.jar.push(
+      { name: 'host', domain: 'shop.a.co.uk', path: '/' },
+      { name: 'own', domain: '.shop.a.co.uk', path: '/cart' },
+      { name: 'parent', domain: '.a.co.uk', path: '/' },
+      { name: 'parent-host-only', domain: 'a.co.uk', path: '/' },
+      { name: 'sibling', domain: 'www.a.co.uk', path: '/' },
+      { name: 'child', domain: 'x.shop.a.co.uk', path: '/' },
+      { name: 'lookalike', domain: 'op.a.co.uk', path: '/' },
+      { name: 'stranger', domain: '.b.co.uk', path: '/' }
+    )
+    deleteItem().click()
+    await settle()
+    expect(fake.boxes[0]).toMatchObject({ message: 'Delete cookies and data of shop.a.co.uk?', buttons: ['Cancel', 'Delete'], defaultId: 0 })
+    expect(fake.boxes[0].detail).toContain('in the space "Personal" only. Some cookies belong to all of a.co.uk,')
+    expect(page.session.removed).toEqual([
+      ['https://shop.a.co.uk/', 'host'],
+      ['https://shop.a.co.uk/cart', 'own'],
+      ['https://shop.a.co.uk/', 'parent']
+    ])
+    expect(page.session.cleared).toEqual([expect.objectContaining({ origin: 'https://shop.a.co.uk' })])
+    expect(page.session.cleared[0].storages).not.toContain('cookies')
+    expect(page.reloads).toBe(1)
+  })
+
+  it('deletes nothing after Cancel', async () => {
+    const page = await userPage()
+    page.session.jar.push({ name: 'sid', domain: 'a.com', path: '/' })
+    fake.response = 0
+    deleteItem().click()
+    await settle()
+    expect([page.session.removed, page.session.cleared, page.reloads]).toEqual([[], [], 0])
+  })
+
+  it('tells the user when the delete fails', async () => {
+    const page = await userPage()
+    fake.clearStorage = async () => {
+      throw new Error('disk full')
+    }
+    deleteItem().click()
+    await settle()
+    expect(notices()).toEqual([['notice', 'Could not delete the data: disk full']])
+    expect(page.reloads).toBe(0)
+  })
+
+  it('has no delete for a local file', async () => {
+    await userPage('file:///tmp/notes.html')
+    expect(openMenu().flatMap((entry) => entry.label ?? [])).toEqual(['A file on this computer', 'No permissions asked'])
+  })
+
+  it('opens the menu only for the window, with numbers', async () => {
+    await userPage()
+    ipc('site-menu', 'x', 40)
+    ipc('site-menu', Number.NaN, 40)
+    fake.ipc.get('site-menu')!({ sender: viewOn(A).webContents }, 10, 40)
+    expect(fake.menus).toEqual([])
+  })
+})
+
 describe('Cmd+Q', () => {
   const quit = () =>
     fake.appMenu

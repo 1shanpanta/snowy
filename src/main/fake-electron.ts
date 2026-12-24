@@ -66,11 +66,14 @@ export function fakeElectron(fake: FakeElectron) {
         check: null as any,
         setPermissionRequestHandler: (fn: any) => (found.request = fn),
         setPermissionCheckHandler: (fn: any) => (found.check = fn),
-        clearStorageData: () => fake.clearStorage(),
+        cleared: [] as unknown[],
+        clearStorageData: (options?: unknown) => (found.cleared.push(options), fake.clearStorage()),
         getStoragePath: () => `${fake.dir}/Partitions/${partition.replace('persist:', '')}`,
         flushStorageData: () => undefined,
         jar: [] as any[],
+        removed: [] as [string, string][],
         cookies: {
+          remove: async (url: string, name: string) => void found.removed.push([url, name]),
           flushStore: async () => undefined,
           get: async () => found.jar,
           set: async (cookie: any) => void found.jar.push(cookie)
