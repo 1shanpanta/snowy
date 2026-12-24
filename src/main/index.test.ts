@@ -1593,6 +1593,19 @@ describe('an HTTP sign-in', () => {
     expect(cards()).toHaveLength(1)
   })
 
+  it('says how to sign in once for each page, however many requests it refuses', async () => {
+    const page = await pageOn()
+    server.shared.set(state().activeTabId!, ['bot'])
+    const told = () => notices().filter(([, text]: [string, string]) => text === 'Take over the tab to sign in').length
+    for (const name of ['a', 'b', 'c']) login(page, `http://a.test/${name}.png`)
+    await settle()
+    expect(told()).toBe(1)
+    navigate(page, SITE)
+    login(page)
+    await settle()
+    expect(told()).toBe(2)
+  })
+
   it('asks nothing for an agent tab in front, even with its agent gone, until the user takes it over', async () => {
     const id = host().newTab('personal', B, 'bot')!
     ipc('activate', id)

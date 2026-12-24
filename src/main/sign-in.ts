@@ -17,7 +17,7 @@ function bare(address: string): string {
 const originOf = (address: string): string => (URL.canParse(address) ? new URL(address).origin : '')
 
 /** `heading` is where the main frame goes while it loads. The rest lasts until the tab navigates. */
-type Page = { heading: string; tries: Map<string, number>; refused: Set<string> }
+type Page = { heading: string; told: boolean; tries: Map<string, number>; refused: Set<string> }
 
 export type SignInDeps = {
   window(): BrowserWindow
@@ -65,7 +65,9 @@ export function guardSignIn(deps: SignInDeps) {
     if (!own) return null
     // An agent can move this tab, and nothing an agent does may open a window.
     if (deps.shared(tab.id)) {
-      deps.notify('Take over the tab to sign in')
+      // Once for each page: it can refuse many images at a time.
+      if (!page.told) deps.notify('Take over the tab to sign in')
+      page.told = true
       return null
     }
     // A tab that an agent opened stays its own after the agent is gone, until the user takes it.
@@ -122,11 +124,12 @@ export function guardSignIn(deps: SignInDeps) {
     check,
     /** Call for every page view. */
     watch(wc: WebContents): void {
-      const page: Page = { heading: '', tries: new Map(), refused: new Set() }
+      const page: Page = { heading: '', told: false, tries: new Map(), refused: new Set() }
       pages.set(wc, page)
       wc.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
         if (!isMainFrame || isSameDocument) return
         page.heading = bare(url)
+        page.told = false
         page.tries.clear()
         page.refused.clear()
         dismiss(wc)
