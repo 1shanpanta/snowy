@@ -2050,7 +2050,7 @@ describe('open a file, save a page and view its source', () => {
     return fake.boxes.at(-1).defaultPath
   }
   const startDownload = async (page: any, url: string) => {
-    const item = { getURLChain: () => [url], setSavePath: vi.fn(), once: vi.fn() }
+    const item = { getURLChain: () => [url], setSavePath: vi.fn(), once: vi.fn(), on: vi.fn() }
     page.session.emit('will-download', {}, item, page)
     await settle()
     return item

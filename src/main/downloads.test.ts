@@ -88,6 +88,18 @@ it("does not give a save that never started to another page's download", () => {
   expect(relative(dir, begin(url, 'cat.png', {}))).toBe(join('snowy', 'claude-code', 'cat.png'))
 })
 
+it('cancels a save from a save box that stopped, and says so once', () => {
+  const { wc, begin, downloads, items, onChange } = setup(null)
+  downloads.saveTo(wc as never, 'https://a.test/a', join(dir, 'a.pdf'))
+  begin('https://a.test/a', 'a.pdf')
+  items[0]!.emit('updated', {}, 'progressing')
+  expect(items[0]!.cancel).not.toHaveBeenCalled()
+  items[0]!.emit('updated', {}, 'interrupted')
+  expect(items[0]!.cancel).toHaveBeenCalledTimes(1)
+  expect(downloads.toast()).toMatchObject({ name: 'a.pdf', ok: false, page: true })
+  expect(onChange).toHaveBeenCalledTimes(1)
+})
+
 it('forgets a save that never started once the same address is saved again', () => {
   const { wc, begin, downloads } = setup(null)
   const url = 'https://a.test/a'

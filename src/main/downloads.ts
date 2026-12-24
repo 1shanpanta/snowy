@@ -155,6 +155,11 @@ export class Downloads {
         this.notify({ name: basename(path), path, ok, by: owner, ...(chosen !== null && { page: true }) })
       }
     })
+    if (chosen === null) return
+    // A lost network or a full disk only interrupts a download that can resume, and nothing here resumes it.
+    item.on('updated', (_e, state) => {
+      if (state === 'interrupted' && item.canResume()) item.cancel()
+    })
   }
 
   private writeSource(file: string, url: string): void {
