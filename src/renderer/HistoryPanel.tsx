@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type UIEvent } from 'react'
+import { memo, useEffect, useRef, useState, type MouseEvent, type RefObject, type UIEvent } from 'react'
 import { Globe, Search, Trash2, X } from 'lucide-react'
 import type { HistoryPage, Visit } from '../shared/history'
 import './history.css'
@@ -109,7 +109,7 @@ export default function HistoryPanel({ where, asked }: { where: Where; asked: nu
         {page?.visits.length === 0 && <p className="panel-empty">{query.trim() ? 'No page matches.' : 'No history in this space.'}</p>}
         {page?.visits.flatMap((visit) => {
           const day = dayLabel(visit.at, now)
-          const row = <Row key={visit.url} visit={visit} groupId={groupId} />
+          const row = <Row key={visit.url} visit={visit} groupId={groupId} search={search} />
           if (day === last) return [row]
           last = day
           return [
@@ -127,8 +127,19 @@ export default function HistoryPanel({ where, asked }: { where: Where; asked: nu
 // Each read gives new objects, so rows compare what they show. A long list then draws only what changed.
 const Row = memo(HistoryRow, (a, b) => a.groupId === b.groupId && a.visit.url === b.visit.url && a.visit.title === b.visit.title && a.visit.at === b.visit.at)
 
-function HistoryRow({ visit, groupId }: { visit: Visit; groupId: string }) {
+function HistoryRow({ visit, groupId, search }: { visit: Visit; groupId: string; search: RefObject<HTMLInputElement | null> }) {
   const name = visit.title || visit.url
+  const remove = (e: MouseEvent<HTMLButtonElement>) => {
+    // A click from the keyboard counts no press. Its button goes with the row, so the focus moves on first.
+    if (e.detail === 0) {
+      let next = e.currentTarget.parentNode!.nextSibling
+      // A day heading can stand between two rows.
+      while (next && next.nodeName !== 'DIV') next = next.nextSibling
+      const target = (next?.firstChild as HTMLElement | undefined) ?? search.current
+      target?.focus()
+    }
+    window.snowy.historyRemove(visit.profileId, visit.url)
+  }
   return (
     <div className="history-row">
       <button className="history-page" title={`${name}\n${visit.url}`} onClick={() => window.snowy.open(visit.url, visit.profileId, groupId, false)}>
@@ -137,7 +148,7 @@ function HistoryRow({ visit, groupId }: { visit: Visit; groupId: string }) {
         <span className="site">{siteOf(visit.url)}</span>
         {visit.at !== undefined && <time dateTime={new Date(visit.at).toISOString()}>{timeFormat.format(visit.at)}</time>}
       </button>
-      <button className="icon delete" aria-label={`Remove ${name} from history`} title="Remove from history" onClick={() => window.snowy.historyRemove(visit.profileId, visit.url)}>
+      <button className="icon delete" aria-label={`Remove ${name} from history`} title="Remove from history" onClick={remove}>
         <X size={13} />
       </button>
     </div>

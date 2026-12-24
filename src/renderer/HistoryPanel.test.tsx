@@ -90,6 +90,23 @@ describe('HistoryPanel', () => {
     expect(rows(page.container).map((row) => row.getAttribute('title'))).toEqual(['Page 3\nhttps://www.a.com/3'])
   })
 
+  it('moves the focus to the next row when the keyboard removes one, and to the search at the end', async () => {
+    visits = [visit(1), visit(2, new Date(2026, 4, 9))]
+    const page = await panel()
+    const press = (row: number, detail: number) => {
+      const button = byClass(page.container, 'delete')[row]!
+      return page.act(() => propsOf(button).onClick(event({ detail, currentTarget: button })))
+    }
+    const focused = () => document.activeElement as unknown
+    const before = focused()
+    await press(0, 1)
+    expect(focused()).toBe(before)
+    await press(0, 0)
+    expect(focused()).toBe(rows(page.container)[1])
+    await press(1, 0)
+    expect(focused()).toBe(input(page.container))
+  })
+
   it('takes one more page at the end of the list, and starts over for a search', async () => {
     visits = Array.from({ length: 250 }, (_, n) => visit(n))
     const page = await panel()
