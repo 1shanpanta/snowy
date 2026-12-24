@@ -1870,9 +1870,12 @@ function createWindow(): void {
   })
   win.contentView.on('bounds-changed', layout)
   win.on('close', (event) => {
-    if (quitting || !agentInUse()) return
+    const inUse = agentInUse()
+    if (quitting || (!inUse && downloads.list.unfinished() === 0)) return
     event.preventDefault()
-    hideWindow()
+    // A close would quit, and so end the downloads.
+    if (inUse) hideWindow()
+    else void quitFromMenu()
   })
   // An open card or the hidden recording window would keep snowy running after its window is gone.
   // before-quit saves a recording first.

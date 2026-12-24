@@ -1536,6 +1536,7 @@ describe('the downloads list', () => {
     ipc('download', id, 'delete')
     expect(item.cancelled).toBe(false)
     ipc('download', id, 'cancel')
+    vi.advanceTimersByTime(250)
     expect(sentTo('downloads').at(-1)[1]).toMatchObject([{ state: 'cancelled' }])
     expect(main().progress).toBe(-1)
     ipc('downloads:clear')
@@ -1595,6 +1596,26 @@ describe('the downloads list', () => {
     expect(fake.boxes).toHaveLength(1)
     expect(fake.boxes[0].message).toBe('bot may still be working. Quit anyway?')
     expect(fake.boxes[0].detail).toContain('Downloads that are not finished are lost.')
+  })
+
+  it('asks before the close button ends a download, and stays open until Quit', async () => {
+    await downloading()
+    fake.response = 0
+    main().close()
+    await settle()
+    expect(fake.boxes.map((box) => box.message)).toEqual(['A download is not finished. Quit anyway?'])
+    expect([main().destroyed, fake.quits]).toEqual([false, 0])
+    fake.response = 1
+    main().close()
+    await settle()
+    expect([main().destroyed, fake.quits]).toEqual([true, 1])
+  })
+
+  it('hides without a question on close while an agent is in use', async () => {
+    await downloading()
+    server.agents = [agent()]
+    main().close()
+    expect([main().destroyed, main().isVisible(), fake.boxes.length]).toEqual([false, false, 0])
   })
 
   it('quits at once when every download has ended', async () => {
