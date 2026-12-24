@@ -59,3 +59,4 @@ A decision stays here until it changes. A change adds one line that says what ch
 | The approval cards do not take the user's colors. | A card must always look the same, so the user knows it. |
 | An agent tab has one preload, which only turns off `window.print()`. No other page view has a preload. | A page in an agent tab could open the print window of macOS over the user's work, and Electron has no switch for it. |
 | The address field and the search field of Home read the history too. It replaces "only Cmd+K reads it". The list stays in the app, and no agent gets it. | Every browser offers visited pages while the user types an address. |
+| The History view in the sidebar reads the history too, not only Cmd+K. No agent can read it. | A person must see the pages by day, and remove one page or the last hour. |

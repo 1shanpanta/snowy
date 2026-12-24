@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addVisit, historyUrl, MAX_VISITS, nameVisit, parseSavedHistory, searchHistory, type Visit } from './history'
+import { addVisit, historyPage, historyUrl, MAX_VISITS, nameVisit, parseSavedHistory, searchHistory, type Visit } from './history'
 
 const visit = (url: string, title = '', profileId = 'personal'): Visit => ({ url, title, profileId })
 const A = 'https://a.com/'
@@ -98,7 +98,23 @@ describe('searchHistory', () => {
   })
 })
 
+describe('historyPage', () => {
+  const list = [visit(A), visit('https://c.com/', '', 'work'), visit(B)]
+  const page = (query: string, limit: number) => historyPage(list, 'personal', query, limit)
+
+  it('lists one space with an empty query, and says when there is more', () => {
+    expect(page('', 1)).toEqual({ visits: [visit(A)], more: true })
+    expect(page('', 2)).toEqual({ visits: [visit(A), visit(B)], more: false })
+    expect(page('b.com', 5)).toEqual({ visits: [visit(B)], more: false })
+  })
+})
+
 describe('parseSavedHistory', () => {
+  it('keeps the time of a visit, and drops one that is no time', () => {
+    const history = [{ ...visit(A), at: 1000 }, { ...visit(B), at: 'noon' }]
+    expect(parseSavedHistory({ history })).toStrictEqual([{ ...visit(A), at: 1000 }, visit(B)])
+  })
+
   it('skips a bad entry and cleans an address that was edited by hand', () => {
     const history = [
       null,
