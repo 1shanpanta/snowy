@@ -45,6 +45,7 @@ import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
 import LookPanel from './LookPanel'
 import RecordButton from './RecordButton'
+import SiteButton from './SiteButton'
 import { getSnapshot, subscribe } from './state'
 import Toast from './Toast'
 import { useSuggestions } from './useSuggestions'
@@ -470,10 +471,12 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
     })
   )
 
-  // The list is a window of its own, so it gets the place of the field and follows its width.
+  // The list is a window of its own, so it gets the place of the field and follows its width. The field
+  // is the whole form, with the site button and the star beside the text.
+  const box = useRef<HTMLFormElement>(null)
   const drawn = JSON.stringify([list.rows, list.pick])
   useLayoutEffect(() => {
-    const field = address.current
+    const field = box.current
     if (!field || list.rows.length === 0) return window.snowy.hideSuggestions()
     const show = () => {
       const { left, bottom, width } = field.getBoundingClientRect()
@@ -508,7 +511,8 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       {state.find ? (
         <FindBar find={state.find} />
       ) : state.inspect.phase === 'off' ? (
-        <form className="address" onSubmit={submit}>
+        <form ref={box} className="address" onSubmit={submit}>
+          {state.connection && <SiteButton connection={state.connection} edited={typing || draft !== shownAddress(active)} />}
           <input
             ref={address}
             value={draft}
