@@ -65,6 +65,16 @@ A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
 - An empty pop-up, a `blob:` page and a form with data keep the page Chromium made for them, so the opener can fill it and talk to it. Such a blank or `blob:` tab never sleeps and is not saved, because nothing can load it again.
 - A mail or phone link asks before another app opens.
 
+## Spare start page
+
+Main loads one start page before the user asks for a new tab (`spare-tab.ts`). The next new tab in the space in front takes that page, so it does not wait for the site.
+
+- The spare loads 1.5 seconds after the user last changed tab. With `--background`, none loads until the user opens a tab.
+- It is no tab: the sidebar, the saved tabs, the history and the agents do not see it. It asks for no permission and makes no sound.
+- It stays outside the window until a tab takes it, so its load cannot take the keyboard.
+- It closes after 30 minutes, when its load fails, when the user changes space, and when a tab opens the site of the start page, because that can be a sign-in.
+- It uses about 230 to 270 MB of memory while it waits.
+
 ## Sleeping tabs
 
 A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. A tab with sound counts as in use, and a page with unsaved work stays awake. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.

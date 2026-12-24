@@ -32,8 +32,8 @@ const MEDIA: Record<string, string> = { video: 'camera', audio: 'microphone' }
 
 export type PermissionDeps = {
   window(): BrowserWindow
-  /** True for a page in a tab an agent owns. */
-  ownedByAgent(wc: WebContents): boolean
+  /** True for a page that gets only the free permissions, with no question. */
+  refused(wc: WebContents): boolean
 }
 
 const siteOf = (address: string): string => {
@@ -53,7 +53,7 @@ function namesOf(permission: string, media: readonly string[], external?: string
 
 /**
  * Electron grants every permission to a session with no handler. A tab of the user asks once per site
- * and keeps the answer until quit. A tab of an agent gets only the free ones.
+ * and keeps the answer until quit. A tab of an agent and the spare page get only the free ones.
  * Returns the question for a link that snowy itself hands to another app.
  */
 export function guardPermissions(session: Session, deps: PermissionDeps): (page: string, link: string) => Promise<boolean> {
@@ -87,7 +87,7 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
 
   session.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (FREE.has(permission)) return callback(true)
-    if (deps.ownedByAgent(wc)) return callback(false)
+    if (deps.refused(wc)) return callback(false)
     const media = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
     const external = 'externalURL' in details ? details.externalURL : undefined
     const names = namesOf(permission, media, external)
@@ -102,7 +102,7 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
   // `wc` is null for some checks, such as notifications. Then only a site the user allowed passes.
   session.setPermissionCheckHandler((wc, permission, origin, details) => {
     if (FREE.has(permission)) return true
-    if (wc && deps.ownedByAgent(wc)) return false
+    if (wc && deps.refused(wc)) return false
     const names = namesOf(permission, details.mediaType ? [details.mediaType] : [])
     return names.every((name) => answers.get(`${siteOf(origin)} ${name}`) === true)
   })
