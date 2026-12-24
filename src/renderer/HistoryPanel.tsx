@@ -1,0 +1,131 @@
+import { memo, useEffect, useRef, useState, type UIEvent } from 'react'
+import { Globe, Search, Trash2, X } from 'lucide-react'
+import type { HistoryPage, Visit } from '../shared/history'
+import './history.css'
+
+/** How many rows one scroll to the end adds. */
+const PAGE = 100
+
+type Where = { profileId: string; groupId: string }
+
+// Made once: a formatter for each of thousands of rows is slow.
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+const pastYearFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/** The name of the day of a visit, as it reads at `now`. */
+export function dayLabel(at: number | undefined, now: number): string {
+  if (at === undefined) return 'Earlier'
+  const day = new Date(at)
+  const today = new Date(now)
+  if (day.toDateString() === today.toDateString()) return 'Today'
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  if (day.toDateString() === yesterday.toDateString()) return 'Yesterday'
+  return (day.getFullYear() === today.getFullYear() ? dayFormat : pastYearFormat).format(day)
+}
+
+const siteOf = (url: string): string => new URL(url).host.replace(/^www\./, '')
+
+/** The visited pages of one space, newest first. Give it the space as its key, so no search carries over. */
+export default function HistoryPanel({ where, asked }: { where: Where; asked: number }) {
+  const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(PAGE)
+  const [page, setPage] = useState<HistoryPage | null>(null)
+  const [changes, setChanges] = useState(0)
+  const [today, setToday] = useState(() => new Date().toDateString())
+  const search = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const { profileId, groupId } = where
+
+  useEffect(() => window.snowy.onHistory(() => setChanges((count) => count + 1)), [])
+
+  useEffect(() => {
+    let stale = false
+    void window.snowy.historyList(profileId, query, limit).then((found) => {
+      if (!stale) setPage(found)
+    })
+    return () => {
+      stale = true
+    }
+  }, [profileId, query, limit, changes])
+
+  // A timer set for midnight comes late when the Mac slept, so it looks twice a minute.
+  useEffect(() => {
+    const timer = setInterval(() => setToday(new Date().toDateString()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  // Also on a second Cmd+Y with the view open.
+  useEffect(() => {
+    search.current?.focus()
+    search.current?.select()
+  }, [asked])
+
+  const more = (e: UIEvent<HTMLDivElement>) => {
+    const { scrollTop, clientHeight, scrollHeight } = e.currentTarget
+    // Fewer rows than asked for means the next page is on its way.
+    if (page?.more && page.visits.length >= limit && scrollHeight - scrollTop - clientHeight < 200) setLimit(limit + PAGE)
+  }
+
+  const now = Date.parse(today)
+  let last = ''
+
+  return (
+    <div className="panel">
+      <div className="panel-bar">
+        <label className="panel-search">
+          <Search size={14} />
+          <input
+            ref={search}
+            value={query}
+            spellCheck={false}
+            placeholder="Search history"
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setLimit(PAGE)
+              if (list.current) list.current.scrollTop = 0
+            }}
+          />
+        </label>
+        <button className="icon" aria-label="Clear history of this space" title="Clear history of this space" onClick={() => window.snowy.historyClearMenu(profileId)}>
+          <Trash2 size={14} />
+        </button>
+      </div>
+      <div className="panel-list" ref={list} onScroll={more}>
+        {page?.visits.length === 0 && <p className="panel-empty">{query.trim() ? 'No page matches.' : 'No history in this space.'}</p>}
+        {page?.visits.flatMap((visit) => {
+          const day = dayLabel(visit.at, now)
+          const row = <Row key={visit.url} visit={visit} groupId={groupId} />
+          if (day === last) return [row]
+          last = day
+          return [
+            <h3 className="history-day" key={`day ${day} ${visit.url}`}>
+              {day}
+            </h3>,
+            row
+          ]
+        })}
+      </div>
+    </div>
+  )
+}
+
+// Each read gives new objects, so rows compare what they show. A long list then draws only what changed.
+const Row = memo(HistoryRow, (a, b) => a.groupId === b.groupId && a.visit.url === b.visit.url && a.visit.title === b.visit.title && a.visit.at === b.visit.at)
+
+function HistoryRow({ visit, groupId }: { visit: Visit; groupId: string }) {
+  const name = visit.title || visit.url
+  return (
+    <div className="history-row">
+      <button className="history-page" title={`${name}\n${visit.url}`} onClick={() => window.snowy.open(visit.url, visit.profileId, groupId, false)}>
+        <Globe size={14} />
+        <span className="title">{name}</span>
+        <span className="site">{siteOf(visit.url)}</span>
+        {visit.at !== undefined && <time dateTime={new Date(visit.at).toISOString()}>{timeFormat.format(visit.at)}</time>}
+      </button>
+      <button className="icon delete" aria-label={`Remove ${name} from history`} title="Remove from history" onClick={() => window.snowy.historyRemove(visit.profileId, visit.url)}>
+        <X size={13} />
+      </button>
+    </div>
+  )
+}

@@ -59,7 +59,7 @@ describe('keys while an input method is composing', () => {
   })
 
   it('Escape does not drop a bookmark edit', async () => {
-    const page = await mount(<BookmarksPanel where={{ profileId: 'personal', groupId: 'personal-main' }} />)
+    const page = await mount(<BookmarksPanel where={{ profileId: 'personal', groupId: 'personal-main' }} onHistory={() => undefined} />)
     const edit = findAll(page.container, (n) => n.getAttribute('aria-label') === 'Edit Docs')[0]!
     await page.act(() => propsOf(edit).onClick(event()))
     await page.act(() => propsOf(byClass(page.container, 'bookmark-edit')[0]!).onKeyDown(composing('Escape')))

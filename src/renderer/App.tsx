@@ -37,6 +37,7 @@ import DownloadToast from './DownloadToast'
 import ErrorPage from './ErrorPage'
 import FilesPanel from './FilesPanel'
 import FindBar from './FindBar'
+import HistoryPanel from './HistoryPanel'
 import Home, { type Drafts } from './Home'
 import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
@@ -113,7 +114,12 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [view, setView] = useState<'tabs' | 'bookmarks' | 'files' | 'look'>('tabs')
+  const [view, setView] = useState<'tabs' | 'bookmarks' | 'files' | 'look' | 'history'>('tabs')
+  const [asked, setAsked] = useState(state.historyAsked)
+  if (state.historyAsked !== asked) {
+    setAsked(state.historyAsked)
+    setView('history')
+  }
   const looking = !state.devices && view === 'look'
   const show = (next: typeof view) => {
     setView(next)
@@ -154,7 +160,9 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
       ) : view === 'files' ? (
         <FilesPanel />
       ) : view === 'bookmarks' ? (
-        <BookmarksPanel where={{ profileId: bookmarkProfile, groupId: bookmarkGroup }} />
+        <BookmarksPanel where={{ profileId: bookmarkProfile, groupId: bookmarkGroup }} onHistory={() => setView('history')} />
+      ) : view === 'history' ? (
+        <HistoryPanel key={bookmarkProfile} where={{ profileId: bookmarkProfile, groupId: bookmarkGroup }} asked={asked} />
       ) : (
       <nav className="tree">
         {state.profiles.map((profile) => {

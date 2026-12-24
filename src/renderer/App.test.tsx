@@ -148,6 +148,13 @@ describe('sidebar', () => {
   })
 })
 
+it('shows the History view when main asks for it', async () => {
+  const page = await openApp(appState({}))
+  Object.assign(window.snowy, { historyList: async () => ({ visits: [], more: false }), onHistory: () => () => undefined })
+  await page.act(() => publish(appState({ historyAsked: 1 })))
+  expect(page.container.textContent).toContain('No history in this space.')
+})
+
 describe('toolbar buttons', () => {
   it('Point is off while the Devices panel covers the page', async () => {
     const page = await openApp(appState({ devices: true }))
