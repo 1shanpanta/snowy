@@ -23,6 +23,7 @@
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
+| `history-view.ts` | Gives the History view its pages, and removes one page or a time range. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
@@ -87,6 +88,7 @@
 | `QuestionText.tsx` | The text of a question card. |
 | `CommandLine.tsx` | A terminal command to copy, and the Copy button that question cards use too. |
 | `BookmarksPanel.tsx` | Bookmark folders, search, import, edit and delete. |
+| `HistoryPanel.tsx` | Visited pages by day, search, remove and clear. |
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
 | `VideoViewer.tsx` | The video review page. |
@@ -134,5 +136,6 @@
 | Cmd+P | Print the page, or save it as a PDF |
 | Cmd+F | Find in page |
 | Cmd+G, Cmd+Shift+G | Next match, previous match |
+| Cmd+Y | Show the history |
 | Ctrl+Cmd+S | Hide or show the sidebar |
 | Cmd+Shift+. | Stop all agents |

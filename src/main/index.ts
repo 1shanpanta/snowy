@@ -20,7 +20,8 @@ import { agentCommand } from '../shared/agents'
 import { blockClip, parseBlocks } from '../shared/blocks'
 import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
 import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
-import { addVisit, historyUrl, nameVisit, parseSavedHistory, searchHistory } from '../shared/history'
+import { addVisit, historyUrl, nameVisit, parseSavedHistory, searchHistory, type Visit } from '../shared/history'
+import { wireHistoryView } from './history-view'
 import { addCookies, copyFiles, memoryCookies } from './copy-space'
 import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
 import { opensInTab } from '../shared/filetype'
@@ -140,11 +141,37 @@ let visits = parseSavedHistory(readSaved(historyFile(), 'history', badFile('hist
 const historyError = (error: unknown) => console.error('snowy: history file', error)
 const historySaver = createSaver(historyFile(), () => JSON.stringify({ version: 1, history: visits }), 5000, historyError)
 
-/** For history the user removed, so it is gone from the disk at once. A failed write throws. */
-function writeHistoryNow(): void {
+/**
+ * For history the user removed, so it is gone from the disk at once. A failed write throws. A file that
+ * was set aside holds history too, but it is the only copy of what could not be read, so it goes only
+ * with `dropBad`.
+ */
+function writeHistoryNow(dropBad: boolean): void {
   historySaver.save()
-  // A file that was set aside holds history too.
-  rmSync(`${historyFile()}.bad`, { force: true })
+  if (dropBad) rmSync(`${historyFile()}.bad`, { force: true })
+}
+
+/** Tells the History view to read again. The message carries no history. */
+const historyChanged = perFrame(() => {
+  if (!win.isDestroyed()) win.webContents.send('history:changed')
+})
+
+function setVisits(next: Visit[]): void {
+  visits = next
+  historyChanged()
+}
+
+/** Removes visits from the list and the file at once. A failed write keeps them, and says so. */
+function removeVisits(gone: (visit: Visit) => boolean, dropBad = false): void {
+  const kept = visits
+  setVisits(visits.filter((visit) => !gone(visit)))
+  try {
+    writeHistoryNow(dropBad)
+  } catch (error) {
+    setVisits(kept)
+    historySaver.schedule()
+    notify(`Could not clear the history: ${(error as Error).message}`)
+  }
 }
 
 function saveSpaces(): void {
@@ -170,6 +197,8 @@ const problems = new Map<string, Problem>()
 let lastProblem = 0
 /** The page of each tab that was last recorded: its address in the history, its real one, and its place in the tab's history. */
 const visited = new Map<string, { url: string; raw: string; index: number }>()
+/** The address a sleeping or restored tab loads again. The user went nowhere, so its visit keeps its time. */
+const reloading = new Map<string, string>()
 /** The address of each tab whose page answered with an error, so a move inside that page does not record it. */
 const errorPages = new Map<string, string>()
 let shownId: string | null = null
@@ -258,6 +287,7 @@ const finder = new Finder(emit)
 
 let menuRecording = false
 let addressFocus = 0
+let historyAsked = 0
 
 const recorder = new Recorder({
   recordingsDir: () => recordingsDir(downloadsDir()),
@@ -305,6 +335,7 @@ const appState = (): AppState => ({
   inspect: inspector.state(),
   find: finder.state(),
   addressFocus,
+  historyAsked,
   problem: problems.get(store.activeId ?? '') ?? null,
   devices: devicesOpen,
   sidebar: sidebarShown,
@@ -551,11 +582,12 @@ const recordable = (id: string): boolean => store.get(id)?.owner === null && (ag
 
 /** A visit has no title yet: until the page gives one, Chromium makes it from the address. */
 function recordVisit(id: string, raw: string, index: number, replaces?: string): void {
+  reloading.delete(id)
   const tab = store.get(id)
   const url = historyUrl(raw)
   if (!tab || url === null || !recordable(id)) return void visited.delete(id)
   visited.set(id, { url, raw, index })
-  visits = addVisit(visits, { url, title: '', profileId: tab.profileId }, replaces)
+  setVisits(addVisit(visits, { url, title: '', profileId: tab.profileId, at: Date.now() }, replaces))
   historySaver.schedule()
 }
 
@@ -600,6 +632,8 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   if (existing) return existing
   const tab = store.get(id)
   if (!tab) return undefined
+  const again = tab.sleeping ? historyUrl(tab.url) : null
+  if (again !== null) reloading.set(id, again)
   const startPage = tab.owner === null && !popup && !asleep.has(id) && sameUrl(tab.url, NEW_TAB_URL)
   const ready = startPage ? spare.take(tab.profileId) : null
   const view =
@@ -617,7 +651,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     const tab = store.get(id)
     const url = visited.get(id)?.url
     if (explicitSet === false || !tab || !url || historyUrl(wc.getURL()) !== url || !recordable(id)) return
-    visits = nameVisit(visits, tab.profileId, url, title)
+    setVisits(nameVisit(visits, tab.profileId, url, title))
     historySaver.schedule()
   }
   wc.on('page-title-updated', (_e, title, explicitSet) => named(title, explicitSet))
@@ -655,7 +689,10 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
       errorPages.set(id, historyUrl(url) ?? '')
     } else {
       errorPages.delete(id)
-      recordVisit(id, url, history.getActiveIndex())
+      const address = historyUrl(url)
+      // Kept in `visited` all the same, so a late title and a move inside the page work as usual.
+      if (address !== null && reloading.get(id) === address) visited.set(id, { url: address, raw: url, index: history.getActiveIndex() })
+      else recordVisit(id, url, history.getActiveIndex())
     }
     // A repo label belongs to one port, so a move to another port drops it.
     const moved = localPort(store.get(id)?.url ?? '') !== localPort(url)
@@ -805,6 +842,7 @@ function forgetTab(id: string): void {
   replaced.delete(id)
   problems.delete(id)
   visited.delete(id)
+  reloading.delete(id)
   errorPages.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
@@ -1205,16 +1243,20 @@ async function confirmDelete(message: string, detail: string): Promise<boolean> 
 }
 
 async function clearHistory(): Promise<void> {
-  if (!(await confirmDelete('Clear the history?', 'The visited pages of all spaces are removed.'))) return
-  const kept = visits
-  visits = []
-  try {
-    writeHistoryNow()
-  } catch (error) {
-    visits = kept
-    historySaver.schedule()
-    notify(`Could not clear the history: ${(error as Error).message}`)
+  if (await confirmDelete('Clear the history?', 'The visited pages of all spaces are removed.')) removeVisits(() => true, true)
+}
+
+/** Shows the History view. The sidebar comes back if it is hidden, and takes the keyboard. */
+function showHistory(): void {
+  historyAsked++
+  if (!sidebarShown) setSidebar(true)
+  // The Devices list takes the place of the other sidebar views.
+  if (devicesOpen) {
+    devicesOpen = false
+    refresh(false)
   }
+  win.webContents.focus()
+  emit()
 }
 
 /** Deleting a space removes its tabs and history and wipes its logins and cookies, so it asks first. */
@@ -1228,10 +1270,10 @@ async function deleteSpace(id: string): Promise<void> {
   if (!ids) return
   ids.forEach(forgetTab)
   spare.drop(id)
-  visits = visits.filter((visit) => visit.profileId !== id)
+  setVisits(visits.filter((visit) => visit.profileId !== id))
   // Before saveSpaces, so a crash between the two leaves no history of a space that is gone.
   try {
-    writeHistoryNow()
+    writeHistoryNow(true)
   } catch (error) {
     historyError(error)
     historySaver.schedule()
@@ -1450,6 +1492,15 @@ function wireIpc(): void {
   wireSpacesIpc()
   wireBookmarksIpc()
   wirePaletteIpc()
+  wireHistoryView({
+    win: () => win,
+    fromChrome,
+    onChrome,
+    visits: () => visits,
+    remove: removeVisits,
+    confirm: confirmDelete,
+    spaceName: (id) => store.snapshot().profiles.find((profile) => profile.id === id)?.name
+  })
   ipcMain.handle('state', (e) => (fromChrome(e) ? appState() : null))
   onChrome('recording:toggle', toggleRecording)
   onChrome('toast:dismiss', (id) => {
@@ -1590,6 +1641,8 @@ function wireIpc(): void {
       replaced.set(id, replaced.get(id) ?? before)
       store.update(id, localPort(before) === localPort(url) ? { url } : { url, source: null })
     }
+    // The user asked for this address, also when it is the one a woken tab loads.
+    reloading.delete(id)
     void wc?.loadURL(url).catch(() => undefined)
     showActive()
   })
@@ -1716,6 +1769,7 @@ function buildMenu(): void {
             click: () => goToTab(n)
           })),
           { type: 'separator' },
+          { label: 'Show History', accelerator: 'CmdOrCtrl+Y', click: showHistory },
           { label: 'Clear History...', click: () => void clearHistory() }
         ]
       },

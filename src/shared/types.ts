@@ -1,5 +1,6 @@
 import type { ActivityEntry } from './activity'
 import type { Bookmark } from './bookmarks'
+import type { HistoryPage } from './history'
 import type { Look } from './look'
 import type { Mention } from './mentions'
 import type { RecipeRun } from './recipes'
@@ -102,6 +103,8 @@ export type AppState = TabState & {
   problem: Problem | null
   /** Goes up on each Cmd+L, which puts the keyboard in the address field. */
   addressFocus: number
+  /** Goes up on each Cmd+Y, which shows the History view. */
+  historyAsked: number
   /** The Devices panel is open. It fills the page area, like Home. */
   devices: boolean
   /** False when the user hid the sidebar. The page area then takes the whole window width. */
@@ -209,6 +212,13 @@ export type SnowyApi = {
   bookmarkFolderRemove(folder: string[]): void
   /** Runs when the saved bookmarks changed. */
   onBookmarks(cb: () => void): () => void
+  /** The newest `limit` visited pages of one space that match the query. */
+  historyList(profileId: string, query: string, limit: number): Promise<HistoryPage>
+  historyRemove(profileId: string, url: string): void
+  /** Opens the menu that clears a part of the history of one space, or all of it. */
+  historyClearMenu(profileId: string): void
+  /** Runs when the history changed. */
+  onHistory(cb: () => void): () => void
   /** Starts a native drag of a file, so a page can take it. Call it from the row's dragstart. */
   filesDrag(path: string): void
   /** Starts recording the active tab, or stops the recording that runs. */

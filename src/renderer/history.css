@@ -1,0 +1,18 @@
+.history-day { margin: 10px 6px 4px; font-size: inherit; font-weight: 600; }
+.history-day:first-child { margin-top: 2px; }
+/* A long list draws only the rows on screen. */
+.history-row { display: flex; align-items: center; border-radius: 6px; content-visibility: auto; contain-intrinsic-block-size: auto 42px; }
+.history-row:hover, .history-row:focus-within { background: rgba(255, 255, 255, 0.06); }
+.history-page { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; flex: 1; min-width: 0; padding: 4px 6px; border-radius: 6px; text-align: left; }
+.history-page svg { color: var(--dim); }
+.history-page .title, .history-page .site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-page .title { grid-column: 2 / 4; }
+.history-page .site, .history-page time { color: var(--dim); font-size: 11.5px; }
+.history-page .site { grid-column: 2; }
+.history-page time { grid-column: 3; white-space: nowrap; }
+/* The row cuts off what it does not contain, so the focus ring goes inside. */
+.history-row button:focus-visible { outline-offset: -2px; }
+/* The width goes to the page until the pointer or the keyboard is on the row. */
+.history-row .delete { flex: none; width: 0; opacity: 0; overflow: hidden; }
+.history-row:hover .delete, .history-row:focus-within .delete { width: 26px; opacity: 1; }
+.history-row .delete:hover { color: #e0836a; }

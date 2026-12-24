@@ -1851,7 +1851,7 @@ describe('history', () => {
     expect(onDisk()[0]?.title).toBe('')
     title(page, 'Page B')
     recorded()
-    expect(onDisk()).toEqual([{ url: B, title: 'Page B', profileId: 'personal' }])
+    expect(onDisk()).toEqual([{ url: B, title: 'Page B', profileId: 'personal', at: expect.any(Number) }])
   })
 
   it('keeps the title of a page on the next visit, when Chromium has only the address for it', async () => {
@@ -2028,6 +2028,164 @@ describe('history', () => {
     await clear()
     expect(notices().at(-1)[1]).toContain('Could not clear the history')
     expect(found('.com')).toEqual([B])
+  })
+
+  describe('a tab that loads its page again', () => {
+    const then = new Date(2026, 4, 10, 8, 0).getTime()
+    const times = () => {
+      recorded()
+      return onDisk().map((entry: { url: string; at?: number }) => [entry.url, entry.at])
+    }
+    /** Tab a was restored behind tab b, and the user opens it at noon. */
+    async function restarted(...history: object[]) {
+      vi.setSystemTime(new Date(2026, 4, 10, 12, 0))
+      put('history.json', { version: 1, history })
+      putTabs(saved('a', A), saved('b', B))
+      await start()
+      ipc('activate', 'a')
+      return viewOn(A).webContents
+    }
+
+    it('keeps the old time after a restart, also on a second load', async () => {
+      const page = await restarted({ ...visit(A), at: then })
+      go(page, A)
+      go(page, A)
+      title(page, 'Page A')
+      expect(times()).toEqual([[A, then]])
+      expect(onDisk()[0]?.title).toBe('Page A')
+    })
+
+    it('does not bring back a page that is not in the history', async () => {
+      const page = await restarted()
+      go(page, A)
+      expect(times()).toEqual([])
+    })
+
+    it('records the address again once the user went to it', async () => {
+      const page = await restarted({ ...visit(A), at: then })
+      go(page, A)
+      go(page, C)
+      go(page, A)
+      expect(times()[0]![1]).toBeGreaterThan(then)
+    })
+
+    it('records an address that the user enters while the page loads', async () => {
+      const page = await restarted({ ...visit(A), at: then })
+      ipc('navigate', 'a', A)
+      go(page, A)
+      expect(times()[0]![1]).toBeGreaterThan(then)
+    })
+
+    it('keeps the old time when a sleeping tab wakes', async () => {
+      const page = await restarted()
+      go(page, C)
+      const before = times()
+      ipc('activate', 'b')
+      vi.advanceTimersByTime(11 * 60_000)
+      expect(state().tabs[0]!.sleeping).toBe(true)
+      ipc('activate', 'a')
+      await settle()
+      go(fake.views.at(-1).webContents, C)
+      expect(times()).toEqual(before)
+    })
+  })
+
+  describe('view', () => {
+    const list = (limit = 100, query = '', sender?: unknown) =>
+      fake.ipc.get('history:list')!({ sender: sender ?? main().webContents }, 'personal', query, limit)
+    const urls = (): string[] => list().visits.map((entry: { url: string }) => entry.url)
+    const changes = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'history:changed').length
+    /** Picks a range in the menu of the view, and answers its question. */
+    const clearRange = async (label: string, response = 1) => {
+      fake.response = response
+      ipc('history:clear-menu', 'personal')
+      fake.menus.at(-1).find((item: any) => item.label === label).click()
+      await settle()
+    }
+    const at = (url: string, when: Date, profileId = 'personal') => ({ ...visit(url, profileId), at: when.getTime() })
+    const D = 'https://d.com/'
+
+    /** Noon, with a page of ten minutes ago, one of this morning, one of last night and one with no time. */
+    async function atNoon() {
+      vi.setSystemTime(new Date(2026, 4, 10, 12, 0))
+      putHistory(
+        at(B, new Date(2026, 4, 10, 11, 50)),
+        at(C, new Date(2026, 4, 10, 8, 0)),
+        at(D, new Date(2026, 4, 9, 23, 0)),
+        visit(`${D}old`),
+        at(`${B}work`, new Date(2026, 4, 10, 11, 59), 'work')
+      )
+      return shown()
+    }
+
+    it('gives the window a page of one space, and nothing to any other sender', async () => {
+      await atNoon()
+      expect(list(2)).toMatchObject({ visits: [{ url: B }, { url: C }], more: true })
+      expect(list(4).more).toBe(false)
+      expect(list(100, 'c.com').visits).toMatchObject([{ url: C }])
+      expect(list(100, '', viewOn(A).webContents)).toEqual({ visits: [], more: false })
+      expect(list(-1)).toEqual({ visits: [], more: false })
+      expect(JSON.stringify(state())).not.toContain('b.com/work')
+    })
+
+    it('says that the history changed when the user visits a page, and not for a page of an agent', async () => {
+      const page = await shown()
+      go(page, B)
+      vi.advanceTimersByTime(100)
+      expect(changes()).toBeGreaterThan(0)
+      const before = changes()
+      server.shared.set('a', ['bot'])
+      go(page, C)
+      vi.advanceTimersByTime(100)
+      expect(changes()).toBe(before)
+      expect(urls()).toEqual([B])
+    })
+
+    it('removes one page of one space from the file at once, and keeps the file that was set aside', async () => {
+      await atNoon()
+      put('history.json.bad', 'old')
+      ipc('history:remove', 'personal', C)
+      expect(onDisk().map((entry) => entry.url)).toEqual([B, D, `${D}old`, `${B}work`])
+      expect(readFileSync(file('history.json.bad'), 'utf8')).toBe('old')
+      expect(urls()).toEqual([B, D, `${D}old`])
+    })
+
+    it('keeps the page and says so when the removal cannot be written', async () => {
+      await atNoon()
+      mkdirSync(file('history.json.tmp'))
+      ipc('history:remove', 'personal', C)
+      expect(notices().at(-1)[1]).toContain('Could not clear the history')
+      expect(urls()).toContain(C)
+    })
+
+    it.each([
+      ['Last hour in this space...', [C, D, `${D}old`]],
+      ['Today in this space...', [D, `${D}old`]],
+      ['All history of this space...', []]
+    ])('%s removes that time from this space only', async (label, left) => {
+      await atNoon()
+      put('history.json.bad', 'old')
+      await clearRange(label)
+      expect(existsSync(file('history.json.bad'))).toBe(true)
+      expect(urls()).toEqual(left)
+      expect(onDisk().map((entry) => entry.url)).toEqual([...left, `${B}work`])
+      expect(fake.boxes.at(-1).detail).toContain('Other spaces keep their history')
+    })
+
+    it('removes nothing when the question is cancelled', async () => {
+      await atNoon()
+      await clearRange('All history of this space...', 0)
+      expect(urls()).toEqual([B, C, D, `${D}old`])
+    })
+
+    it('shows with Cmd+Y, and brings back a hidden sidebar in place of the Devices list', async () => {
+      await shown()
+      ipc('sidebar', false)
+      ipc('devices-open', true)
+      menuItem('Go', 'Show History').click()
+      expect(menuItem('Go', 'Show History').accelerator).toBe('CmdOrCtrl+Y')
+      expect(state()).toMatchObject({ historyAsked: 1, sidebar: true, devices: false })
+    })
   })
 })
 

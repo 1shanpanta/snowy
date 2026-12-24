@@ -71,6 +71,10 @@ A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
 - An empty pop-up, a `blob:` page and a form with data keep the page Chromium made for them, so the opener can fill it and talk to it. Such a blank or `blob:` tab never sleeps and is not saved, because nothing can load it again.
 - A mail or phone link asks before another app opens.
 
+## History
+
+Main keeps at most 5000 visits, one for each address in a space. The History view asks for the newest 100 of one space, and for 100 more at the end of the list. The visits are not part of `AppState`, and no agent tool reads them. A removal writes `history.json` at once. `history.json.bad` goes only when all history is cleared or a space is deleted. A tab that loads again after sleep or a restart keeps the time of its visit.
+
 ## Spare start page
 
 Main loads one start page before the user asks for a new tab (`spare-tab.ts`). The next new tab in the space in front takes that page, so it does not wait for the site.
