@@ -150,12 +150,13 @@ export class SiteInfo {
    * public suffix such as `.co.uk`, so a domain above the host is never wider than one owner.
    */
   private async deleteData(session: Session, profileId: string, address: string): Promise<void> {
-    const { hostname, origin } = new URL(address)
+    const { hostname, origin, port } = new URL(address)
     const host = shortHost(hostname)
     try {
       const shared = new Set((await cookiesOf(session, hostname)).flatMap(({ domain = '' }) => (domain.startsWith('.') && domain !== `.${hostname}` ? [domain.slice(1)] : [])))
       const wider = shared.size ? ` Some cookies belong to all of ${[...shared].join(' and ')}, so you can be signed out of other addresses there.` : ''
-      const detail = `This removes the cookies that ${host} receives and the data it saved, in the space "${this.deps.spaceName(profileId)}" only.${wider}`
+      const ports = port ? ` Cookies do not keep ports apart, so this removes them for every port of ${host}.` : ''
+      const detail = `This removes the cookies that ${host} receives and the data it saved, in the space "${this.deps.spaceName(profileId)}" only.${ports}${wider}`
       if (!(await this.deps.confirmDelete(`Delete cookies and data of ${host}?`, detail))) return
       // Cookies are left out: Chromium does not limit them to the origin here.
       await session.clearStorageData({ origin, storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'serviceworkers', 'cachestorage'] })

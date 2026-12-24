@@ -1674,6 +1674,18 @@ describe('the site in the address field', () => {
     expect(loads.map((spy) => spy.mock.calls)).toEqual([[], [[`${A}two`]]])
   })
 
+  it.each([
+    ['http://localhost:3000/', true],
+    ['https://a.com/', false]
+  ])('says that a delete on %s covers every port only when the address has one', async (url, ported) => {
+    await userPage(url)
+    fake.response = 0
+    deleteItem().click()
+    await settle()
+    expect(fake.boxes[0].detail.includes('every port of localhost')).toBe(ported)
+    expect(fake.boxes[0].detail.includes('port')).toBe(ported)
+  })
+
   it('deletes nothing after Cancel', async () => {
     const page = await userPage()
     page.session.jar.push({ name: 'sid', domain: 'a.com', path: '/' })
