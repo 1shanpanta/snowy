@@ -15,6 +15,7 @@ export default defineConfig({
           prompt: 'src/preload/prompt.ts',
           overlay: 'src/preload/overlay.ts',
           palette: 'src/preload/palette.ts',
+          suggestions: 'src/preload/suggestions.ts',
           'agent-page': 'src/preload/agent-page.ts',
           recorder: 'src/preload/recorder.ts'
         }
@@ -32,6 +33,7 @@ export default defineConfig({
           prompt: 'src/renderer/prompt.html',
           overlay: 'src/renderer/overlay.html',
           palette: 'src/renderer/palette.html',
+          suggestions: 'src/renderer/suggestions.html',
           video: 'src/renderer/video.html',
           recorder: 'src/renderer/recorder.html'
         }

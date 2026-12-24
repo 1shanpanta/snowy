@@ -11,6 +11,7 @@ snowy is an Electron app. One main process owns all state. Small renderer window
 | Page views | one `WebContentsView` per tab | Show web pages. They have a sandbox and no preload, so a page cannot reach app IPC. An agent tab has one small preload, `agent-page.ts`. It turns off `window.print()` and gives the page nothing. |
 | Cards | `prompt.html` | Floating windows that ask the user to allow something. |
 | Command bar | `palette.html` | A small floating window for Cmd+K. |
+| Address suggestions | `suggestions.html` | The list under the address field. It cannot take focus, so the keyboard stays in the field. One window is kept, and it gets its lines by message. |
 | Pointer overlay | `overlay.html` | A click-through window that draws the agent cursor over the page. |
 | `snowy` command | `src/cli` | A thin client of the agent server. Also serves stdio MCP (`src/mcp`). |
 
@@ -189,7 +190,7 @@ A copy gets the cookie, local storage and IndexedDB files of the first space. Ea
 
 ## History
 
-Main keeps the pages the user visited in `history.json`, and Cmd+K searches those of the space in front. A page is not recorded in an agent tab, or while an agent can use the tab. `historyUrl` in `shared/history.ts` keeps only http and https addresses, and drops one that holds a token or a return from a sign-in. No agent tool gives the history. Deleting a space removes its pages, and Go, Clear History removes all of them.
+Main keeps the pages the user visited in `history.json`, and Cmd+K and the address field search those of the space in front. A page is not recorded in an agent tab, or while an agent can use the tab. `historyUrl` in `shared/history.ts` keeps only http and https addresses, and drops one that holds a token or a return from a sign-in. No agent tool gives the history. Deleting a space removes its pages, and Go, Clear History removes all of them.
 
 ## Links from other apps
 
@@ -240,7 +241,7 @@ Record Tab (Cmd+Option+R) saves the active tab to `Recordings` in the downloads 
 
 ## Build
 
-`electron-vite` builds three targets. The main target has two entries: the app and the `snowy` command. The preload target has six entries: window, prompt, overlay, palette, recorder and agent page. The renderer target has six: window, prompt, overlay, palette, video and recorder.
+`electron-vite` builds three targets. The main target has two entries: the app and the `snowy` command. The preload target has seven entries: window, prompt, overlay, palette, suggestions, recorder and agent page. The renderer target has seven: window, prompt, overlay, palette, suggestions, video and recorder.
 
 `pnpm package` runs `electron-builder` and makes an unsigned arm64 dmg and zip in `dist/`. The `snowy` command in the package is at `Contents/Resources/app.asar/out/main/snowy.js`. File, Install snowy Command writes a shim to `~/.local/bin/snowy`. The shim runs the app's own Electron as Node, so the user needs no Node.
 

@@ -37,6 +37,7 @@ flowchart LR
 | **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. Drag a tab to change the order. Cmd+1 to Cmd+9 and Ctrl+Tab go through the tabs of the space. Ctrl+Cmd+S hides the sidebar, and the page takes the whole width. |
 | **Wallpaper and colors** | Pick one of six wallpapers or your own picture. The colors come from the picture, or from Nord, Catppuccin, Tokyo Night, Gruvbox, Rosé Pine, Everforest or Dracula. |
 | **Command bar** | Cmd+K to search, open a tab, go back to a page you visited in this space, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. Go, Clear History removes the visited pages. |
+| **Address suggestions** | As you type in the address field or on Home, a list offers the open tabs, bookmarks and visited pages of the space. Arrows pick a line, Enter opens it, Cmd+click opens it in a new tab, Esc closes the list. |
 | **Find in page** | Cmd+F searches the page. Enter or Cmd+G goes to the next match, and Shift goes back. |
 | **Default browser** | snowy, Set as Default Browser. Links and HTML files from other apps then open in the space in front. Only the packaged app can do it. |
 | **Print** | Cmd+P prints the page. To get a PDF, choose Save as PDF in the print window. |

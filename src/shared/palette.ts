@@ -83,14 +83,15 @@ export function buildResults(
   tabs: PaletteTab[],
   available: CommandName[],
   bookmarks: Bookmark[] = [],
-  history: Visit[] = []
+  history: Visit[] = [],
+  bangs = true
 ): PaletteItem[] {
   // `bookmarks` and `history` are the matches main found for this query. An empty query lists none.
   const q = query.trim()
   const items: PaletteItem[] = []
 
   if (q) {
-    const bang = expandBang(q)
+    const bang = bangs ? expandBang(q) : null
     if (bang) {
       items.push({
         id: 'typed',

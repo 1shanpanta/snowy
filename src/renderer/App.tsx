@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import {
   ArrowLeft,
   ArrowRight,
@@ -44,6 +45,7 @@ import LookPanel from './LookPanel'
 import RecordButton from './RecordButton'
 import { getSnapshot, subscribe } from './state'
 import Toast from './Toast'
+import { useSuggestions } from './useSuggestions'
 import Wallpaper from './Wallpaper'
 
 export default function App() {
@@ -391,16 +393,63 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   const closedCount = state.closedCount[profileId] ?? 0
   const filePath = active ? localPath(active.url) : null
 
+  // Esc, or a click in the page, closes the list. The next keystroke opens it again.
+  const [dismissed, setDismissed] = useState(false)
+  const covered = state.home || state.devices
+  const list = useSuggestions(
+    typing && !dismissed && !state.find && state.inspect.phase === 'off' ? draft : '',
+    // No line for the tab the user already looks at.
+    state.tabs.filter((tab) => tab.profileId === profileId && (covered || tab.id !== state.activeTabId))
+  )
+
+  const groupId = state.groups.find((g) => g.profileId === profileId)?.id ?? ''
   const go = (text: string) => {
     setTyping(false)
     if (active) window.snowy.navigate(active.id, text)
-    else window.snowy.open(text, profileId, state.groups.find((g) => g.profileId === profileId)?.id ?? '', false)
+    else window.snowy.open(text, profileId, groupId, false)
   }
+  // The shown address of a file tab is its plain path, so an unchanged one loads the tab's own URL.
+  const entered = () => (active && draft === shownAddress(active) ? active.url : draft)
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    // The shown address of a file tab is its plain path, so an unchanged one loads the tab's own URL.
-    go(active && draft === shownAddress(active) ? active.url : draft)
+    go(entered())
   }
+  const take = (index: number, newTab: boolean) => {
+    const action = list.items[index]?.action
+    if (!action || action.type === 'command') return
+    setTyping(false)
+    if (action.type === 'activate') {
+      setDraft(shownAddress(active))
+      return window.snowy.activate(action.tabId)
+    }
+    const input = index === 0 ? entered() : action.input
+    if (newTab) return window.snowy.open(input, profileId, groupId, false)
+    if (index > 0) setDraft(input)
+    go(input)
+  }
+  useEffect(() =>
+    window.snowy.onSuggestion((event) => {
+      if (event.type === 'hover') list.select(event.index)
+      else if (event.type === 'pick') take(event.index, event.newTab)
+      else setDismissed(true)
+    })
+  )
+
+  // The list is a window of its own, so it gets the place of the field and follows its width.
+  const drawn = JSON.stringify([list.rows, list.pick])
+  useLayoutEffect(() => {
+    const field = address.current
+    if (!field || list.rows.length === 0) return window.snowy.hideSuggestions()
+    const show = () => {
+      const { left, bottom, width } = field.getBoundingClientRect()
+      window.snowy.showSuggestions(list.rows, list.pick, { x: left, y: bottom + 4, width })
+    }
+    show()
+    const observer = new ResizeObserver(show)
+    observer.observe(field)
+    return () => observer.disconnect()
+    // `drawn` stands for the rows and the mark.
+  }, [drawn])
 
   return (
     <header className="toolbar tile">
@@ -431,15 +480,31 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
             onChange={(e) => {
               setDraft(e.target.value)
               setTyping(true)
+              setDismissed(false)
+              list.select(0)
             }}
             onFocus={(e) => e.target.select()}
             // Once the user leaves the field, the next page must show its own address.
             onBlur={() => setTyping(false)}
             onKeyDown={(e) => {
-              // Enter searches Perplexity. Shift+Enter searches Google.
-              if (e.key !== 'Enter' || !e.shiftKey || composing(e)) return
+              if (composing(e)) return
+              const open = list.items.length > 0
+              // Enter searches Perplexity. Shift+Enter searches Google. On the first line the form submits.
+              if (e.key === 'Enter' && e.shiftKey) go(googleSearch(draft))
+              else if (e.key === 'Enter' && list.pick > 0) take(list.pick, e.metaKey)
+              else if (open && e.key === 'ArrowDown') list.step(1)
+              else if (open && e.key === 'ArrowUp') list.step(-1)
+              else if (open && e.key === 'Escape') setDismissed(true)
+              else if (e.key === 'Escape') {
+                const field = e.currentTarget
+                // Now, so the address is in the field before it is selected.
+                flushSync(() => {
+                  setDraft(shownAddress(active))
+                  setTyping(false)
+                })
+                field.select()
+              } else return
               e.preventDefault()
-              go(googleSearch(draft))
             }}
           />
         </form>

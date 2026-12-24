@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { appState, byClass, byText, event, findAll, mount, propsOf, tab, type FakeNode } from './test-dom'
+import type { PaletteMatches } from '../shared/palette'
+import type { SuggestionEvent, SuggestionRow } from '../shared/suggestions'
 import type { AppState } from '../shared/types'
 
 const navigate = vi.fn()
@@ -9,6 +11,12 @@ const focusPage = vi.fn()
 const findStep = vi.fn()
 const closeFind = vi.fn()
 const moveTab = vi.fn()
+const open = vi.fn()
+const activate = vi.fn()
+const showSuggestions = vi.fn()
+const hideSuggestions = vi.fn()
+const suggest = vi.fn<() => Promise<PaletteMatches>>()
+let fromList: (event: SuggestionEvent) => void
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -18,7 +26,9 @@ async function openApp(state: AppState) {
   Object.assign(window, {
     snowy: {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
-      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab,
+      open, activate, suggest, showSuggestions, hideSuggestions,
+      onSuggestion: (cb: typeof fromList) => ((fromList = cb), () => undefined)
     },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
@@ -30,7 +40,10 @@ async function openApp(state: AppState) {
 const addressForm = (root: FakeNode) => byClass(root, 'address')[0]!
 const addressInput = (root: FakeNode) => findAll(addressForm(root), (n) => n.nodeName === 'INPUT')[0]!
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  suggest.mockResolvedValue({ bookmarks: [], history: [] })
+})
 
 describe('address bar', () => {
   const type = (text: string) => event({ target: { value: text } })
@@ -76,6 +89,130 @@ describe('address bar', () => {
     expect(propsOf(addressInput(page.container)).value).toBe('/tmp/notes/plan #1.html')
     await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
     expect(navigate).toHaveBeenCalledWith('t1', url)
+  })
+})
+
+describe('the list under the address field', () => {
+  const type = (page: Awaited<ReturnType<typeof openApp>>, text: string) =>
+    page.act(() => propsOf(addressInput(page.container)).onChange(event({ target: { value: text } })))
+  const key = async (page: Awaited<ReturnType<typeof openApp>>, key: string, extra: object = {}) => {
+    const pressed = event({ key, shiftKey: false, metaKey: false, currentTarget: { select() {} }, preventDefault: vi.fn(), ...extra })
+    await page.act(() => propsOf(addressInput(page.container)).onKeyDown(pressed))
+    return pressed
+  }
+  /** What the list window shows now: the labels, with the marked one in brackets. */
+  const listed = (): string[] => {
+    const [rows, selected] = (showSuggestions.mock.lastCall ?? [[], 0]) as [SuggestionRow[], number]
+    return hideSuggestions.mock.invocationCallOrder.at(-1)! > (showSuggestions.mock.invocationCallOrder.at(-1) ?? 0)
+      ? []
+      : rows.map((row, index) => (index === selected ? `[${row.label}]` : row.label))
+  }
+  const openWithMatches = async () => {
+    suggest.mockResolvedValue({
+      bookmarks: [{ title: 'Docs guide', url: 'https://docs.example/guide', folder: [] }],
+      history: [{ title: 'Docs changelog', url: 'https://docs.example/changes', profileId: 'personal' }]
+    })
+    return openApp(
+      appState({
+        tabs: [
+          tab({ title: 'Docs home' }),
+          tab({ id: 't2', title: 'Docs search', url: 'https://docs.example/search' }),
+          tab({ id: 'w', title: 'Docs at work', profileId: 'work' })
+        ]
+      })
+    )
+  }
+
+  it('lists what Enter does first, then tabs of the space but not this one, bookmarks and visited pages', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    expect(listed()).toEqual(['[Search for "docs"]', 'Docs search', 'Docs guide', 'Docs changelog'])
+  })
+
+  it('leaves Enter on the first line to the form, so a bang stays what it was', async () => {
+    const page = await openWithMatches()
+    await type(page, '!gh docs')
+    expect(listed()[0]).toBe('[Search for "!gh docs"]')
+    expect((await key(page, 'Enter')).preventDefault).not.toHaveBeenCalled()
+    await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
+    expect(navigate).toHaveBeenCalledWith('t1', '!gh docs')
+  })
+
+  it('moves with the arrows, round both ends, and Enter switches to the marked tab', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    await key(page, 'ArrowUp')
+    expect(listed()[3]).toBe('[Docs changelog]')
+    await key(page, 'ArrowDown')
+    await key(page, 'ArrowDown')
+    await key(page, 'Enter')
+    expect(activate).toHaveBeenCalledWith('t2')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(listed()).toEqual([])
+  })
+
+  it('opens a marked page in this tab, and Cmd+click in a new one', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    await key(page, 'ArrowDown')
+    await key(page, 'ArrowDown')
+    await key(page, 'Enter')
+    expect(navigate).toHaveBeenCalledWith('t1', 'https://docs.example/guide')
+    expect(propsOf(addressInput(page.container)).value).toBe('https://docs.example/guide')
+    await type(page, 'docs')
+    await page.act(() => fromList({ type: 'pick', index: 3, newTab: true }))
+    expect(open).toHaveBeenCalledWith('https://docs.example/changes', 'personal', 'personal-main', false)
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the mark of the pointer, and Shift+Enter still searches Google for the typed text', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    await page.act(() => fromList({ type: 'hover', index: 2 }))
+    expect(listed()[2]).toBe('[Docs guide]')
+    await key(page, 'Enter', { shiftKey: true })
+    expect(navigate).toHaveBeenCalledWith('t1', 'https://www.google.com/search?q=docs')
+  })
+
+  it('Esc closes the list, and Esc again puts the address back', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    await key(page, 'Escape')
+    expect(listed()).toEqual([])
+    expect(propsOf(addressInput(page.container)).value).toBe('docs')
+    await key(page, 'Escape')
+    expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/')
+  })
+
+  it.each([
+    ['the field loses the keyboard', (page: Awaited<ReturnType<typeof openApp>>) => page.act(() => propsOf(addressInput(page.container)).onBlur(event()))],
+    ['main closes it', (page: Awaited<ReturnType<typeof openApp>>) => page.act(() => fromList({ type: 'closed' }))],
+    ['another tab comes to the front', (page: Awaited<ReturnType<typeof openApp>>) => page.act(() => publish(appState({ activeTabId: 't2', tabs: [tab({ id: 't2' })] })))]
+  ])('closes when %s', async (_name, close) => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    expect(listed()).not.toEqual([])
+    await close(page)
+    expect(listed()).toEqual([])
+  })
+
+  it('is closed for an address that snowy does not open, so Enter cannot open something else', async () => {
+    const page = await openWithMatches()
+    await type(page, 'javascript:docs')
+    expect(listed()).toEqual([])
+  })
+
+  it('is under the search field of Home too, where a line opens a new tab', async () => {
+    suggest.mockResolvedValue({ bookmarks: [{ title: 'Docs guide', url: 'https://docs.example/guide', folder: [] }], history: [] })
+    const page = await openApp(appState({ home: true }))
+    const field = () => findAll(byClass(page.container, 'home-search')[0]!, (n) => n.nodeName === 'INPUT')[0]!
+    await page.act(() => propsOf(field()).onChange(event({ target: { value: 'docs' } })))
+    const rows = () => findAll(byClass(page.container, 'home-search')[0]!, (n) => n.nodeName === 'LI')
+    expect(rows().map((row) => row.textContent)).toEqual(['Search for "docs"Search', 'Docs guideBookmark'])
+    await page.act(() => propsOf(rows()[1]!).onClick(event({ metaKey: false })))
+    expect(open).toHaveBeenCalledWith('https://docs.example/guide', 'personal', 'personal-main', false)
+    await page.act(() => propsOf(field()).onBlur(event()))
+    expect(rows()).toEqual([])
   })
 })
 
