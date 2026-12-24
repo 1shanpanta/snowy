@@ -50,19 +50,22 @@ export function httpUrl(input: string): string | null {
   }
 }
 
-/** Two URLs count as the same page when only the hash, a trailing slash or a leading www differs. */
-export function sameUrl(a: string, b: string): boolean {
-  const norm = (value: string) => {
-    try {
-      const url = new URL(value)
-      url.hash = ''
-      url.hostname = url.hostname.replace(/^www\./, '')
-      // Only the path: a slash at the end of a query value is part of the value.
-      url.pathname = url.pathname.replace(/\/$/, '')
-      return url.href
-    } catch {
-      return value
-    }
+/** One text for all the addresses that sameUrl counts as the same page. */
+export function pageKey(value: string): string {
+  try {
+    const url = new URL(value)
+    url.hash = ''
+    url.hostname = url.hostname.replace(/^www\./, '')
+    // Only the path: a slash at the end of a query value is part of the value.
+    url.pathname = url.pathname.replace(/\/$/, '')
+    return url.href
+  } catch {
+    return value
   }
-  return norm(a) === norm(b)
 }
+
+/** Two URLs count as the same page when only the hash, a trailing slash or a leading www differs. */
+export const sameUrl = (a: string, b: string): boolean => pageKey(a) === pageKey(b)
+
+/** A hash that names a page, such as #/inbox. sameUrl drops every hash, so this keeps two routes apart. */
+export const hashRoute = (url: string): string => /#[!/].*/.exec(url)?.[0] ?? ''

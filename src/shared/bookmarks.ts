@@ -25,6 +25,18 @@ function clean(title: unknown, url: unknown, folder: string[]): Bookmark | null 
   return { title: name || parsed.hostname, url: parsed.href, folder: folder.slice(0, MAX_DEPTH) }
 }
 
+/** The address without a name and a password. */
+export function withoutLogin(url: string): string {
+  if (!URL.canParse(url)) return url
+  const parsed = new URL(url)
+  parsed.username = ''
+  parsed.password = ''
+  return parsed.href
+}
+
+/** The page the user is on, as a bookmark at the top level. Null when it is not a web page. It never keeps a password. */
+export const pageBookmark = (title: string, url: string): Bookmark | null => clean(title, withoutLogin(url), [])
+
 const CHROMIUM_ROOTS: Record<string, string> = {
   bookmark_bar: 'Bookmarks bar',
   other: 'Other bookmarks',

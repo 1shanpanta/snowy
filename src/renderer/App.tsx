@@ -18,6 +18,7 @@ import {
   RotateCw,
   Smartphone,
   Snowflake,
+  Star,
   Trash2,
   Undo2,
   Volume2,
@@ -469,6 +470,17 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
               go(googleSearch(draft))
             }}
           />
+          <button
+            type="button"
+            className="icon star"
+            aria-label="Bookmark this page"
+            title={`${state.bookmarked ? 'Remove bookmark' : 'Bookmark this page'} (Cmd+D)`}
+            aria-pressed={state.bookmarked === true}
+            disabled={state.bookmarked === null}
+            onClick={() => window.snowy.toggleBookmark()}
+          >
+            <Star size={14} fill={state.bookmarked ? 'currentColor' : 'none'} />
+          </button>
         </form>
       ) : (
         <InspectBar inspect={state.inspect} />
