@@ -46,7 +46,7 @@ import { Inspector } from './inspect'
 import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
-import { PageFullScreen } from './page-fullscreen'
+import { exitPage, PageFullScreen } from './page-fullscreen'
 import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
 import { Finder } from './find'
@@ -207,9 +207,7 @@ const mayOpenApp = new WeakMap<Session, (page: string, link: string) => Promise<
 app.on('session-created', (created) => {
   // The user does not see the spare page, so it must not ask for anything either.
   const refused = (wc: WebContents) => spare.holds(wc) || ownerOf(wc) !== null
-  // Focus too: a click of an agent in a shared tab must not pull the window over another app.
-  const fillsScreen = (wc: WebContents) => wc === frontPage() && ownerOf(wc) === null && win.isFocused()
-  mayOpenApp.set(created, guardPermissions(created, { window: () => win, refused, fillsScreen }))
+  mayOpenApp.set(created, guardPermissions(created, { window: () => win, refused }))
   created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
 })
 
@@ -435,6 +433,17 @@ const covered = (): boolean => homeOpen || devicesOpen
 const frontPage = (): WebContents | undefined =>
   covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
 
+/**
+ * Only the page the user looks at may take the window. An agent must never move it: not from its own
+ * tab, and not with a click in a shared one. Without focus, the window would come over another app.
+ */
+function fillsScreen(wc: WebContents): boolean {
+  const id = store.activeId
+  if (!id || wc !== frontPage() || ownerOf(wc) !== null || !win.isFocused()) return false
+  const busy = new Set(agentServer?.agents().filter((agent) => agent.step).map((agent) => agent.client))
+  return !agentServer?.sharedWith(id).some((client) => busy.has(client))
+}
+
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
 function zoomPage(by: number | null): void {
   const wc = frontPage() ?? win.webContents
@@ -642,8 +651,8 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   wc.on('page-title-updated', (_e, title, explicitSet) => named(title, explicitSet))
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
   wc.on('enter-html-full-screen', () => {
-    // The permission handler refuses the others. Checked again, because this moves the window.
-    if (ownerOf(wc) !== null || wc !== frontPage()) return
+    // Refused here and not at the permission: Chromium has told the page yes by then, and it would stay stuck.
+    if (!fillsScreen(wc)) return void exitPage(wc)
     inspector.end()
     finder.end()
     pageFullScreen.enter(wc)

@@ -2211,21 +2211,47 @@ describe('a page in full screen', () => {
     view.webContents.emit('enter-html-full-screen')
     expect(move).not.toHaveBeenCalled()
     expect(view.bounds).toEqual(before)
+    expect(view.webContents.scripts).toEqual([EXIT])
   })
 
-  it('is allowed only for the page in front of a window that has the keyboard', async () => {
-    const { webContents: page } = await watching()
-    const may = (wc: any) => new Promise<boolean>((resolve) => wc.session.request(wc, 'fullscreen', resolve, {}))
-    expect(await may(page)).toBe(true)
+  // Chromium has told the page yes already, so a refusal at the permission leaves its button dead.
+  it('answers yes to the request of every page', async () => {
+    await watching()
+    host().newTab('personal', 'https://c.com/', 'bot')
     main().focused = false
-    expect(await may(page)).toBe(false)
-    main().focused = true
-    ipc('activate', 'b')
-    expect(await may(page)).toBe(false)
-    ipc('activate', host().newTab('personal', 'https://c.com/', 'bot'))
-    expect(await may(viewOn('https://c.com/').webContents)).toBe(false)
     vi.advanceTimersByTime(2000)
-    expect(await may(viewOn(NEW_TAB_URL).webContents)).toBe(false)
+    for (const url of [A, 'https://c.com/', NEW_TAB_URL]) {
+      const wc = viewOn(url).webContents
+      expect(await new Promise((resolve) => wc.session.request(wc, 'fullscreen', resolve, {}))).toBe(true)
+    }
+  })
+
+  it.each([
+    ['the window has no keyboard', () => void (main().focused = false)],
+    [
+      'an agent that has the tab runs a step',
+      () => {
+        server.agents = [agent({ step: 'Clicking' })]
+        server.shared.set('a', ['bot'])
+      }
+    ]
+  ])('takes the page straight out, and keeps the window, when %s', async (_name, arrange) => {
+    const view = await watching()
+    arrange()
+    const move = vi.spyOn(main(), 'setFullScreen')
+    view.webContents.emit('enter-html-full-screen')
+    await settle()
+    expect(move).not.toHaveBeenCalled()
+    expect(view.bounds).toEqual(tile)
+    expect(view.webContents.scripts).toEqual([EXIT])
+  })
+
+  it('takes the window when the agent that has the tab is idle', async () => {
+    const view = await watching()
+    server.agents = [agent({ step: null }), agent({ client: 'other', step: 'Clicking' })]
+    server.shared.set('a', ['bot'])
+    view.webContents.emit('enter-html-full-screen')
+    expect(view.bounds).toEqual(whole)
   })
 
   it('takes the window out only after the page is out', async () => {
