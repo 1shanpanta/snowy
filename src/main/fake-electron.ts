@@ -55,6 +55,51 @@ export function resetFake(fake: FakeElectron, dir: string): void {
   })
 }
 
+/** A download item that a test moves through its states, as Electron does. */
+export class FakeDownload extends EventEmitter {
+  path = ''
+  received = 0
+  total = 0
+  state = 'progressing'
+  paused = false
+  /** Whether Chromium can go on with it after it broke off. */
+  resumable = false
+  cancelled = false
+  constructor(
+    readonly url: string,
+    readonly filename: string
+  ) {
+    super()
+  }
+  getURLChain = () => [this.url]
+  getURL = () => this.url
+  getFilename = () => this.filename
+  setSavePath = (path: string) => void (this.path = path)
+  getReceivedBytes = () => this.received
+  getTotalBytes = () => this.total
+  getState = () => this.state
+  isPaused = () => this.paused
+  canResume = () => this.resumable
+  pause = () => void (this.paused = true)
+  resume = () => {
+    this.paused = false
+    this.state = 'progressing'
+  }
+  cancel = () => {
+    this.cancelled = true
+    this.finish('cancelled')
+  }
+  arrive(received: number, total = this.total): void {
+    this.received = received
+    this.total = total
+    this.emit('updated', {}, this.state)
+  }
+  finish(state: 'completed' | 'cancelled' | 'interrupted'): void {
+    this.state = state
+    this.emit('done', {}, state)
+  }
+}
+
 export function fakeElectron(fake: FakeElectron) {
   let nextId = 1
 
@@ -205,6 +250,8 @@ export function fakeElectron(fake: FakeElectron) {
     getBounds = () => this.getContentBounds()
     bounds: any
     setBounds = (bounds: any) => void (this.bounds = bounds)
+    progress = -1
+    setProgressBar = (progress: number) => void (this.progress = progress)
     vibrancy: string | null = null
     setVibrancy = (type: string | null) => void (this.vibrancy = type)
     setIgnoreMouseEvents = () => undefined

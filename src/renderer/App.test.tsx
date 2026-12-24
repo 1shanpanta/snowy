@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { appState, byClass, byText, event, findAll, mount, propsOf, tab, type FakeNode } from './test-dom'
 import type { AppState } from '../shared/types'
+import type { DownloadEntry } from '../shared/downloads'
 
 const navigate = vi.fn()
 const setSidebar = vi.fn()
@@ -9,6 +10,11 @@ const focusPage = vi.fn()
 const findStep = vi.fn()
 const closeFind = vi.fn()
 const moveTab = vi.fn()
+const setDevices = vi.fn()
+const download = vi.fn()
+const clearDownloads = vi.fn()
+let showDownloads: () => void
+let publishDownloads: (list: DownloadEntry[]) => void
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -18,7 +24,10 @@ async function openApp(state: AppState) {
   Object.assign(window, {
     snowy: {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
-      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab,
+      setDevices, download, clearDownloads, downloads: async () => [],
+      onDownloads: (cb: typeof publishDownloads) => ((publishDownloads = cb), () => undefined),
+      onShowDownloads: (cb: typeof showDownloads) => ((showDownloads = cb), () => undefined)
     },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
@@ -77,6 +86,20 @@ describe('address bar', () => {
     await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
     expect(navigate).toHaveBeenCalledWith('t1', url)
   })
+})
+
+it('shows the downloads button only when there is a download, and the menu opens the list', async () => {
+  const page = await openApp(appState({}))
+  expect(byClass(page.container, 'downloads-button')).toEqual([])
+  const entry = { id: 1, name: 'a.zip', state: 'running' as const, received: 1, total: 4, by: null, canRetry: false }
+  await page.act(() => publishDownloads([entry]))
+  expect(byClass(page.container, 'downloads-button')).toHaveLength(1)
+  expect(byClass(page.container, 'downloads')).toEqual([])
+  await page.act(() => showDownloads())
+  expect(byClass(page.container, 'download')).toHaveLength(1)
+  expect(setDevices).toHaveBeenCalledWith(false)
+  await page.act(() => propsOf(byClass(page.container, 'downloads-button')[0]!).onClick())
+  expect(byClass(page.container, 'downloads')).toEqual([])
 })
 
 it('keeps a half-typed answer while the user looks at a tab', async () => {

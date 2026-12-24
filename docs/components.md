@@ -21,6 +21,7 @@
 | `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
+| `download-list.ts` | The list of downloads and its actions. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
@@ -94,6 +95,7 @@
 | `FindBar.tsx` | The find bar, in the place of the address field. |
 | `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
+| `DownloadsPanel.tsx` | The downloads list in the sidebar, and its button with the progress. |
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
 | `Palette.tsx` | The command bar. |
 | `overlay-main.ts` | Draws the agent cursor, ripple and glow. |
@@ -135,4 +137,5 @@
 | Cmd+F | Find in page |
 | Cmd+G, Cmd+Shift+G | Next match, previous match |
 | Ctrl+Cmd+S | Hide or show the sidebar |
+| Cmd+Option+L | Downloads list. It shows a hidden sidebar |
 | Cmd+Shift+. | Stop all agents |

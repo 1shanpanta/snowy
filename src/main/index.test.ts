@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
 import type { ServerDeps } from './agent/server'
-import { resetFake, type FakeElectron } from './fake-electron'
+import { FakeDownload, resetFake, type FakeElectron } from './fake-electron'
 
 /** Runs the real main process on a fake Electron, with a stand-in for the agent server. */
 const fake = vi.hoisted(() => ({}) as FakeElectron)
@@ -974,14 +974,7 @@ describe('the address of a tab', () => {
   const ZIP = 'https://a.com/big.zip'
 
   async function download(page: any, url: string): Promise<void> {
-    const item = {
-      getURLChain: () => [url],
-      getURL: () => url,
-      getFilename: () => 'big.zip',
-      setSavePath: () => undefined,
-      once: () => undefined
-    }
-    page.session.emit('will-download', {}, item, page)
+    page.session.emit('will-download', {}, new FakeDownload(url, 'big.zip'), page)
     await settle()
   }
 
@@ -1513,6 +1506,105 @@ describe('Cmd+Q', () => {
   })
 })
 
+describe('the downloads list', () => {
+  const sentTo = (channel: string) => main().webContents.sent.filter(([name]: [string]) => name === channel)
+  const quit = () => menuItem('snowy', 'Quit snowy').click()
+  const press = () => menuItem('View', 'Downloads').click()
+
+  async function downloading(owner: string | null = null): Promise<FakeDownload> {
+    await start()
+    const page = owner ? viewOn(B)?.webContents : undefined
+    let view = page
+    if (!view) {
+      if (owner) host().newTab('personal', B, owner)
+      else ipc('open', B, 'personal', 'personal-main', false)
+      view = viewOn(B).webContents
+    }
+    const item = new FakeDownload(A, 'big.zip')
+    view.session.emit('will-download', {}, item, view)
+    return item
+  }
+
+  it('sends the list to the window, shows the progress on the Dock, and takes actions by id', async () => {
+    const item = await downloading()
+    item.arrive(25, 100)
+    vi.advanceTimersByTime(250)
+    expect(ipc('downloads')).toMatchObject([{ name: 'big.zip', state: 'running', received: 25, total: 100 }])
+    expect(main().progress).toBe(0.25)
+    const [{ id }] = ipc('downloads')
+    ipc('download', String(id), 'cancel')
+    ipc('download', id, 'delete')
+    expect(item.cancelled).toBe(false)
+    ipc('download', id, 'cancel')
+    expect(sentTo('downloads').at(-1)[1]).toMatchObject([{ state: 'cancelled' }])
+    expect(main().progress).toBe(-1)
+    ipc('downloads:clear')
+    expect(ipc('downloads')).toEqual([])
+  })
+
+  it('gives no list and takes no action from a page', async () => {
+    const item = await downloading()
+    const page = { sender: viewOn(B).webContents }
+    expect(fake.ipc.get('downloads')!(page)).toEqual([])
+    fake.ipc.get('download')!(page, ipc('downloads')[0].id, 'cancel')
+    fake.ipc.get('downloads:clear')!(page)
+    expect([item.cancelled, ipc('downloads').length]).toEqual([false, 1])
+  })
+
+  it("neither takes the keyboard nor asks anything for an agent's download", async () => {
+    const item = await downloading('bot')
+    item.arrive(1, 2)
+    item.finish('completed')
+    await settle()
+    expect(ipc('downloads')).toMatchObject([{ by: 'bot', state: 'done' }])
+    expect([main().webContents.focused, fake.boxes.length, sentTo('downloads:show').length]).toEqual([0, 0, 0])
+    expect(state().sidebar).toBe(true)
+  })
+
+  it('opens from the menu with Option+Cmd+L, and brings a hidden sidebar back', async () => {
+    await start()
+    ipc('sidebar', false)
+    expect(menuItem('View', 'Downloads').accelerator).toBe('Alt+CmdOrCtrl+L')
+    press()
+    expect(state().sidebar).toBe(true)
+    expect(sentTo('downloads:show')).toHaveLength(1)
+    expect(main().webContents.focused).toBe(1)
+  })
+
+  it('asks before Cmd+Q ends a download, also a paused one, and quits only on Quit', async () => {
+    const item = await downloading()
+    item.pause()
+    fake.response = 0
+    quit()
+    await settle()
+    expect(fake.boxes).toMatchObject([{ message: 'A download is not finished. Quit anyway?', defaultId: 0, cancelId: 0 }])
+    expect(fake.boxes[0].detail).toBe('Downloads that are not finished are lost.')
+    expect(fake.quits).toBe(0)
+    fake.response = 1
+    quit()
+    await settle()
+    expect(fake.quits).toBe(1)
+  })
+
+  it('asks one question for agents at work and downloads together', async () => {
+    await downloading()
+    server.agents = [agent({ lastAt: Date.now() })]
+    fake.response = 0
+    quit()
+    await settle()
+    expect(fake.boxes).toHaveLength(1)
+    expect(fake.boxes[0].message).toBe('bot may still be working. Quit anyway?')
+    expect(fake.boxes[0].detail).toContain('Downloads that are not finished are lost.')
+  })
+
+  it('quits at once when every download has ended', async () => {
+    const item = await downloading()
+    item.finish('completed')
+    quit()
+    expect([fake.boxes.length, fake.quits]).toEqual([0, 1])
+  })
+})
+
 describe('the activity log', () => {
   const entry = { at: 1, client: 'bot', session: '', tool: 'click', args: {}, ms: 2 }
   const foreign = (channel: string) => fake.ipc.get(channel)!({ sender: {} })
@@ -1609,21 +1701,17 @@ describe('taking over a tab', () => {
     await start()
     const id = host().newTab('personal', B, 'bot')!
     const page = viewOn(B)!.webContents
-    const paths: string[] = []
-    const download = () =>
-      page.session.emit(
-        'will-download',
-        {},
-        { getURLChain: () => [A], getURL: () => A, getFilename: () => 'a.zip', setSavePath: (path: string) => paths.push(path), once: () => undefined },
-        page
-      )
+    const download = () => {
+      const item = new FakeDownload(A, 'a.zip')
+      page.session.emit('will-download', {}, item, page)
+      return item.path
+    }
     page.emit('did-navigate', {}, B)
-    download()
+    const first = download()
     server.shared.set(id, ['bot'])
     ipc('activate', id)
     ipc('takeover')
-    download()
-    expect(paths).toEqual([join(dir, 'downloads/snowy/bot/a.zip'), join(dir, 'downloads/a.zip')])
+    expect([first, download()]).toEqual([join(dir, 'downloads/snowy/bot/a.zip'), join(dir, 'downloads/a.zip')])
   })
 })
 

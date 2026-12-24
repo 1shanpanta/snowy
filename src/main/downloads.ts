@@ -10,10 +10,11 @@ import {
   sidecarPath,
   uniquePath
 } from './downloads-plan'
+import { DownloadList, type ListDeps } from './download-list'
 
 const TOAST_MS = 6000
 
-export type DownloadDeps = {
+export type DownloadDeps = ListDeps & {
   downloadsDir(): string
   /** The agent that owns the tab showing this page, or null for a tab the user opened. */
   ownerOf(wc: WebContents): string | null
@@ -41,14 +42,18 @@ export class Downloads {
    */
   private media = new WeakMap<WebContents, string[]>()
   private timer: NodeJS.Timeout | undefined
+  readonly list: DownloadList
 
-  constructor(private deps: DownloadDeps) {}
+  constructor(private deps: DownloadDeps) {
+    this.list = new DownloadList(deps)
+  }
 
   /** Call for every page view. A session is hooked once, however many views share it. */
   watch(wc: WebContents): void {
     if (!this.hooked.has(wc.session)) {
       this.hooked.add(wc.session)
-      wc.session.on('will-download', (_e, item, source) => this.begin(item, source))
+      const { session } = wc
+      session.on('will-download', (_e, item, source) => this.begin(item, source, session))
     }
     wc.on('context-menu', (_e, params) => {
       const items = mediaMenuTemplate(params.mediaType, params.srcURL, (url) => {
@@ -90,13 +95,15 @@ export class Downloads {
     return path
   }
 
-  private begin(item: DownloadItem, source: WebContents): void {
+  private begin(item: DownloadItem, source: WebContents | null, session: Session): void {
     const url = item.getURLChain()[0] ?? item.getURL()
-    const asked = this.media.get(source)
+    // A retry from the list has no page. It keeps who asked first.
+    const again = source ? undefined : this.list.claim(session, url)
+    const asked = source ? this.media.get(source) : undefined
     const at = asked?.indexOf(url) ?? -1
-    const isMedia = at >= 0
-    if (isMedia) asked?.splice(at, 1)
-    const owner = isMedia ? null : this.deps.ownerOf(source)
+    if (at >= 0) asked?.splice(at, 1)
+    const isMedia = again ? again.media : at >= 0
+    const owner = again ? again.by : isMedia || !source ? null : this.deps.ownerOf(source)
     const dir = downloadFolder(this.deps.downloadsDir(), owner)
     let path: string
     try {
@@ -119,6 +126,7 @@ export class Downloads {
       if (ok && isMedia) this.writeSource(path, url)
       if (state !== 'cancelled') this.notify({ name: basename(path), path, ok, by: owner })
     })
+    this.list.add(item, path, { session, url, by: owner, media: isMedia })
   }
 
   private writeSource(file: string, url: string): void {

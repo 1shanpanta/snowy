@@ -17,6 +17,7 @@ const run = vi.fn()
 const close = vi.fn()
 const snowy = {
   getState: async () => state, onState: () => () => undefined, onNotice: () => () => undefined,
+  downloads: async () => [], onDownloads: () => () => undefined, onShowDownloads: () => () => undefined,
   addSpace: vi.fn(), toggleInspect: vi.fn(), navigate: vi.fn(), open: vi.fn(),
   bookmarksList: async () => [bookmark], onBookmarks: () => () => undefined
 }
