@@ -98,6 +98,8 @@ export type AppState = TabState & {
   inspect: InspectState
   /** Null while the find bar is closed. */
   find: FindState | null
+  /** Whether the page on screen is bookmarked. Null when there is no page to bookmark. */
+  bookmarked: boolean | null
   /** Why the tab in front shows no page, or null. */
   problem: Problem | null
   /** Goes up on each Cmd+L, which puts the keyboard in the address field. */
@@ -201,6 +203,8 @@ export type SnowyApi = {
   bookmarksList(): Promise<Bookmark[]>
   /** Opens the import menu: each Chromium browser profile found, and an HTML file. */
   bookmarksImportMenu(): void
+  /** Bookmarks the page on screen, or removes its bookmarks. */
+  toggleBookmark(): void
   /** `key` comes from `keyOf`. */
   bookmarkRemove(key: string): void
   /** False when the address is not a web page, or the folder already has it. A notice gives the reason. */

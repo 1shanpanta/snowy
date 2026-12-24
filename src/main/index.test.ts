@@ -2031,6 +2031,135 @@ describe('history', () => {
   })
 })
 
+describe('bookmarking the page on screen', () => {
+  type Saved = { title: string; url: string; folder: string[] }
+  const onDisk = (): Saved[] => (existsSync(file('bookmarks.json')) ? JSON.parse(readFileSync(file('bookmarks.json'), 'utf8')).bookmarks : [])
+  const putBookmarks = (...bookmarks: Saved[]) => put('bookmarks.json', { version: 1, bookmarks })
+  const mark = (url: string, folder: string[] = [], title = 'Saved') => ({ title, url, folder })
+  const press = () => ipc('bookmarks:toggle-page')
+  const starred = () => state().bookmarked
+
+  async function shown(url = A): Promise<any> {
+    putTabs(saved('a', url))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(url).webContents
+  }
+
+  it('adds the page with its title at the top level, and takes it away again', async () => {
+    await shown()
+    expect(starred()).toBe(false)
+    press()
+    expect(onDisk()).toEqual([mark(A, [], 'a')])
+    expect(starred()).toBe(true)
+    press()
+    expect(onDisk()).toEqual([])
+    expect(starred()).toBe(false)
+  })
+
+  it('does the same from the menu', async () => {
+    await shown()
+    menuItem('Go', 'Bookmark This Page').click()
+    expect(onDisk().map((bookmark) => bookmark.url)).toEqual([A])
+  })
+
+  it('removes each bookmark of the page, and puts them back in their folders and places', async () => {
+    const before = [mark('https://www.a.com', ['Work']), mark(B), mark(A, [], 'Again')]
+    putBookmarks(...before)
+    await shown()
+    expect(starred()).toBe(true)
+    press()
+    expect(onDisk()).toEqual([mark(B)])
+    expect(notices().at(-1)[1]).toBe('Removed 2 bookmarks of this page. Press the star again to undo')
+    press()
+    expect(onDisk()).toEqual([mark('https://www.a.com/', ['Work']), mark(B), mark(A, [], 'Again')])
+    expect(notices().at(-1)[1]).toBe('2 bookmarks restored')
+  })
+
+  it('names the removed bookmark, with a long title cut', async () => {
+    putBookmarks(mark(A, [], 'x'.repeat(100)))
+    await shown()
+    press()
+    expect(notices().at(-1)[1]).toBe(`Removed bookmark "${'x'.repeat(40)}...". Press the star again to undo`)
+  })
+
+  it('never saves a name or a password from the address', async () => {
+    const page = await shown()
+    page.emit('did-navigate', {}, 'https://ann:secret@a.com/', 200)
+    press()
+    expect(onDisk().map((bookmark) => bookmark.url)).toEqual([A])
+    expect(readFileSync(file('bookmarks.json'), 'utf8')).not.toContain('secret')
+    expect(starred()).toBe(true)
+  })
+
+  it('follows a move inside the page, where only a route in the hash is another page', async () => {
+    putBookmarks(mark(A))
+    const page = await shown()
+    const move = (url: string) => page.emit('did-navigate-in-page', {}, url, true)
+    move(`${A}#part`)
+    expect(starred()).toBe(true)
+    move(`${A}#/inbox`)
+    expect(starred()).toBe(false)
+    move(`${A}next`)
+    expect(starred()).toBe(false)
+  })
+
+  it('follows the tab in front, and edits in the panel', async () => {
+    putBookmarks(mark(B))
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    expect(starred()).toBe(false)
+    ipc('activate', 'b')
+    expect(starred()).toBe(true)
+    ipc('bookmarks:edit', JSON.stringify([[], B]), 'Saved', A)
+    expect(starred()).toBe(false)
+  })
+
+  it.each(['about:blank', 'blob:https://a.com/1', 'file:///tmp/plan.html'])('does nothing for %s', async (url) => {
+    const page = await shown()
+    page.emit('did-navigate', {}, url, 200)
+    expect(starred()).toBeNull()
+    press()
+    expect(onDisk()).toEqual([])
+    expect(notices().at(-1)[1]).toBe('Open a web page to bookmark it')
+  })
+
+  it('does nothing behind Home, and for a page that did not load', async () => {
+    const page = await shown()
+    ipc('home', true)
+    expect(starred()).toBeNull()
+    press()
+    ipc('home', false)
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)
+    expect(starred()).toBeNull()
+    press()
+    expect(onDisk()).toEqual([])
+  })
+
+  it('keeps the star and says why when the list cannot be saved, and undo still works later', async () => {
+    putBookmarks(mark(A, ['Work']))
+    await shown()
+    mkdirSync(file('bookmarks.json.tmp'))
+    press()
+    expect(starred()).toBe(true)
+    expect(notices().at(-1)[1]).toContain('Could not save the bookmarks')
+    rmSync(file('bookmarks.json.tmp'), { recursive: true })
+    press()
+    mkdirSync(file('bookmarks.json.tmp'))
+    press()
+    rmSync(file('bookmarks.json.tmp'), { recursive: true })
+    press()
+    expect(onDisk()).toEqual([mark(A, ['Work'])])
+  })
+
+  it('takes no press from a web page', async () => {
+    const page = await shown()
+    fake.ipc.get('bookmarks:toggle-page')!({ sender: page })
+    expect(onDisk()).toEqual([])
+  })
+})
+
 describe('links from other apps', () => {
   const link = (url: string) => {
     const event = { preventDefault: vi.fn() }

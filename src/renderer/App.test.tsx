@@ -176,6 +176,27 @@ describe('toolbar buttons', () => {
   })
 })
 
+describe('bookmark star', () => {
+  const star = (root: FakeNode) => byClass(root, 'star')[0]!
+
+  it('shows whether the page is bookmarked, and toggles it', async () => {
+    const toggleBookmark = vi.fn()
+    const page = await openApp(appState({ bookmarked: false }))
+    Object.assign(window.snowy, { toggleBookmark })
+    expect(star(page.container).getAttribute('aria-pressed')).toBe('false')
+    await page.act(() => propsOf(star(page.container)).onClick(event()))
+    expect(toggleBookmark).toHaveBeenCalledOnce()
+    await page.act(() => publish(appState({ bookmarked: true })))
+    expect(star(page.container).getAttribute('aria-pressed')).toBe('true')
+    expect(star(page.container).getAttribute('title')).toBe('Remove bookmark (Cmd+D)')
+  })
+
+  it('is off with no page to bookmark', async () => {
+    const page = await openApp(appState({ bookmarked: null }))
+    expect(propsOf(star(page.container)).disabled).toBe(true)
+  })
+})
+
 describe('find bar', () => {
   it('takes the place of the address field, shows the count and reads Enter, Shift+Enter and Esc', async () => {
     const page = await openApp(appState({ find: { at: 2, of: 5, opened: 1 } }))
