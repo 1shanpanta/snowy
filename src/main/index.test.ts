@@ -2098,7 +2098,8 @@ describe('links from other apps', () => {
 describe('a page in full screen', () => {
   const whole = { x: 0, y: 0, width: 1280, height: 800 }
   const tile = { x: 248, y: 56, width: 1024, height: 736 }
-  const EXIT = 'document.exitFullscreen()'
+  const EXIT = expect.stringContaining('document.exitFullscreen()')
+  const unanswered = () => new Promise<never>(() => undefined)
 
   async function watching(): Promise<any> {
     putTabs(saved('b', B), saved('a', A))
@@ -2225,5 +2226,61 @@ describe('a page in full screen', () => {
     expect(await may(viewOn('https://c.com/').webContents)).toBe(false)
     vi.advanceTimersByTime(2000)
     expect(await may(viewOn(NEW_TAB_URL).webContents)).toBe(false)
+  })
+
+  it('takes the window out only after the page is out', async () => {
+    const view = await full()
+    view.webContents.scriptDone = unanswered()
+    ipc('activate', 'b')
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    view.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('takes the window out when the page never answers', async () => {
+    const view = await full()
+    view.webContents.scriptDone = unanswered()
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(999)
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    vi.advanceTimersByTime(1)
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('keeps the window for the next page when the one before has not answered yet', async () => {
+    const view = await full()
+    view.webContents.scriptDone = unanswered()
+    ipc('activate', 'b')
+    const next = viewOn(B)
+    next.webContents.emit('enter-html-full-screen')
+    view.webContents.emit('leave-html-full-screen')
+    vi.advanceTimersByTime(1000)
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    next.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  // Blink refuses exitFullscreen until the page is in full screen, and the script can get there first.
+  it('exits a page that is not in full screen yet once it is', async () => {
+    const view = await full()
+    ipc('activate', 'b')
+    let changed = () => {}
+    const page = {
+      fullscreenElement: null as object | null,
+      exitFullscreen: vi.fn(async () => undefined),
+      addEventListener: (_name: string, listener: () => void) => void (changed = listener)
+    }
+    const done = new Function('document', `return ${view.webContents.scripts[0]}`)(page)
+    expect(page.exitFullscreen).not.toHaveBeenCalled()
+    page.fullscreenElement = {}
+    changed()
+    await done
+    expect(page.exitFullscreen).toHaveBeenCalledOnce()
   })
 })

@@ -106,7 +106,9 @@ export function fakeElectron(fake: FakeElectron) {
     }
     /** The scripts main ran in the top frame. */
     scripts: string[] = []
-    mainFrame = { executeJavaScript: async (code: string) => void this.scripts.push(code) }
+    /** What the next script resolves with. A pending one stands for a page that has not answered. */
+    scriptDone: Promise<unknown> = Promise.resolve()
+    mainFrame = { executeJavaScript: (code: string) => (this.scripts.push(code), this.scriptDone) }
     reloads = 0
     prints = 0
     finds: unknown[] = []
