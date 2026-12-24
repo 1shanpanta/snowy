@@ -1453,6 +1453,220 @@ describe('a certificate that is not trusted', () => {
   })
 })
 
+describe('an HTTP sign-in', () => {
+  const SITE = 'http://a.test/'
+  const challenge = { isProxy: false, scheme: 'basic', host: 'a.test', port: 80, realm: 'Staging' }
+  /** Every call of the callback, so a second call shows. */
+  function login(page: any, url = SITE, { first = true, navigation = false, auth = {} } = {}) {
+    const calls: unknown[][] = []
+    const event = { preventDefault: vi.fn() }
+    const details = { url, pid: 1, firstAuthAttempt: first, isRequestForNavigation: navigation }
+    fake.app.emit('login', event, page, details, { ...challenge, ...auth }, (...args: unknown[]) => calls.push(args))
+    return { calls, event }
+  }
+  /** The sign-in cards that are open now. */
+  const cards = () => fake.windows.filter((win) => !win.destroyed && win.query?.data.includes('"sign-in"'))
+  const card = () => JSON.parse(cards()[0].query.data)
+  const answer = async (name: unknown, password: unknown) => {
+    fake.ipc.get('prompt:sign-in')!({ sender: cards()[0].webContents }, name, password)
+    await settle()
+  }
+  const cancel = async () => {
+    fake.ipc.get('prompt:answer')!({ sender: cards()[0].webContents }, false)
+    await settle()
+  }
+  const navigate = (page: any, url: string) =>
+    page.emit('did-start-navigation', { url, isMainFrame: true, isSameDocument: false })
+
+  /** A tab of the user, in front, with a loaded page. */
+  async function pageOn(url = SITE): Promise<any> {
+    ipc('open', url, 'personal', 'personal-main', false)
+    await settle()
+    return viewOn(url).webContents
+  }
+
+  beforeEach(() => start())
+
+  it('asks over the window and gives the answer to Chromium once', async () => {
+    const page = await pageOn()
+    const asked = login(page)
+    await settle()
+    expect(asked.event.preventDefault).toHaveBeenCalled()
+    expect(card()).toEqual({ kind: 'sign-in', host: 'a.test', proxy: false, insecure: true, wrong: false })
+    expect(cards()[0].options.parent).toBe(main())
+    await answer('ada', 's3cret-pass')
+    expect(asked.calls).toEqual([['ada', 's3cret-pass']])
+    expect(cards()).toEqual([])
+    // Nothing snowy writes, shows or loads holds the answer.
+    const written = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .filter((name) => statSync(join(dir, name)).isFile())
+      .map((name) => readFileSync(join(dir, name), 'utf8'))
+    fake.app.emit('before-quit', { preventDefault: () => undefined })
+    const seen = JSON.stringify([written, readFileSync(file('tabs.json'), 'utf8'), main().webContents.sent, page.loaded])
+    expect(seen).not.toContain('s3cret-pass')
+    expect(seen).not.toContain('ada')
+  })
+
+  it('takes an answer only from its own card, and only as two short strings', async () => {
+    const asked = login(await pageOn())
+    await settle()
+    const send = fake.ipc.get('prompt:sign-in')!
+    send({ sender: main().webContents }, 'eve', 'x')
+    await answer('ada', 'x'.repeat(4097))
+    await answer(7, 'x')
+    expect(asked.calls).toEqual([])
+    await answer('', 'token')
+    expect(asked.calls).toEqual([['', 'token']])
+  })
+
+  it('says when the site is https, or a proxy asks', async () => {
+    const page = await pageOn('https://a.test/')
+    login(page, 'https://a.test/')
+    await settle()
+    expect(card()).toMatchObject({ insecure: false, proxy: false })
+    await cancel()
+    navigate(page, 'https://b.test/')
+    login(page, 'https://b.test/x.png', { auth: { isProxy: true, host: 'proxy.lan', port: 3128 } })
+    await settle()
+    expect(card()).toMatchObject({ host: 'proxy.lan:3128', proxy: true, insecure: false })
+  })
+
+  it('cancels a request from another site inside the page, and asks for the page it goes to', async () => {
+    const page = await pageOn()
+    for (const [url, navigation] of [['http://evil.test/x.png', false], ['http://evil.test/frame', true], ['https://a.test/x.png', false]] as const) {
+      const asked = login(page, url, { navigation })
+      await settle()
+      expect(asked.calls).toEqual([[]])
+    }
+    expect(cards()).toEqual([])
+    // A move to another site: the old page is still on screen while the server asks.
+    page.committed = SITE
+    navigate(page, 'http://b.test/private#part')
+    login(page, 'http://b.test/private', { navigation: true })
+    await settle()
+    expect(card().host).toBe('b.test')
+  })
+
+  it('follows a redirect of the page to another site', async () => {
+    const page = await pageOn()
+    page.committed = SITE
+    navigate(page, 'http://a.test/go')
+    page.emit('did-redirect-navigation', { url: 'http://c.test/in', isMainFrame: true })
+    login(page, 'http://c.test/in', { navigation: true })
+    await settle()
+    expect(card().host).toBe('c.test')
+  })
+
+  it('asks only the page on screen of the user', async () => {
+    const page = await pageOn()
+    host().newTab('personal', B, 'bot')
+    const agentPage = viewOn(B).webContents
+    const refused = async (from: any, url = SITE) => {
+      const asked = login(from, url)
+      await settle()
+      expect(asked.calls).toEqual([[]])
+    }
+    await refused(agentPage, B)
+    await refused(null)
+    ipc('home', true)
+    await refused(page)
+    ipc('home', false)
+    main().hide()
+    await refused(page)
+    main().show()
+    await pageOn('http://other.test/')
+    await refused(page)
+    expect(cards()).toEqual([])
+  })
+
+  it('asks nothing while an agent can use the tab, and says how to sign in', async () => {
+    const page = await pageOn()
+    server.shared.set(state().activeTabId!, ['bot'])
+    const asked = login(page)
+    await settle()
+    expect(asked.calls).toEqual([[]])
+    expect(cards()).toEqual([])
+    expect(notices().at(-1)[1]).toBe('Take over the tab to sign in')
+    server.taken.add(state().activeTabId!)
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('asks one question, and a request for the same place takes the same answer', async () => {
+    const page = await pageOn()
+    const first = login(page)
+    const second = login(page, 'http://a.test/logo.png')
+    const other = login(page, SITE, { auth: { realm: 'Admin' } })
+    await settle()
+    expect(cards()).toHaveLength(1)
+    expect(other.calls).toEqual([[]])
+    await answer('ada', 'pw')
+    expect([first.calls, second.calls]).toEqual([[['ada', 'pw']], [['ada', 'pw']]])
+  })
+
+  it('asks again after a wrong password, and stops after three', async () => {
+    const page = await pageOn()
+    for (const first of [true, false, false]) {
+      login(page, SITE, { first })
+      await settle()
+      expect(card().wrong).toBe(!first)
+      await answer('ada', 'no')
+    }
+    const last = login(page, SITE, { first: false })
+    await settle()
+    expect([last.calls, cards()]).toEqual([[[]], []])
+    navigate(page, SITE)
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('stops after a Cancel until the tab navigates', async () => {
+    const page = await pageOn()
+    const asked = login(page)
+    await settle()
+    await cancel()
+    expect(asked.calls).toEqual([[]])
+    const again = login(page, 'http://a.test/favicon.ico')
+    await settle()
+    expect([again.calls, cards()]).toEqual([[[]], []])
+    navigate(page, SITE)
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it.each<[string, (page: any) => unknown]>([
+    ['the tab navigates away', (page) => navigate(page, B)],
+    ['the tab closes', () => ipc('close', state().activeTabId)],
+    ['Home covers the page', () => ipc('home', true)],
+    ['another tab comes to the front', () => ipc('open', B, 'personal', 'personal-main', false)],
+    ['the window hides', () => main().hide()],
+    ['the window closes', () => main().destroy()]
+  ])('takes the question away when %s', async (_case, leave) => {
+    const page = await pageOn()
+    const asked = login(page)
+    await settle()
+    leave(page)
+    await settle()
+    expect(asked.calls).toEqual([[]])
+    expect(cards()).toEqual([])
+  })
+
+  it('asks again on a return to a tab it left without an answer', async () => {
+    const page = await pageOn()
+    login(page)
+    await settle()
+    const id = state().activeTabId
+    ipc('home', true)
+    ipc('activate', id)
+    const asked = login(page)
+    await settle()
+    expect([asked.calls, cards().length]).toEqual([[], 1])
+  })
+})
+
 describe('Cmd+Q', () => {
   const quit = () =>
     fake.appMenu

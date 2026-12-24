@@ -4,6 +4,7 @@ import type { PromptData } from '../shared/types'
 import AttachCard from './AttachCard'
 import ConnectCard from './ConnectCard'
 import SecretCard from './SecretCard'
+import SignInCard from './SignInCard'
 import WriteCard from './WriteCard'
 import './prompt.css'
 
@@ -27,6 +28,8 @@ createRoot(document.getElementById('root')!).render(
       <SecretCard data={data} />
     ) : data?.kind === 'attach' ? (
       <AttachCard data={data} />
+    ) : data?.kind === 'sign-in' ? (
+      <SignInCard data={data} />
     ) : null}
   </StrictMode>
 )

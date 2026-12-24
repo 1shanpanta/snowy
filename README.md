@@ -48,6 +48,7 @@ flowchart LR
 | **Sign-in and secrets** | An agent waits while you sign in. It asks for an API key in a masked card, and never sees the value. |
 | **Screenshots** | An agent takes a picture of the window or of one element, and can save it for a before and after pair. |
 | **Downloads** | A toast for each download. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
+| **HTTP sign-in** | A site that asks for a name and a password through the browser, such as a staging site or a router, gets a sign-in card. An agent never sees what you type. |
 | **Recording** | Cmd+Option+R records the active tab to a small MP4 file. |
 | **Devices** | Show iOS simulators and Android emulators in the window. An agent can use one after you open it. |
 | **Recipes** | Save the steps of a console task. The agent reports each step and stops before a risky one. |

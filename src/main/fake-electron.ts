@@ -124,6 +124,11 @@ export function fakeElectron(fake: FakeElectron) {
       this.loaded.push(url)
     }
     getURL = () => this.loaded.at(-1) ?? ''
+    /** The address of the document on screen. A test sets it when a load has not committed. */
+    committed: string | undefined
+    get mainFrame() {
+      return { url: this.committed ?? this.getURL() }
+    }
     getTitle = () => 'page'
     getZoomFactor = () => 1
     isDestroyed = () => this.destroyed
@@ -213,6 +218,9 @@ export function fakeElectron(fake: FakeElectron) {
     isDestroyed = () => this.destroyed
     isVisible = () => this.visible
     isMinimized = () => false
+    focused = false
+    isFocused = () => this.focused
+    focus = () => void (this.focused = true)
     show = () => {
       this.visible = true
       this.emit('show')
@@ -238,6 +246,7 @@ export function fakeElectron(fake: FakeElectron) {
       if (this.destroyed) return
       this.destroyed = true
       this.emit('closed')
+      for (const child of fake.windows) if (child.options?.parent === this) child.destroy()
     }
   }
 

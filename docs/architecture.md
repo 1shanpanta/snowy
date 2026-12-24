@@ -71,6 +71,12 @@ A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
 - An empty pop-up, a `blob:` page and a form with data keep the page Chromium made for them, so the opener can fill it and talk to it. Such a blank or `blob:` tab never sleeps and is not saved, because nothing can load it again.
 - A mail or phone link asks before another app opens.
 
+## HTTP sign-in
+
+A site or a proxy that asks with HTTP 401 or 407 gets a card over the window (`sign-in.ts`). Only the page on screen of the user asks, and only for its own site. An agent tab, a background tab, a tab an agent can use and an image or frame of another site get no card, and the page shows the answer of the server. To sign in on a shared tab, take it over and reload.
+
+The answer goes to Chromium only, which keeps it for the session of the space until quit. So an agent tab of that space is then signed in too, as with a cookie.
+
 ## Spare start page
 
 Main loads one start page before the user asks for a new tab (`spare-tab.ts`). The next new tab in the space in front takes that page, so it does not wait for the site.
