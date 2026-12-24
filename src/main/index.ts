@@ -800,7 +800,8 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   if (past) wake(wc, past, fresh)
   else if (ready) {
     // A spare that still loads sends its events to the tab. One that is there already sends none.
-    if (wc.navigationHistory.length() > 0) {
+    // Not length(), which counts the empty entry of a page that has shown nothing.
+    if (wc.navigationHistory.getAllEntries().length > 0) {
       arrived(wc.getURL(), 200)
       named(wc.getTitle(), true)
       store.update(id, { favicon: ready.favicon })

@@ -335,6 +335,16 @@ describe('the spare start page', () => {
     expect(front()).toMatchObject({ title: 'page', favicon: 'https://icon.test/i.png', owner: null })
   })
 
+  it('that has shown nothing yet is no visited page, and keeps an address typed over it', async () => {
+    const view = await ready()
+    view.webContents.loaded = []
+    newTab()
+    ipc('navigate', front().id, B)
+    expect(front().url).toBe(B)
+    fake.app.emit('before-quit', { preventDefault: () => undefined })
+    expect(existsSync(file('history.json')) ? readFileSync(file('history.json'), 'utf8') : '').not.toContain(NEW_TAB_URL)
+  })
+
   it('works like any tab after that, and a new spare follows', async () => {
     const view = await ready()
     newTab()
@@ -2117,8 +2127,8 @@ describe('a page that loads', () => {
     page.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://never.com/', true)
     page.emit('did-stop-loading')
     expect(tabNow(id)).toMatchObject({ url: 'https://never.com/', title: '', loading: false })
-    // Chromium counts the empty entry, and gives no entries for it.
-    page.navigationHistory.getAllEntries = () => []
+    // Nothing committed, as after a real stop. The fake commits at once, so the list is emptied here.
+    page.loaded = []
     ipc('activate', 'a')
     vi.advanceTimersByTime(11 * 60_000)
     ipc('activate', id)
