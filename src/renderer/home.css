@@ -22,7 +22,7 @@
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 28px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
 }
-.home h1 span { font-size: 24px; font-weight: 400; letter-spacing: -0.015em; }
+.home h1 span { font-size: 24px; font-weight: 500; letter-spacing: -0.015em; text-shadow: 0 0 14px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.55); }
 
 .home-search { position: relative; margin-bottom: 28px; }
 .home-search svg { position: absolute; z-index: 1; left: 18px; top: 17px; color: var(--ice); pointer-events: none; }
