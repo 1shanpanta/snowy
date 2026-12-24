@@ -146,6 +146,16 @@ it('forgets a save that never started once the page moves on', () => {
   expect(begin('https://b.test/other', 'picked.pdf')).toBe(join(dir, 'picked.pdf'))
 })
 
+it('writes no name or password to the source file of a saved image', () => {
+  const { wc, start } = setup(null)
+  const url = 'http://ada:fake-pass@a.test/cat.png'
+  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
+  menus.clicks.forEach((click) => click())
+  const item = start(url, 'cat.png')
+  item.finish('completed')
+  expect(readFileSync(`${item.path}.source.txt`, 'utf8')).toBe('http://a.test/cat.png')
+})
+
 it('gives two running downloads different files when the names differ only in case', () => {
   const { begin } = setup(null)
   const first = begin('https://a.test/1', 'Report.pdf')

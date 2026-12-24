@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ClosedTab, Group, Profile, Tab, TabState } from '../shared/types'
-import { canLoadAgain, hashRoute, sameUrl } from '../shared/url'
+import { canLoadAgain, hashRoute, sameUrl, withoutLogin } from '../shared/url'
 import type { SavedState, SavedTab } from './persist'
 import { mainGroups } from './spaces'
 
@@ -22,6 +22,8 @@ export class TabStore {
   /** The space of the tab whose close left no tab on screen. */
   private lastProfileId: string | null = null
   private closed = new Map<string, Closed[]>()
+  /** The full address of a tab that was opened with a name and password. Only its load gets it. */
+  private logins = new Map<string, string>()
 
   private profiles: Profile[]
   private groups: Group[]
@@ -64,6 +66,7 @@ export class TabStore {
     if (this.profiles.length < 2 || !this.profiles.some((p) => p.id === id)) return null
     const gone = this.tabs.filter((tab) => tab.profileId === id).map((tab) => tab.id)
     this.tabs = this.tabs.filter((tab) => tab.profileId !== id)
+    for (const tabId of gone) this.logins.delete(tabId)
     this.profiles = this.profiles.filter((p) => p.id !== id)
     this.groups = this.groups.filter((g) => g.profileId !== id)
     this.closed.delete(id)
@@ -138,6 +141,7 @@ export class TabStore {
     const siblings = this.tabs.filter((other) => other.groupId === tab.groupId)
     const at = siblings.indexOf(tab)
     this.tabs = this.tabs.filter((other) => other.id !== id)
+    this.logins.delete(id)
     if (keep) this.remember(tab)
     if (this.activeTabId === id) {
       const next =
@@ -187,8 +191,14 @@ export class TabStore {
   update(id: string, patch: TabPatch): boolean {
     const tab = this.get(id)
     if (!tab) return false
-    Object.assign(tab, patch)
+    Object.assign(tab, patch, patch.url === undefined ? {} : { url: withoutLogin(patch.url) })
     return true
+  }
+
+  /** What a tab with no page yet loads: its address, with the name and password it was opened with. */
+  loadAddress({ id, url }: Tab): string {
+    const full = this.logins.get(id)
+    return full && withoutLogin(full) === url ? full : url
   }
 
   /** What to write to disk: the user's tabs only, and the extra groups they sit in. */
@@ -216,7 +226,8 @@ export class TabStore {
         this.groups.find((g) => g.id === tab.groupId && g.profileId === tab.profileId) ??
         this.groups.find((g) => g.profileId === tab.profileId)
       if (!group || this.get(tab.id)) continue
-      this.tabs.push({ ...tab, groupId: group.id, sleeping: true, loading: false, owner: null, audible: false, muted: false, source: null })
+      const url = withoutLogin(tab.url)
+      this.tabs.push({ ...tab, url, groupId: group.id, sleeping: true, loading: false, owner: null, audible: false, muted: false, source: null })
     }
     const active = saved.activeTabId ? this.get(saved.activeTabId) : undefined
     this.activeTabId = active?.id ?? this.tabs.at(-1)?.id ?? null
@@ -249,7 +260,7 @@ export class TabStore {
       id: randomUUID(),
       profileId,
       groupId: group.id,
-      url,
+      url: withoutLogin(url),
       title,
       favicon: null,
       sleeping: false,
@@ -259,6 +270,7 @@ export class TabStore {
       muted: owner !== null,
       source: null
     }
+    if (tab.url !== url) this.logins.set(tab.id, url)
     this.tabs.push(tab)
     return tab
   }

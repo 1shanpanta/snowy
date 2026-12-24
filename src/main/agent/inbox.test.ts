@@ -42,6 +42,10 @@ describe('cleanItem', () => {
     expect(cleanItem({ ...tab(1), selector }, 0).selector).toBeUndefined()
   })
 
+  it('takes the name and password out of the address', () => {
+    expect(cleanItem({ ...tab(1), url: 'http://ada:fake-pass@a.test/x' }, 0).url).toBe('http://a.test/x')
+  })
+
   it('does not split an emoji when it cuts a selection', () => {
     const item = cleanItem({ ...tab(1), selection: 'a'.repeat(3999) + '😀' }, 0)
     expect(item.selection).toBe('a'.repeat(3999))
