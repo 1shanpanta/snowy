@@ -40,6 +40,8 @@ export class Downloads {
    * with no event, so it is tied to its page and never claims another page's download.
    */
   private media = new WeakMap<WebContents, string[]>()
+  /** The same for Save Page As, where the user also picked the path. */
+  private chosen = new WeakMap<WebContents, { url: string; path: string }[]>()
   private timer: NodeJS.Timeout | undefined
 
   constructor(private deps: DownloadDeps) {}
@@ -75,6 +77,17 @@ export class Downloads {
     this.notify({ name: path ? basename(path) : '', path: path ?? '', ok: path !== null, by: null, recording: true })
   }
 
+  /** Downloads an address to the path the user picked in a save box. */
+  saveTo(wc: WebContents, url: string, path: string): void {
+    this.chosen.set(wc, [...(this.chosen.get(wc) ?? []), { url, path }])
+    wc.downloadURL(url)
+  }
+
+  /** Save Page As ended. */
+  announcePage(path: string, ok: boolean): void {
+    this.notify({ name: basename(path), path, ok, by: null, page: true })
+  }
+
   /** The agent's newest finished file. A file the user deleted is not reported. */
   last(client: string): { path: string | null; pending: number } {
     const { path, pending } = this.agents.last(client)
@@ -92,6 +105,15 @@ export class Downloads {
 
   private begin(item: DownloadItem, source: WebContents): void {
     const url = item.getURLChain()[0] ?? item.getURL()
+    const picked = this.chosen.get(source)
+    const found = picked?.findIndex((save) => save.url === url) ?? -1
+    if (found >= 0) {
+      const { path } = picked!.splice(found, 1)[0]!
+      item.setSavePath(path)
+      // Nothing in snowy cancels a download, so any other end is a failure to tell.
+      item.once('done', (_e, state) => this.announcePage(path, state === 'completed'))
+      return
+    }
     const asked = this.media.get(source)
     const at = asked?.indexOf(url) ?? -1
     const isMedia = at >= 0

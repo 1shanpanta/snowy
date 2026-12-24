@@ -21,6 +21,7 @@
 | `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
+| `file-actions.ts` | Open File, Save Page As and View Source. No agent gets a source tab, and it is not saved, slept or reopened. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
@@ -131,6 +132,9 @@
 | Cmd+Shift+I | Point at an element and send it |
 | Cmd+Shift+H | Take over a tab, or hand it back |
 | Cmd+Option+R | Record tab, or stop |
+| Cmd+O | Open a file in a tab |
+| Cmd+S | Save the page |
+| Option+Cmd+U | View the source of the page |
 | Cmd+P | Print the page, or save it as a PDF |
 | Cmd+F | Find in page |
 | Cmd+G, Cmd+Shift+G | Next match, previous match |

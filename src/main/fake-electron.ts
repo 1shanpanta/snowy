@@ -6,6 +6,8 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { EventEmitter } from 'node:events'
+import { existsSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 export type FakeElectron = {
   dir: string
@@ -133,6 +135,16 @@ export function fakeElectron(fake: FakeElectron) {
     focus = () => void this.focused++
     reload = () => void this.reloads++
     print = () => void this.prints++
+    contentType = 'text/html'
+    executeJavaScriptInIsolatedWorld = async () => this.contentType
+    /** Where the page was saved. A path in a folder that is missing gets no file, and no error. */
+    saves: string[] = []
+    savePage = async (path: string) => {
+      this.saves.push(path)
+      if (existsSync(dirname(path))) writeFileSync(path, '')
+    }
+    downloads: string[] = []
+    downloadURL = (url: string) => void this.downloads.push(url)
     capturePage = async () => ({ isEmpty: () => true })
     send = (channel: string, value: unknown) => void this.sent.push([channel, value])
     /** The page has work that is not saved, so it objects to a close that asks. */

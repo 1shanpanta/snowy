@@ -76,6 +76,8 @@ export type DownloadToast = {
   ok: boolean
   by: string | null
   recording?: boolean
+  /** Save Page As ended. */
+  page?: boolean
 }
 
 /** Inspect mode: picking an element, then the user's note about the one picked. */
