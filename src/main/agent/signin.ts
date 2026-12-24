@@ -1,3 +1,5 @@
+import { withoutLogin } from '../../shared/url'
+
 /** A password field is the strongest sign of a login wall. These URL path words are the next one. */
 const SIGNIN_WORDS = new Set([
   'login', 'log-in', 'signin', 'sign-in', 'sign_in', 'sso', 'auth', 'authenticate',
@@ -29,10 +31,10 @@ export function looksLikeSignin({ url, passwordField }: PageFacts): boolean {
   return passwordField || signinUrl(url)
 }
 
-/** The page address without its query and fragment, which can carry a sign-in token. */
+/** The page address without its query and fragment, which can carry a sign-in token, or a name and password. */
 export function withoutQuery(url: string): string {
   try {
-    const parsed = new URL(url)
+    const parsed = new URL(withoutLogin(url))
     parsed.search = ''
     parsed.hash = ''
     return parsed.href

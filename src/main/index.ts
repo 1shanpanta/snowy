@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Problem, Profile, Tab } from '../shared/types'
-import { canLoadAgain, NEW_TAB_URL, sameUrl, toUrl } from '../shared/url'
+import { canLoadAgain, NEW_TAB_URL, sameUrl, toUrl, withoutLogin } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { eligibleAgents } from './agent/inbox'
@@ -221,7 +221,7 @@ const sameAddress = (a: string, b: string): boolean => URL.canParse(a) && URL.ca
 function onDownload(source: WebContents, url: string): void {
   const [id, view] = [...views].find(([, view]) => view.webContents === source) ?? []
   const tab = id ? store.get(id) : undefined
-  if (!id || !view || !tab || loaded.has(source) || !sameAddress(tab.url, url)) return
+  if (!id || !view || !tab || loaded.has(source) || !sameAddress(tab.url, withoutLogin(url))) return
   const before = replaced.get(id)
   replaced.delete(id)
   if (before) {
@@ -623,7 +623,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   wc.on('page-title-updated', (_e, title, explicitSet) => named(title, explicitSet))
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
   const failed = (code: string, url: string, crashed: boolean) => {
-    problems.set(id, { id: ++lastProblem, code, url, crashed })
+    problems.set(id, { id: ++lastProblem, code, url: withoutLogin(url), crashed })
     layout()
     emit()
   }
@@ -754,7 +754,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
       named(wc.getTitle(), true)
       store.update(id, { favicon: ready.favicon })
     }
-  } else if (!popup?.page) void wc.loadURL(tab.url, popup?.load).catch(() => undefined)
+  } else if (!popup?.page) void wc.loadURL(store.loadAddress(tab), popup?.load).catch(() => undefined)
   return view
 }
 

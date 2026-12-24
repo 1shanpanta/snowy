@@ -1,5 +1,6 @@
 import { clip } from '../../shared/clip'
 import type { AgentInfo } from '../../shared/types'
+import { withoutLogin } from '../../shared/url'
 
 /** What the user sent to an agent: the active tab, or one element on a page. Never a picture. */
 export type InboxItem = {
@@ -29,7 +30,7 @@ const size = (value: number) => Math.max(0, Math.min(10_000, Math.round(value)))
 export function cleanItem(item: Omit<InboxItem, 'sentAt'>, now: number): InboxItem {
   const clean: InboxItem = {
     kind: item.kind,
-    url: oneLine(item.url, LIMITS.url),
+    url: oneLine(withoutLogin(item.url), LIMITS.url),
     title: oneLine(item.title, LIMITS.title),
     sentAt: now
   }

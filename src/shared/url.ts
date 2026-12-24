@@ -40,6 +40,16 @@ export function googleSearch(input: string): string {
 /** False for a blank or `blob:` page. It lives only as long as its tab, so nothing can load it again. */
 export const canLoadAgain = (url: string): boolean => /^(https?|file):/i.test(url)
 
+/** The address without a name and password, for all that is kept, shown or given to an agent. */
+export function withoutLogin(address: string): string {
+  if (!URL.canParse(address)) return address
+  const url = new URL(address)
+  if (!url.username && !url.password) return address
+  url.username = ''
+  url.password = ''
+  return url.href
+}
+
 /** The normalized URL when the text is a full http or https URL, else null. */
 export function httpUrl(input: string): string | null {
   try {

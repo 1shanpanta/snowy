@@ -73,6 +73,27 @@ it("does not give a save that never started to another page's download", () => {
   expect(relative(dir, begin(url, 'cat.png', {}))).toBe(join('snowy', 'claude-code', 'cat.png'))
 })
 
+it('writes no name or password to the source file of a saved image', () => {
+  const session = new EventEmitter()
+  const wc = Object.assign(new EventEmitter(), { session, downloadURL: () => undefined })
+  const downloads = new Downloads({ downloadsDir: () => dir, ownerOf: () => null, window: () => ({}) as never, onChange: () => undefined })
+  downloads.watch(wc as never)
+  const url = 'http://ada:fake-pass@a.test/cat.png'
+  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
+  menus.clicks.forEach((click) => click())
+  let path = ''
+  const item = Object.assign(new EventEmitter(), {
+    getURLChain: () => [url],
+    getURL: () => url,
+    getFilename: () => 'cat.png',
+    setSavePath: (p: string) => (path = p),
+    cancel: () => undefined
+  })
+  session.emit('will-download', {}, item, wc)
+  item.emit('done', {}, 'completed')
+  expect(readFileSync(`${path}.source.txt`, 'utf8')).toBe('http://a.test/cat.png')
+})
+
 it('gives two running downloads different files when the names differ only in case', () => {
   const { begin } = setup(null)
   const first = begin('https://a.test/1', 'Report.pdf')
