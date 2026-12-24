@@ -2030,6 +2030,66 @@ describe('history', () => {
     expect(found('.com')).toEqual([B])
   })
 
+  describe('a tab that loads its page again', () => {
+    const then = new Date(2026, 4, 10, 8, 0).getTime()
+    const times = () => {
+      recorded()
+      return onDisk().map((entry: { url: string; at?: number }) => [entry.url, entry.at])
+    }
+    /** Tab a was restored behind tab b, and the user opens it at noon. */
+    async function restarted(...history: object[]) {
+      vi.setSystemTime(new Date(2026, 4, 10, 12, 0))
+      put('history.json', { version: 1, history })
+      putTabs(saved('a', A), saved('b', B))
+      await start()
+      ipc('activate', 'a')
+      return viewOn(A).webContents
+    }
+
+    it('keeps the old time after a restart, also on a second load', async () => {
+      const page = await restarted({ ...visit(A), at: then })
+      go(page, A)
+      go(page, A)
+      title(page, 'Page A')
+      expect(times()).toEqual([[A, then]])
+      expect(onDisk()[0]?.title).toBe('Page A')
+    })
+
+    it('does not bring back a page that is not in the history', async () => {
+      const page = await restarted()
+      go(page, A)
+      expect(times()).toEqual([])
+    })
+
+    it('records the address again once the user went to it', async () => {
+      const page = await restarted({ ...visit(A), at: then })
+      go(page, A)
+      go(page, C)
+      go(page, A)
+      expect(times()[0]![1]).toBeGreaterThan(then)
+    })
+
+    it('records an address that the user enters while the page loads', async () => {
+      const page = await restarted({ ...visit(A), at: then })
+      ipc('navigate', 'a', A)
+      go(page, A)
+      expect(times()[0]![1]).toBeGreaterThan(then)
+    })
+
+    it('keeps the old time when a sleeping tab wakes', async () => {
+      const page = await restarted()
+      go(page, C)
+      const before = times()
+      ipc('activate', 'b')
+      vi.advanceTimersByTime(11 * 60_000)
+      expect(state().tabs[0]!.sleeping).toBe(true)
+      ipc('activate', 'a')
+      await settle()
+      go(fake.views.at(-1).webContents, C)
+      expect(times()).toEqual(before)
+    })
+  })
+
   describe('view', () => {
     const list = (limit = 100, query = '', sender?: unknown) =>
       fake.ipc.get('history:list')!({ sender: sender ?? main().webContents }, 'personal', query, limit)

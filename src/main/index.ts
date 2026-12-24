@@ -197,6 +197,8 @@ const problems = new Map<string, Problem>()
 let lastProblem = 0
 /** The page of each tab that was last recorded: its address in the history, its real one, and its place in the tab's history. */
 const visited = new Map<string, { url: string; raw: string; index: number }>()
+/** The address a sleeping or restored tab loads again. The user went nowhere, so its visit keeps its time. */
+const reloading = new Map<string, string>()
 /** The address of each tab whose page answered with an error, so a move inside that page does not record it. */
 const errorPages = new Map<string, string>()
 let shownId: string | null = null
@@ -580,6 +582,7 @@ const recordable = (id: string): boolean => store.get(id)?.owner === null && (ag
 
 /** A visit has no title yet: until the page gives one, Chromium makes it from the address. */
 function recordVisit(id: string, raw: string, index: number, replaces?: string): void {
+  reloading.delete(id)
   const tab = store.get(id)
   const url = historyUrl(raw)
   if (!tab || url === null || !recordable(id)) return void visited.delete(id)
@@ -629,6 +632,8 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   if (existing) return existing
   const tab = store.get(id)
   if (!tab) return undefined
+  const again = tab.sleeping ? historyUrl(tab.url) : null
+  if (again !== null) reloading.set(id, again)
   const startPage = tab.owner === null && !popup && !asleep.has(id) && sameUrl(tab.url, NEW_TAB_URL)
   const ready = startPage ? spare.take(tab.profileId) : null
   const view =
@@ -684,7 +689,10 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
       errorPages.set(id, historyUrl(url) ?? '')
     } else {
       errorPages.delete(id)
-      recordVisit(id, url, history.getActiveIndex())
+      const address = historyUrl(url)
+      // Kept in `visited` all the same, so a late title and a move inside the page work as usual.
+      if (address !== null && reloading.get(id) === address) visited.set(id, { url: address, raw: url, index: history.getActiveIndex() })
+      else recordVisit(id, url, history.getActiveIndex())
     }
     // A repo label belongs to one port, so a move to another port drops it.
     const moved = localPort(store.get(id)?.url ?? '') !== localPort(url)
@@ -834,6 +842,7 @@ function forgetTab(id: string): void {
   replaced.delete(id)
   problems.delete(id)
   visited.delete(id)
+  reloading.delete(id)
   errorPages.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
@@ -1632,6 +1641,8 @@ function wireIpc(): void {
       replaced.set(id, replaced.get(id) ?? before)
       store.update(id, localPort(before) === localPort(url) ? { url } : { url, source: null })
     }
+    // The user asked for this address, also when it is the one a woken tab loads.
+    reloading.delete(id)
     void wc?.loadURL(url).catch(() => undefined)
     showActive()
   })
