@@ -25,6 +25,7 @@
 | `find.ts` | Find in page. |
 | `tab-menu.ts` | The right-click menu of a tab. No Electron at run time. |
 | `navigation.ts` | Follows the load of a page, and lists its history for the Back and Forward menus. |
+| `page-fullscreen.ts` | A page in full screen: takes the window with it, and puts the window back. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
