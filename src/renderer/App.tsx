@@ -12,6 +12,7 @@ import {
   Hand,
   House,
   Layers,
+  Paintbrush,
   PanelLeft,
   Pause,
   Plus,
@@ -26,8 +27,10 @@ import {
 } from 'lucide-react'
 import type { AppState, Tab } from '../shared/types'
 import { localLabel, localPort } from '../shared/local'
+import { paletteOf } from '../shared/look'
 import { googleSearch, NEW_TAB_URL } from '../shared/url'
 import BookmarksPanel from './BookmarksPanel'
+import { colorVars } from './colors'
 import DeviceScreen from './DeviceScreen'
 import DevicesPanel from './DevicesPanel'
 import DownloadToast from './DownloadToast'
@@ -37,9 +40,11 @@ import FindBar from './FindBar'
 import Home, { type Drafts } from './Home'
 import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
+import LookPanel from './LookPanel'
 import RecordButton from './RecordButton'
 import { getSnapshot, subscribe } from './state'
 import Toast from './Toast'
+import Wallpaper from './Wallpaper'
 
 export default function App() {
   const state = useSyncExternalStore(subscribe, getSnapshot)
@@ -56,12 +61,14 @@ function Shell({ state }: { state: AppState }) {
     if (!state.sidebar && sidebar.current?.contains(document.activeElement)) window.snowy.focusPage()
   }, [state.sidebar])
   return (
-    <div className={state.sidebar ? 'app' : 'app no-sidebar'}>
+    <div className={state.sidebar ? 'app' : 'app no-sidebar'} style={colorVars(paletteOf(state.look))}>
+      <Wallpaper look={state.look} />
       {/* Hidden with CSS, so open folders and collapsed spaces are still there when it shows again. */}
       <Sidebar state={state} ref={sidebar} />
       <Toolbar state={state} active={active} profileId={state.activeProfileId} />
       {state.home && <Home state={state} drafts={drafts} onDrafts={setDrafts} />}
       {state.devices && <DeviceScreen />}
+      {!state.home && !state.devices && <div className="page-frame" />}
       {active && state.problem && !state.home && !state.devices && <ErrorPage problem={state.problem} tabId={active.id} />}
       <Toast />
       <DownloadToast toast={state.toast} />
@@ -106,8 +113,9 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [view, setView] = useState<'tabs' | 'bookmarks' | 'files'>('tabs')
-  const show = (next: 'tabs' | 'bookmarks' | 'files') => {
+  const [view, setView] = useState<'tabs' | 'bookmarks' | 'files' | 'look'>('tabs')
+  const looking = !state.devices && view === 'look'
+  const show = (next: typeof view) => {
     setView(next)
     if (state.devices) window.snowy.setDevices(false)
   }
@@ -116,8 +124,17 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
   const bookmarkProfile = state.activeProfileId
   const bookmarkGroup = activeTab?.groupId ?? `${bookmarkProfile}-main`
   return (
-    <aside className="sidebar" ref={ref}>
+    <aside className="sidebar tile" ref={ref}>
       <div className="sidebar-top">
+        <button
+          className={looking ? 'icon on' : 'icon'}
+          aria-label="Wallpaper and colors"
+          title="Wallpaper and colors"
+          aria-pressed={looking}
+          onClick={() => show(looking ? 'tabs' : 'look')}
+        >
+          <Paintbrush size={15} />
+        </button>
         <button className="icon" aria-label="Hide sidebar" title="Hide sidebar" onClick={() => window.snowy.setSidebar(false)}>
           <PanelLeft size={16} />
         </button>
@@ -132,6 +149,8 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
       </div>
       {state.devices ? (
         <DevicesPanel />
+      ) : view === 'look' ? (
+        <LookPanel look={state.look} />
       ) : view === 'files' ? (
         <FilesPanel />
       ) : view === 'bookmarks' ? (
@@ -384,7 +403,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   }
 
   return (
-    <header className="toolbar">
+    <header className="toolbar tile">
       {!state.sidebar && (
         <button className="icon show-sidebar" aria-label="Show sidebar" title="Show sidebar" onClick={() => window.snowy.setSidebar(true)}>
           <PanelLeft size={16} />

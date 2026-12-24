@@ -163,6 +163,8 @@ export function fakeElectron(fake: FakeElectron) {
     setVisible = (visible: boolean) => void (this.visible = visible)
     setBounds = (bounds: WebContentsView['bounds']) => void (this.bounds = bounds)
     getBounds = () => this.bounds
+    radius = 0
+    setBorderRadius = (radius: number) => void (this.radius = radius)
   }
 
   class View {
@@ -203,6 +205,8 @@ export function fakeElectron(fake: FakeElectron) {
     getBounds = () => this.getContentBounds()
     bounds: any
     setBounds = (bounds: any) => void (this.bounds = bounds)
+    vibrancy: string | null = null
+    setVibrancy = (type: string | null) => void (this.vibrancy = type)
     setIgnoreMouseEvents = () => undefined
     setAlwaysOnTop = () => undefined
     setVisibleOnAllWorkspaces = () => undefined
@@ -301,6 +305,9 @@ export function fakeElectron(fake: FakeElectron) {
       constructor(readonly data: unknown) {}
     },
     shell: { showItemInFolder: () => undefined, openExternal: () => undefined },
-    nativeImage: {}
+    nativeImage: {
+      // One blue pixel.
+      createFromBuffer: () => ({ resize: () => ({ toBitmap: () => Uint8Array.from([230, 60, 20, 255]) }) })
+    }
   }
 }

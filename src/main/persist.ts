@@ -95,9 +95,9 @@ export function readTabs(file: string, onBad: (error: unknown) => void): SavedSt
 }
 
 /** Writes through a temp file, so a crash leaves the old file whole. The file is private to the user. */
-export function writeFileAtomic(path: string, text: string): void {
+export function writeFileAtomic(path: string, data: string | Uint8Array): void {
   const temp = `${path}.tmp`
-  writeFileSync(temp, text, { mode: 0o600 })
+  writeFileSync(temp, data, { mode: 0o600 })
   chmodSync(temp, 0o600)
   renameSync(temp, path)
 }

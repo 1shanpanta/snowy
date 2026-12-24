@@ -6,5 +6,5 @@
 .review .bar button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
 .review .bar button:disabled { opacity: 0.4; cursor: default; }
 .review .bar .pos { margin: 0 auto 0 6px; font-variant-numeric: tabular-nums; }
-.review .bar .open { color: #0b1220; background: var(--ice); font-weight: 600; }
-.review .bar .open:hover { background: #a8d0ff; }
+.review .bar .open { color: var(--ink); background: var(--ice); font-weight: 600; }
+.review .bar .open:hover { background: var(--ice-up); }

@@ -1,2 +1,2 @@
-.files-compare { display: flex; align-items: center; gap: 4px; margin: 0 8px 6px; padding: 4px 4px 4px 8px; border-radius: 8px; background: rgba(143, 194, 255, 0.14); font-size: 11.5px; }
+.files-compare { display: flex; align-items: center; gap: 4px; margin: 0 8px 6px; padding: 4px 4px 4px 8px; border-radius: 8px; background: var(--soft); font-size: 11.5px; }
 .files-compare span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

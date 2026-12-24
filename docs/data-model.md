@@ -59,6 +59,8 @@ All files are in the app data folder. The folder is `~/Library/Application Suppo
 | `tabs.json` | The user's tabs and the active tab. A bad file gives an empty restore. | 0600 |
 | `history.json` | The pages the user visited: `url`, `title` and `profileId`, newest first. Only http and https. At most 5000. | 0600 |
 | `sidebar.json` | `false` when the user hid the sidebar. A missing or bad file shows it. | 0600 |
+| `look.json` | The wallpaper, the colors, and the palette of the user's picture. A bad part takes its default. | 0600 |
+| `wallpaper.jpg` | A copy of the user's picture, at most 3200 pixels on its longest side. | 0600 |
 | `recipes/<name>.json` | One recipe: `name`, `site`, and `steps` with `text` and `stop`. The user writes these. | default |
 | `agent.sock` | The agent socket. | 0600 |
 | `clients/<client>.key` | The key of one client. | 0600 |
@@ -79,7 +81,7 @@ For each client the server keeps:
 - the mentions, the last 50, and the recipe step it reported
 - a write window for each device it uses
 
-`AgentInfo` carries `inbox` (the unread count) and `waiting` (`'signin'` or `null`). `AppState` carries `inspect`, `find`, `addressFocus`, `problem`, `toast`, `mentions`, `recipeRuns`, `devices`, `sidebar` and `recording`.
+`AgentInfo` carries `inbox` (the unread count) and `waiting` (`'signin'` or `null`). `AppState` carries `inspect`, `find`, `addressFocus`, `problem`, `toast`, `mentions`, `recipeRuns`, `devices`, `sidebar`, `look` and `recording`.
 
 ## Files written outside the app data folder
 

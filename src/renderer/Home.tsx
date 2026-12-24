@@ -6,6 +6,7 @@ import Activity from './Activity'
 import AddAgent from './AddAgent'
 import { CopyButton } from './CommandLine'
 import './home.css'
+import HomeTop from './HomeTop'
 import QuestionText from './QuestionText'
 import RecipeRuns from './RecipeRuns'
 import ReviewQueue from './ReviewQueue'
@@ -19,7 +20,10 @@ export default function Home({ state, drafts, onDrafts }: { state: AppState; dra
   const [kind, setKind] = useState(AGENT_KINDS[0]?.id ?? '')
   return (
     <main className="home">
-      <h1>Home</h1>
+      <HomeTop
+        profileId={state.activeProfileId}
+        groupId={state.groups.find((group) => group.profileId === state.activeProfileId)?.id ?? ''}
+      />
       {state.questions.length > 0 && (
         <section>
           <h2>Needs you</h2>

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { appState, byClass, byText, event, findAll, mount, propsOf } from './test-dom'
 import type { Bookmark } from '../shared/bookmarks'
+import { DEFAULT_LOOK, paletteOf } from '../shared/look'
 import App from './App'
 import BookmarksPanel from './BookmarksPanel'
 import { InspectBar } from './Inspect'
@@ -27,7 +28,7 @@ beforeEach(() => {
 
 describe('keys while an input method is composing', () => {
   it('Enter does not run a command bar item', async () => {
-    const page = await mount(<Palette data={{ tabs: [], available: ['new-tab'] }} />)
+    const page = await mount(<Palette data={{ tabs: [], available: ['new-tab'], colors: paletteOf(DEFAULT_LOOK) }} />)
     const input = findAll(page.container, (n) => n.nodeName === 'INPUT')[0]!
     await page.act(() => propsOf(input).onChange(event({ target: { value: 'にほん' } })))
     await page.act(() => propsOf(byClass(page.container, 'palette')[0]!).onKeyDown(composing('Enter')))
@@ -35,7 +36,7 @@ describe('keys while an input method is composing', () => {
   })
 
   it('Escape does not close the command bar', async () => {
-    const page = await mount(<Palette data={{ tabs: [], available: ['new-tab'] }} />)
+    const page = await mount(<Palette data={{ tabs: [], available: ['new-tab'], colors: paletteOf(DEFAULT_LOOK) }} />)
     await page.act(() => propsOf(byClass(page.container, 'palette')[0]!).onKeyDown(composing('Escape')))
     expect(close).not.toHaveBeenCalled()
   })

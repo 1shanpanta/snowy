@@ -1,0 +1,12 @@
+/* On the elements that carry the palette, because a variable takes its value where it is set. */
+.app, .palette {
+  --dim: color-mix(in srgb, var(--text) 74%, transparent);
+  --line: color-mix(in srgb, var(--text) 14%, transparent);
+  /* Text on the accent color. */
+  --ink: color-mix(in srgb, var(--base) 70%, black);
+  --ice-up: color-mix(in srgb, var(--ice) 78%, white);
+  --soft: color-mix(in srgb, var(--ice) 17%, transparent);
+  --edge: color-mix(in srgb, var(--ice) 36%, transparent);
+  --solid: color-mix(in srgb, var(--base) 94%, white);
+  color: var(--text);
+}

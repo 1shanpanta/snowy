@@ -43,6 +43,8 @@ import { isInside, listDir, searchFiles } from './files'
 import type { Mention } from '../shared/mentions'
 import { availableCommands, COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Inspector } from './inspect'
+import { paletteOf } from '../shared/look'
+import { LookStore } from './look'
 import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
@@ -61,8 +63,11 @@ import { sendToAgent } from './send'
 import { DEFAULT_SPACES, parseSpaces } from './spaces'
 import { CLOSED_LIMIT, TabStore } from './store'
 
-const SIDEBAR_W = 240
-const TOOLBAR_H = 48
+/** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
+const GAP = 8
+const SIDEBAR_W = 232
+const PAGE_TOP = 56
+const PAGE_RADIUS = 12
 /** The size of an agent's tab until the user opens it. */
 const AGENT_VIEWPORT = { width: 1280, height: 800 }
 const SLEEP_AFTER_MS = 10 * 60_000
@@ -176,7 +181,7 @@ let homeOpen = true
 let devicesOpen = false
 const sidebarFile = () => join(app.getPath('userData'), 'sidebar.json')
 let sidebarShown = readSidebar(sidebarFile())
-const sidebarWidth = () => (sidebarShown ? SIDEBAR_W : 0)
+const look = new LookStore(app.getPath('userData'))
 let agentServer: AgentServer | undefined
 const devices = startDevices(() => win)
 
@@ -291,6 +296,7 @@ const appState = (): AppState => ({
   problem: problems.get(store.activeId ?? '') ?? null,
   devices: devicesOpen,
   sidebar: sidebarShown,
+  look: look.get(),
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? [],
   toast: downloads.toast(),
@@ -418,12 +424,12 @@ function zoomPage(by: number | null): void {
 
 function pageArea(): Rectangle {
   const { width, height } = win.getContentBounds()
-  const left = sidebarWidth()
-  return { x: left, y: TOOLBAR_H, width: width - left, height: height - TOOLBAR_H }
+  const left = sidebarShown ? GAP + SIDEBAR_W + GAP : GAP
+  return { x: left, y: PAGE_TOP, width: width - left - GAP, height: height - PAGE_TOP - GAP }
 }
 
 /** Left of the window, out of sight. */
-const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: TOOLBAR_H, width, height })
+const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: PAGE_TOP, width, height })
 
 /**
  * The active tab fills the page area, unless Home is open. An agent tab stays visible but sits
@@ -438,6 +444,8 @@ function layout(): void {
     const agent = store.get(id)?.owner != null
     view.setVisible(front || agent)
     view.setBounds(front && !problems.has(id) ? shown : parked(view.getBounds()))
+    // Only on screen, so a screenshot of an agent tab behind keeps its corners.
+    view.setBorderRadius(front ? PAGE_RADIUS : 0)
   }
   placeOverlay()
 }
@@ -1057,7 +1065,7 @@ function togglePalette(): void {
     canOpenLast: openableMentions().length > 0,
     agentsStopped
   })
-  palette.toggle(win, { tabs, available })
+  palette.toggle(win, { tabs, available, colors: paletteOf(look.get()) })
 }
 
 function runPaletteAction(action: PaletteAction): void {
@@ -1361,7 +1369,38 @@ function wireTabMenu(): void {
   })
 }
 
+/** A picture hides the blur of the desktop, so macOS draws that blur only for the glass look. */
+const vibrancy = () => (look.get().wallpaper === 'glass' ? 'sidebar' : null)
+
+/** Runs a change of the look, and shows it. A failure keeps the look and tells the user. */
+async function changeLook(change: () => void | Promise<void>): Promise<void> {
+  try {
+    await change()
+  } catch (error) {
+    return notify(`Could not change the look: ${(error as Error).message}`)
+  }
+  if (win.isDestroyed()) return
+  win.setVibrancy(vibrancy())
+  emit()
+}
+
+async function pickWallpaper(): Promise<void> {
+  const picked = await dialog.showOpenDialog(win, {
+    properties: ['openFile'],
+    filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'heic', 'webp', 'avif', 'tif', 'tiff'] }]
+  })
+  const path = picked.canceled ? undefined : picked.filePaths[0]
+  if (path) await changeLook(() => look.usePicture(path))
+}
+
+function wireLookIpc(): void {
+  onChrome('look', (wallpaper, colors) => void changeLook(() => look.set({ wallpaper, colors })))
+  onChrome('look-picture', () => void pickWallpaper())
+  ipcMain.handle('look-picture-bytes', (e) => (fromChrome(e) ? look.pictureBytes() : null))
+}
+
 function wireIpc(): void {
+  wireLookIpc()
   wireFilesIpc()
   wireFileDrag({ fromChrome: (sender) => sender === win.webContents, roots: () => fileRoots })
   wireFileMenu({
@@ -1761,8 +1800,8 @@ function createWindow(): void {
     minWidth: 800,
     minHeight: 500,
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 16 },
-    vibrancy: 'sidebar',
+    trafficLightPosition: { x: 20, y: 21 },
+    vibrancy: vibrancy() ?? undefined,
     visualEffectState: 'active',
     backgroundColor: '#00000000',
     webPreferences: {

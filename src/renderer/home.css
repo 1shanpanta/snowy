@@ -1,70 +1,80 @@
 .home {
-  --dim: #c5d7eb;
-  --ice: #a7d7ff;
-  --column: 760px;
-  position: relative;
-  isolation: isolate;
+  --column: 720px;
   min-width: 0;
-  padding-block: clamp(28px, 6vh, 64px) 56px;
+  border-radius: 12px;
+  padding-block: clamp(20px, 7vh, 72px) 40px;
   /* This also caps the content at the column width. */
-  padding-inline: max(clamp(16px, 4vw, 52px), (100% - var(--column)) / 2);
-  background: linear-gradient(154deg, #395c79, #223e60 29%, #172b49 54%, #0e1d34 79%, #0a1527);
+  padding-inline: max(clamp(8px, 3vw, 40px), (100% - var(--column)) / 2);
 }
 
-/* Match the app grid so the fixed grain stays clear of the toolbar and sidebar. */
-.home::before {
-  content: '';
-  position: fixed;
-  inset: 48px 0 0 var(--sidebar);
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0.075;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='n' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='2 0 0 0 -.5 2 0 0 0 -.5 2 0 0 0 -.5 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
+/* The time and the date stand on the picture itself, so they need their own shade. */
 .home h1 {
-  /* Keep the gap even when the app resets heading margins. */
-  padding-bottom: 22px;
-  font-size: 30px;
-  line-height: 1.2;
-  font-weight: 650;
-  letter-spacing: -0.035em;
-  color: #f5faff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 20px;
+  margin-bottom: 20px;
+  color: #fff;
+  font-size: clamp(56px, 9vw, 96px);
+  line-height: 1;
+  font-weight: 200;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 28px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
 }
+.home h1 span { font-size: 24px; font-weight: 500; letter-spacing: -0.015em; text-shadow: 0 0 14px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.55); }
+
+.home-search { position: relative; margin-bottom: 28px; }
+.home-search svg { position: absolute; z-index: 1; left: 18px; top: 17px; color: var(--ice); pointer-events: none; }
+.home-search input {
+  width: 100%;
+  height: 52px;
+  padding: 0 20px 0 48px;
+  border: 0;
+  border-radius: 14px;
+  outline: none;
+  color: var(--text);
+  background: color-mix(in srgb, var(--base) 62%, transparent);
+  backdrop-filter: blur(28px) saturate(150%);
+  box-shadow: inset 0 0 0 1px var(--line), 0 12px 34px rgba(0, 0, 0, 0.26);
+  font: inherit;
+  font-size: 16px;
+}
+.home-search input::placeholder { color: var(--dim); }
+.home-search input:focus { box-shadow: inset 0 0 0 1.5px var(--ice), 0 12px 34px rgba(0, 0, 0, 0.26); }
 
 .home h2 {
-  margin: 26px 0 10px;
-  font-size: 15px;
+  margin: 0 0 10px;
+  font-size: 14px;
   line-height: 1.35;
   letter-spacing: -0.01em;
-  color: #dfedff;
 }
 
-.home h1 + section > h2:first-child { margin-top: 0; }
+/* One glass tile for each section. Its rows need no glass of their own. */
+.home > section,
+.home > div:has(> h2),
+.home .add-agent {
+  margin: 0 0 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--base) 68%, transparent);
+  backdrop-filter: blur(28px) saturate(150%);
+  box-shadow: inset 0 0 0 1px var(--line), 0 10px 28px rgba(0, 0, 0, 0.2);
+}
 
 .home .question,
 .home .agent,
 .home .recipe,
 .home .review,
-.home .activity ul,
-.home .add-agent {
-  border: 1px solid rgb(190 222 255 / 18%);
-  border-top-color: rgb(229 246 255 / 40%);
-  border-radius: 14px;
-  background-color: rgb(13 32 56 / 32%);
-  background-image: linear-gradient(135deg, rgb(220 242 255 / 13%), rgb(158 201 255 / 5%));
-  backdrop-filter: blur(12px) saturate(115%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 8%),
-    0 2px 4px rgb(4 12 26 / 10%),
-    0 10px 24px rgb(4 12 26 / 13%);
+.home .activity ul {
+  margin: 0 0 6px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 6%);
 }
+.home :is(.question, .agent, .recipe, .review, .activity ul):last-child { margin-bottom: 0; }
 
-.home .question {
-  padding: 16px;
-  border-color: rgb(162 214 255 / 44%);
-  background-color: rgb(15 50 89 / 54%);
-}
+.home .question { padding: 14px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--edge); }
 
 .home .question p { white-space: pre-wrap; }
 
@@ -79,56 +89,31 @@
 .home .question .block {
   display: flex;
   gap: 10px;
-  padding: 6px 7px 6px 14px;
-  border: 1px solid rgb(173 213 255 / 21%);
-  border-radius: 11px;
-  background: rgb(4 17 36 / 62%);
-  box-shadow: inset 0 2px 4px rgb(3 11 26 / 16%), 0 1px 0 rgb(214 240 255 / 9%);
+  padding: 5px 6px 5px 13px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 30%);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .home .question .scroll {
   flex: 1;
   min-width: 0;
   overflow-x: auto;
-  color-scheme: dark;
   padding-block: 6px;
-  color: #e3f2ff;
   font-size: 13px;
   line-height: 1.5;
   user-select: text;
 }
 
 .add-agent .command button,
-.home .question .block .copy { flex: none; width: 32px; height: 32px; border-radius: 7px; background: rgb(165 212 255 / 12%); color: #c6e5ff; }
+.home .question .block .copy { flex: none; width: 30px; height: 30px; border-radius: 7px; background: var(--soft); color: var(--text); }
 .add-agent .command button:hover:not(:disabled),
-.home .question .block .copy:hover { background: rgb(165 212 255 / 24%); color: white; }
+.home .question .block .copy:hover { background: var(--edge); }
 .home .question pre { margin: 0; font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 .home .question table { border-collapse: collapse; }
 .home .question :is(th, td) { padding: 4px 18px 4px 0; text-align: left; white-space: nowrap; }
-.home .question th { color: #c4e8ff; font-weight: 600; }
-.home .question tbody tr { border-top: 1px solid rgb(173 213 255 / 16%); }
-
-.home .agent,
-.home .recipe,
-.home .activity ul {
-  margin-bottom: 8px;
-  padding: 12px 16px;
-}
-
-.home .review { padding: 16px; }
-
-.home .add-agent.first {
-  border-radius: 20px;
-  border-color: rgb(175 219 255 / 34%);
-  border-top-color: rgb(236 250 255 / 70%);
-  border-left-color: rgb(208 237 255 / 48%);
-  background-color: rgb(24 55 92 / 42%);
-  background-image: linear-gradient(145deg, rgb(207 240 255 / 22%), rgb(157 209 255 / 11%) 48%, rgb(134 185 249 / 5%));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 13%),
-    0 3px 8px rgb(4 12 26 / 12%),
-    0 18px 42px -12px rgb(3 11 26 / 38%);
-}
+.home .question th { color: var(--ice); font-weight: 600; }
+.home .question tbody tr { border-top: 1px solid var(--line); }
 
 /* Keep an empty section's message close to its heading. */
 .home :is(section, div):has(> h2:first-child + .dim:last-child) {
@@ -136,11 +121,6 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 14px;
-  margin-top: 24px;
-  padding: 16px 20px;
-  border: 1px solid rgb(202 229 255 / 14%);
-  border-radius: 14px;
-  background: rgb(191 222 255 / 5%);
 }
 
 .home :is(section, div):has(> h2:first-child + .dim:last-child) > * { margin: 0; }
@@ -160,8 +140,8 @@
 .home .activity li + li { margin-top: 8px; }
 
 .error-page { padding-top: 18vh; }
-.home.error-page h1 { padding-bottom: 8px; overflow-wrap: anywhere; }
+.home.error-page h1 { margin-bottom: 8px; color: var(--text); font-size: 30px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; text-shadow: none; overflow-wrap: anywhere; }
 .error-page p { margin: 0 0 20px; color: var(--dim); }
-.error-page button { height: 32px; padding: 0 14px; border-radius: 8px; background: var(--ice); color: #0b1220; font-weight: 600; }
-.error-page button:hover { background: #c9e6ff; }
+.error-page button { height: 32px; padding: 0 14px; border-radius: 8px; background: var(--ice); color: var(--ink); font-weight: 600; }
+.error-page button:hover { background: var(--ice-up); }
 .error-page .code { margin-top: 28px; font-size: 12px; opacity: 0.7; }

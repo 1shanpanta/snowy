@@ -54,4 +54,6 @@ A decision stays here until it changes. A change adds one line that says what ch
 | The user can take over a tab. No agent can read or act on it until the user hands it back. | Before, only Stop kept an agent off a tab, and it cut the agent and dropped its questions. |
 | A link from another app opens in the space in front, with no question. | It is the space the user works in, and a card for each link is too slow. |
 | snowy keeps a history of the pages the user visits, and only Cmd+K reads it. A page an agent can use is not recorded. | A person must find a page again after a restart, and the history must not reach an agent. |
+| The window shows its own wallpaper, not the blur of macOS. The Glass look still has the blur. | The user picks how the browser looks, and macOS must not blur the desktop behind a picture that covers it. |
+| The approval cards do not take the user's colors. | A card must always look the same, so the user knows it. |
 | An agent tab has one preload, which only turns off `window.print()`. No other page view has a preload. | A page in an agent tab could open the print window of macOS over the user's work, and Electron has no switch for it. |
