@@ -23,8 +23,11 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 function setup(owner: string | null) {
   const session = new EventEmitter()
   const wc = Object.assign(new EventEmitter(), { session, downloadURL: () => undefined })
-  const downloads = new Downloads({ downloadsDir: () => dir, ownerOf: () => owner, window: () => ({}) as never, onChange: () => undefined })
+  const onChange = vi.fn()
+  const downloads = new Downloads({ downloadsDir: () => dir, ownerOf: () => owner, window: () => ({}) as never, onChange })
   downloads.watch(wc as never)
+  /** Every download that started, in order. */
+  const items: (EventEmitter & { cancel: () => void })[] = []
   /** Fires will-download as Electron does, and returns the save path the app picked. */
   const begin = (url: string, name: string, source: object = wc): string => {
     let path = ''
@@ -33,13 +36,25 @@ function setup(owner: string | null) {
       getURL: () => url,
       getFilename: () => name,
       setSavePath: (p: string) => (path = p),
-      cancel: () => undefined
+      canResume: () => true,
+      cancel: vi.fn(() => void item.emit('done', {}, 'cancelled'))
     })
+    items.push(item)
     session.emit('will-download', {}, item, source)
     return path
   }
-  return { wc, begin, downloads }
+  return { wc, begin, downloads, items, onChange }
 }
+
+it('holds the path picked in a save box, so no other download gets it', () => {
+  const { wc, begin, downloads } = setup(null)
+  const picked = join(dir, 'report.pdf')
+  downloads.saveTo(wc as never, 'https://a.test/mine', picked)
+  // The server of the picked file has not answered yet.
+  expect(basename(begin('https://b.test/other', 'report.pdf'))).toBe('report (1).pdf')
+  expect(begin('https://a.test/mine', 'x.pdf')).toBe(picked)
+  expect(basename(begin('https://c.test/other', 'report.pdf'))).toBe('report (2).pdf')
+})
 
 it('dismisses a toast by id and ignores a stale id', () => {
   const { downloads } = setup(null)

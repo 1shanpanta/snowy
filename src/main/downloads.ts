@@ -80,6 +80,8 @@ export class Downloads {
   /** Downloads an address to the path the user picked in a save box. */
   saveTo(wc: WebContents, url: string, path: string): void {
     this.chosen.set(wc, [...(this.chosen.get(wc) ?? []), { url, path }])
+    // No other download may take the name, also while the server has not answered.
+    this.reserved.add(path.toLowerCase())
     wc.downloadURL(url)
   }
 
@@ -107,29 +109,25 @@ export class Downloads {
     const url = item.getURLChain()[0] ?? item.getURL()
     const picked = this.chosen.get(source)
     const found = picked?.findIndex((save) => save.url === url) ?? -1
-    if (found >= 0) {
-      const { path } = picked!.splice(found, 1)[0]!
-      item.setSavePath(path)
-      // Nothing in snowy cancels a download, so any other end is a failure to tell.
-      item.once('done', (_e, state) => this.announcePage(path, state === 'completed'))
-      return
-    }
+    const chosen = found >= 0 ? picked!.splice(found, 1)[0]!.path : null
     const asked = this.media.get(source)
-    const at = asked?.indexOf(url) ?? -1
+    const at = chosen === null ? (asked?.indexOf(url) ?? -1) : -1
     const isMedia = at >= 0
     if (isMedia) asked?.splice(at, 1)
-    const owner = isMedia ? null : this.deps.ownerOf(source)
-    const dir = downloadFolder(this.deps.downloadsDir(), owner)
-    let path: string
-    try {
-      mkdirSync(dir, { recursive: true })
-      const taken = (p: string) => this.reserved.has(p.toLowerCase()) || existsSync(p) || (isMedia && existsSync(sidecarPath(p)))
-      path = uniquePath(dir, safeFileName(item.getFilename()), taken)
-    } catch (error) {
-      // No save path would open a Save As dialog, which takes focus.
-      console.error('download folder failed', error)
-      item.cancel()
-      return
+    const owner = chosen !== null || isMedia ? null : this.deps.ownerOf(source)
+    let path = chosen
+    if (path === null) {
+      const dir = downloadFolder(this.deps.downloadsDir(), owner)
+      try {
+        mkdirSync(dir, { recursive: true })
+        const taken = (p: string) => this.reserved.has(p.toLowerCase()) || existsSync(p) || (isMedia && existsSync(sidecarPath(p)))
+        path = uniquePath(dir, safeFileName(item.getFilename()), taken)
+      } catch (error) {
+        // No save path would open a Save As dialog, which takes focus.
+        console.error('download folder failed', error)
+        item.cancel()
+        return
+      }
     }
     this.reserved.add(path.toLowerCase())
     item.setSavePath(path)
@@ -139,7 +137,10 @@ export class Downloads {
       const ok = state === 'completed'
       if (owner) this.agents.finish(owner, ok ? path : null)
       if (ok && isMedia) this.writeSource(path, url)
-      if (state !== 'cancelled') this.notify({ name: basename(path), path, ok, by: owner })
+      // Nothing cancels a save from a save box on purpose, so that end is a failure to tell.
+      if (state !== 'cancelled' || chosen !== null) {
+        this.notify({ name: basename(path), path, ok, by: owner, ...(chosen !== null && { page: true }) })
+      }
     })
   }
 
