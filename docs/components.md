@@ -21,6 +21,7 @@
 | `spare-tab.ts` | Keeps one start page loaded for the next new tab. |
 | `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
 | `site-info.ts` | Says how the page on screen connected, and opens its site menu: permission answers, and delete of cookies and data. |
+| `sign-in.ts` | Asks for the name and password of a site or a proxy that uses HTTP sign-in. Only the page on screen of the user asks. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `download-list.ts` | The list of downloads and its actions. |
@@ -109,6 +110,7 @@
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
 | `DownloadsPanel.tsx` | The downloads list in the sidebar, and its button with the progress. |
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
+| `SignInCard.tsx` | The name and password card of an HTTP sign-in. |
 | `Palette.tsx` | The command bar. |
 | `useSuggestions.ts`, `SuggestionList.tsx` | The lines under an address field, for the toolbar and Home. `suggestions-main.tsx` draws them in their own window. |
 | `overlay-main.ts` | Draws the agent cursor, ripple and glow. |

@@ -196,8 +196,11 @@ export function fakeElectron(fake: FakeElectron) {
     getURL = () => this.loaded.at(-1) ?? ''
     /** The addresses of the frames inside the page. */
     frames: string[] = []
+    /** The address of the document on screen. A test sets it when a load has not committed. */
+    committed: string | undefined
     get mainFrame() {
       return {
+        url: this.committed ?? this.getURL(),
         framesInSubtree: [this.getURL(), ...this.frames].map((url) => ({ url })),
         executeJavaScript: (code: string) => (this.scripts.push(code), this.scriptDone)
       }
@@ -306,6 +309,7 @@ export function fakeElectron(fake: FakeElectron) {
     isDestroyed = () => this.destroyed
     isVisible = () => this.visible
     isMinimized = () => false
+    focus = () => void (this.focused = true)
     show = () => {
       this.visible = true
       this.emit('show')
@@ -331,6 +335,7 @@ export function fakeElectron(fake: FakeElectron) {
       if (this.destroyed) return
       this.destroyed = true
       this.emit('closed')
+      for (const child of fake.windows) if (child.options?.parent === this) child.destroy()
     }
   }
 

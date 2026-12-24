@@ -61,6 +61,7 @@ import { guardPermissions, type SitePermissions } from './permissions'
 import { SiteInfo } from './site-info'
 import { createSaver, createTabSaver, readSaved, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
 import { PageBookmark } from './page-bookmark'
+import { guardSignIn } from './sign-in'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
@@ -235,6 +236,14 @@ function tabOf(wc: WebContents): Tab | undefined {
 const ownerOf = (wc: WebContents): string | null => tabOf(wc)?.owner ?? null
 
 const untrusted = guardCertificates({ window: () => win, tabOf, front: () => (win.isVisible() ? frontPage() : undefined) })
+const signIn = guardSignIn({
+  window: () => win,
+  tabOf,
+  front: () => (win.isVisible() ? frontPage() : undefined),
+  shared: (id) => (agentServer?.activeClients(id) ?? []).length > 0,
+  taken: (id) => agentServer?.isTaken(id) === true,
+  notify: (text) => notify(text)
+})
 
 /** For each session, what the user answered its sites. */
 const permissions = new WeakMap<Session, SitePermissions>()
@@ -608,6 +617,7 @@ function layout(): void {
     view.setBorderRadius(front && !full ? PAGE_RADIUS : 0)
   }
   placeOverlay()
+  signIn.check()
 }
 
 /** For what needs the sidebar or the toolbar, which a page in full screen hides. */
@@ -779,6 +789,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   })
   downloads.watch(wc)
   siteInfo.watch(wc)
+  signIn.watch(wc)
   pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])
   const named = (title: string, explicitSet: boolean) => {
     if (store.update(id, { title })) emit()
