@@ -57,6 +57,7 @@ const api: SnowyApi = {
   filesDrag: (path) => ipcRenderer.send('files:drag', path),
   bookmarksList: () => ipcRenderer.invoke('bookmarks:list'),
   bookmarksImportMenu: () => ipcRenderer.send('bookmarks:import-menu'),
+  toggleBookmark: () => ipcRenderer.send('bookmarks:toggle-page'),
   bookmarkRemove: (key) => ipcRenderer.send('bookmarks:remove', key),
   bookmarkEdit: (key, title, url) => ipcRenderer.invoke('bookmarks:edit', key, title, url),
   bookmarkFolderRemove: (folder) => ipcRenderer.send('bookmarks:remove-folder', folder),

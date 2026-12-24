@@ -134,8 +134,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .toolbar { display: flex; align-items: center; gap: 4px; padding: 0 6px; -webkit-app-region: drag; }
 .toolbar > *, .sidebar button { -webkit-app-region: no-drag; }
-.address { flex: 1; margin: 0 4px; -webkit-app-region: no-drag; }
-.address input { width: 100%; height: 28px; padding: 0 12px; color: var(--text); background: rgba(255, 255, 255, 0.07); border: 1px solid transparent; border-radius: 8px; font: inherit; outline: none; }
+.address { position: relative; display: flex; flex: 1; margin: 0 4px; -webkit-app-region: no-drag; }
+.star { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 6px; }
+.star[aria-pressed='true'], .star[aria-pressed='true']:hover { color: var(--ice); }
+.address input { width: 100%; height: 28px; padding: 0 30px 0 12px; color: var(--text); background: rgba(255, 255, 255, 0.07); border: 1px solid transparent; border-radius: 8px; font: inherit; outline: none; }
 .address input:focus { border-color: var(--ice); }
 .reopen { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; color: var(--text); background: rgba(255, 255, 255, 0.07); white-space: nowrap; }
 .reopen:hover:not(:disabled) { background: rgba(255, 255, 255, 0.13); }

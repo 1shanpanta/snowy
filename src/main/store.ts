@@ -1,15 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { ClosedTab, Group, Profile, Tab, TabState } from '../shared/types'
-import { canLoadAgain, sameUrl } from '../shared/url'
+import { canLoadAgain, hashRoute, sameUrl } from '../shared/url'
 import type { SavedState, SavedTab } from './persist'
 import { mainGroups } from './spaces'
 
 export const CLOSED_LIMIT = 5
 
 type Closed = ClosedTab & { agent: boolean }
-
-/** A hash that names a page, such as #/inbox. sameUrl drops every hash, so this keeps two routes apart. */
-const hashRoute = (url: string): string => /#[!/].*/.exec(url)?.[0] ?? ''
 
 const MAX_NAME = 40
 
