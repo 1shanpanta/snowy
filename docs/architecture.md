@@ -97,6 +97,7 @@ agent --(MCP stdio or shell)--> snowy command --(Unix socket)--> agent server in
 - A stop, for one agent or for all, is saved. It holds after a restart until the user presses Resume.
 - A later connection sends `hello {client, key, session}`. The session id is optional. A connection takes one `hello`.
 - A session sees only tabs it opened in its granted spaces, and tabs the user shared with its client.
+- The menu of an agent tab has no Duplicate and no New Tab Below, so a tab of the user does not pass for one of the agent's. A duplicate of a shared tab is not shared.
 - `console_log` and `network_log` give only what a page did while the client could use the tab. The logs stay in memory.
 - The tabs a session opened and its write windows are its own. The grant, stop, revoke, shared tabs, site limits and denial cooldown belong to the client. The sessions of a client show one write card at a time for the same thing.
 - The tools are in `src/shared/tools.ts`. Each call goes through `callTool` in `src/main/agent/tools.ts`.

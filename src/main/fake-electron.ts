@@ -98,11 +98,16 @@ export function fakeElectron(fake: FakeElectron) {
     navigationHistory = {
       goBack: () => undefined,
       goForward: () => undefined,
-      length: () => this.loaded.length,
-      getActiveIndex: () => this.loaded.length - 1,
+      // As in Chromium: a page that has not committed counts one entry, but lists none.
+      length: () => Math.max(1, this.loaded.length),
+      getActiveIndex: () => Math.max(0, this.loaded.length - 1),
       getAllEntries: () => this.loaded.map((url) => ({ url, title: '' })),
       getEntryAtIndex: (index: number) => ({ url: this.loaded[index] ?? '', title: '' }),
-      restore: async ({ entries }: { entries: { url: string }[] }) => void (this.loaded = entries.map((entry) => entry.url))
+      restore: ({ entries, index }: { entries: { url: string }[]; index: number }) => {
+        if (!entries[index]) throw new Error('Invalid index')
+        this.loaded = entries.map((entry) => entry.url)
+        return Promise.resolve()
+      }
     }
     reloads = 0
     prints = 0
@@ -128,7 +133,8 @@ export function fakeElectron(fake: FakeElectron) {
     getZoomFactor = () => 1
     isDestroyed = () => this.destroyed
     isCurrentlyAudible = () => false
-    setAudioMuted = () => undefined
+    audioMuted = false
+    setAudioMuted = (muted: boolean) => void (this.audioMuted = muted)
     setWindowOpenHandler = (fn: any) => void (this.openHandler = fn)
     focus = () => void this.focused++
     reload = () => void this.reloads++
