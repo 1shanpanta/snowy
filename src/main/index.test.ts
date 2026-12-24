@@ -2143,7 +2143,8 @@ describe('open a file, save a page and view its source', () => {
     expect(urls()).toHaveLength(3)
     vi.advanceTimersByTime(5000)
     expect(JSON.parse(readFileSync(file('tabs.json'), 'utf8')).tabs.map((tab: { url: string }) => tab.url)).toEqual([A, B])
-    expect(existsSync(file('history.json')) ? readFileSync(file('history.json'), 'utf8') : '').not.toContain('view-source')
+    // Chromium reported the page's own address, and the source view is no visit of it.
+    expect(existsSync(file('history.json')) ? readFileSync(file('history.json'), 'utf8') : '').not.toContain(A)
     ipc('close', state().activeTabId)
     expect(state().closedCount['personal'] ?? 0).toBe(0)
   })
