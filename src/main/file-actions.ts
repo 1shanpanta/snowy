@@ -61,7 +61,7 @@ function stamp(path: string): string | null {
   return stats ? `${stats.ino} ${stats.mtimeMs}` : null
 }
 
-/** Open File, Save Page As and View Source. All three work only while a page is on screen. */
+/** Open File, Save Page As and View Source. The last two need a page on screen. */
 export class FileActions {
   constructor(private deps: FileActionDeps) {}
 
@@ -73,7 +73,6 @@ export class FileActions {
   }
 
   async openFiles(): Promise<void> {
-    if (!this.deps.front()) return
     const picked = await dialog.showOpenDialog(this.deps.win(), { properties: ['openFile', 'multiSelections'] })
     if (!picked.canceled) picked.filePaths.forEach((path) => this.openPath(path))
   }

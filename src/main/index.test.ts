@@ -2169,12 +2169,29 @@ describe('open a file, save a page and view its source', () => {
     expect(fake.menus.at(-1).map((item: any) => [item.label, item.enabled])).toEqual([['No agent can read a page source', false]])
   })
 
-  it('does nothing behind Home or for a page that did not load', async () => {
+  it('opens a file from Home, from Devices and with no tab open', async () => {
+    await shown()
+    const opened = async (name: string) => {
+      fake.openPaths = [`/tmp/${name}`]
+      openFile()
+      await settle()
+      return state().tabs.find((tab) => tab.id === state().activeTabId)?.url
+    }
+    ipc('home', true)
+    expect(await opened('home.html')).toBe('file:///tmp/home.html')
+    expect(state().home).toBe(false)
+    ipc('devices-open', true)
+    expect(await opened('devices.html')).toBe('file:///tmp/devices.html')
+    expect(state().devices).toBe(false)
+    for (const { id } of state().tabs) ipc('close', id)
+    expect(state().tabs).toEqual([])
+    expect(await opened('alone.html')).toBe('file:///tmp/alone.html')
+  })
+
+  it('saves and shows no source behind Home or for a page that did not load', async () => {
     const page = await shown()
-    fake.openPaths = ['/tmp/plan.html']
     fake.savePath = file('plan.html')
     const all = async () => {
-      openFile()
       save()
       source()
       await settle()
