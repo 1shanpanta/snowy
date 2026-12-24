@@ -242,11 +242,14 @@ export type PromptData =
   | { kind: 'write'; client: string; what: string; sites: string[]; minutes: number; guard: string | null; device: string | null; from: string[] | null; sensitive: string | null }
   | { kind: 'secret'; client: string; site: string; field: string; label: string }
   | { kind: 'attach'; client: string; name: string; size: number }
+  | { kind: 'sign-in'; host: string; proxy: boolean; insecure: boolean; wrong: boolean }
 
 export type PromptApi = {
   answer(allow: boolean): void
   /** Sends the secret the user typed. It goes to the page and never to the agent. */
   submitSecret(value: string): void
+  /** Sends the name and password of an HTTP sign-in. Chromium gets them and no agent does. */
+  signIn(name: string, password: string): void
 }
 
 /** What the overlay draws. `x` and `y` are screen pixels from the top left of the page area. */

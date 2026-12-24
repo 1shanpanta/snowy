@@ -19,6 +19,7 @@
 | `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs and the spare start page. |
 | `spare-tab.ts` | Keeps one start page loaded for the next new tab. |
 | `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
+| `sign-in.ts` | Asks for the name and password of a site or a proxy that uses HTTP sign-in. Only the page on screen of the user asks. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
@@ -95,6 +96,7 @@
 | `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
+| `SignInCard.tsx` | The name and password card of an HTTP sign-in. |
 | `Palette.tsx` | The command bar. |
 | `overlay-main.ts` | Draws the agent cursor, ripple and glow. |
 | `state.ts` | Holds the latest `AppState` for React. |

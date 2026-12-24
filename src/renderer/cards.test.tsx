@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { findAll, mount } from './test-dom'
+import { describe, expect, it, vi } from 'vitest'
+import { byText, event, findAll, mount, propsOf } from './test-dom'
 import SecretCard from './SecretCard'
+import SignInCard from './SignInCard'
 import WriteCard from './WriteCard'
 
 const rows = async (card: React.ReactNode) => findAll((await mount(card)).container, (n) => n.nodeName === 'DD').map((n) => n.textContent)
@@ -54,6 +55,40 @@ describe('approval cards', () => {
     expect((await rows(<WriteCard data={data} />)).slice(1, 3)).toEqual(['a.example', 'Open and read it for 10 minutes'])
     const text = (await mount(<WriteCard data={data} />)).container.textContent
     expect(text).toContain('The agent can see what you see there. This link can send what it read to x.gov.')
+  })
+
+  it('sends a name and a password, and cancels on Escape but not while an input method is open', async () => {
+    const api = { answer: vi.fn(), signIn: vi.fn(), submitSecret: vi.fn() }
+    Object.assign(window, { snowyPrompt: api })
+    const data = { kind: 'sign-in', host: 'a.test', proxy: false, insecure: true, wrong: true } as const
+    const card = await mount(<SignInCard data={data} />)
+    const inputs = () => findAll(card.container, (node) => node.nodeName === 'INPUT')
+    const button = () => byText(card.container, 'button', 'Sign In')
+    const form = findAll(card.container, (node) => node.nodeName === 'FORM')[0]!
+    expect(card.container.textContent).toContain('Sign in to a.test')
+    expect(card.container.textContent).toContain('Wrong name or password. Try again.')
+    expect(card.container.textContent).toContain('sent without protection')
+
+    await card.act(() => propsOf(form).onSubmit(event()))
+    expect([api.signIn.mock.calls, propsOf(button()).disabled]).toEqual([[], true])
+    await card.act(() => propsOf(inputs()[0]).onChange({ target: { value: 'ada' } }))
+    await card.act(() => propsOf(inputs()[1]).onChange({ target: { value: 'pw' } }))
+    await card.act(() => propsOf(form).onSubmit(event()))
+    expect(api.signIn.mock.calls).toEqual([['ada', 'pw']])
+
+    const main = findAll(card.container, (node) => node.nodeName === 'MAIN')[0]!
+    await card.act(() => propsOf(main).onKeyDown(event({ key: 'Escape', nativeEvent: { isComposing: true } })))
+    expect(api.answer).not.toHaveBeenCalled()
+    await card.act(() => propsOf(main).onKeyDown(event({ key: 'Escape' })))
+    expect(api.answer).toHaveBeenCalledWith(false)
+  })
+
+  it('names the proxy, and warns of nothing on a private connection', async () => {
+    const data = { kind: 'sign-in', host: 'proxy.lan:3128', proxy: true, insecure: false, wrong: false } as const
+    const text = (await mount(<SignInCard data={data} />)).container.textContent
+    expect(text).toContain('Sign in to the proxy proxy.lan:3128')
+    expect(text).not.toContain('Wrong')
+    expect(text).not.toContain('without protection')
   })
 
   it('clips a long field name and keeps the whole site', async () => {

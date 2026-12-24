@@ -55,6 +55,7 @@ import { perFrame } from './per-frame'
 import { guardCertificates } from './certificates'
 import { guardPermissions } from './permissions'
 import { createSaver, createTabSaver, readSaved, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
+import { guardSignIn } from './sign-in'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
@@ -198,6 +199,14 @@ function tabOf(wc: WebContents): Tab | undefined {
 const ownerOf = (wc: WebContents): string | null => tabOf(wc)?.owner ?? null
 
 guardCertificates({ window: () => win, tabOf, front: () => (win.isVisible() ? frontPage() : undefined) })
+const signIn = guardSignIn({
+  window: () => win,
+  tabOf,
+  front: () => (win.isVisible() ? frontPage() : undefined),
+  shared: (id) => (agentServer?.activeClients(id) ?? []).length > 0,
+  taken: (id) => agentServer?.isTaken(id) === true,
+  notify: (text) => notify(text)
+})
 
 /** For each session, the question before a link opens in another app. */
 const mayOpenApp = new WeakMap<Session, (page: string, link: string) => Promise<boolean>>()
@@ -460,6 +469,7 @@ function layout(): void {
     view.setBorderRadius(front ? PAGE_RADIUS : 0)
   }
   placeOverlay()
+  signIn.check()
 }
 
 const watchedAgentTab = (): WebContentsView | undefined => {
@@ -610,6 +620,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     if (store.update(id, { audible })) emit()
   })
   downloads.watch(wc)
+  signIn.watch(wc)
   pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])
   const named = (title: string, explicitSet: boolean) => {
     if (store.update(id, { title })) emit()

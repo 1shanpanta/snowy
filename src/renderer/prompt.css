@@ -43,3 +43,12 @@ footer .hold:active::before { transform: scaleX(1); transition: transform var(--
 .card input:focus { border-color: var(--ice); }
 footer button:disabled { opacity: 0.4; cursor: default; }
 .note { margin: 10px 0 0; color: var(--dim); font-size: 11.5px; }
+/* The whole host is shown, because its end says who it is. A very long one scrolls the card. */
+.sign-in { overflow-y: auto; -webkit-app-region: no-drag; }
+.sign-in header { align-items: flex-start; -webkit-app-region: drag; }
+.sign-in header svg { flex: none; margin-top: 1px; }
+.sign-in h1 { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.sign-in p { margin: 12px 0 0; color: var(--dim); }
+.sign-in [role='alert'] { color: var(--text); }
+.sign-in form { flex: 1 0 auto; gap: 10px; }
+.sign-in input { flex: none; }
