@@ -100,11 +100,19 @@ describe('history in the command bar', () => {
     const items = buildResults('home', [], all, bookmarks, history)
     expect(items.map((item) => item.hint)).toEqual(['Search', 'Bookmark', ...Array(5).fill('History'), 'Command'])
     expect(items[2]).toEqual({
-      id: 'history:0:https://home.com/1',
+      id: 'history:https://home.com/1',
       label: 'Home 1',
       hint: 'History',
       action: { type: 'open', input: 'https://home.com/1' }
     })
+  })
+
+  it('gives a line the same id wherever it stands, and one page in two folders two ids', () => {
+    const saved = { title: 'Saved', url: 'https://home.com/s', folder: ['A'] }
+    const copy = { ...saved, folder: ['B'] }
+    const ids = (bookmarks: typeof saved[]) => buildResults('home', [], [], bookmarks, []).map((item) => item.id)
+    expect(ids([copy, saved]).slice(1)).toEqual(ids([saved, copy]).slice(1).reverse())
+    expect(new Set(ids([saved, copy])).size).toBe(3)
   })
 
   it('shows the address of a page with no title', () => {
