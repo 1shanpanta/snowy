@@ -53,7 +53,8 @@ import { wireFileMenu } from './file-menu'
 import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
 import { perFrame } from './per-frame'
 import { guardCertificates } from './certificates'
-import { guardPermissions } from './permissions'
+import { guardPermissions, type SitePermissions } from './permissions'
+import { SiteInfo } from './site-info'
 import { createSaver, createTabSaver, readSaved, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
@@ -197,16 +198,27 @@ function tabOf(wc: WebContents): Tab | undefined {
 /** The agent that owns the tab showing this page, or null. */
 const ownerOf = (wc: WebContents): string | null => tabOf(wc)?.owner ?? null
 
-guardCertificates({ window: () => win, tabOf, front: () => (win.isVisible() ? frontPage() : undefined) })
+const untrusted = guardCertificates({ window: () => win, tabOf, front: () => (win.isVisible() ? frontPage() : undefined) })
 
-/** For each session, the question before a link opens in another app. */
-const mayOpenApp = new WeakMap<Session, (page: string, link: string) => Promise<boolean>>()
+/** For each session, what the user answered its sites. */
+const permissions = new WeakMap<Session, SitePermissions>()
+
+const siteInfo = new SiteInfo({
+  window: () => win,
+  onChange: () => emit(),
+  untrusted,
+  permissions: (session) => permissions.get(session),
+  userPages: () => [...views].flatMap(([id, view]) => (store.get(id)?.owner === null && view.webContents ? [view.webContents] : [])),
+  spaceName: (id) => store.snapshot().profiles.find((profile) => profile.id === id)?.name ?? id,
+  confirmDelete: (message, detail) => confirmDelete(message, detail),
+  notify: (text) => notify(text)
+})
 
 // Every session passes here once, so each space gets the handlers before its first page loads.
 app.on('session-created', (created) => {
   // The user does not see the spare page, so it must not ask for anything either.
   const refused = (wc: WebContents) => spare.holds(wc) || ownerOf(wc) !== null
-  mayOpenApp.set(created, guardPermissions(created, { window: () => win, refused }))
+  permissions.set(created, guardPermissions(created, { window: () => win, refused }))
   created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
 })
 
@@ -306,6 +318,7 @@ const appState = (): AppState => ({
   find: finder.state(),
   addressFocus,
   problem: problems.get(store.activeId ?? '') ?? null,
+  connection: connection(),
   devices: devicesOpen,
   sidebar: sidebarShown,
   look: look.get(),
@@ -318,6 +331,26 @@ const appState = (): AppState => ({
   recording: recorder.state(),
   control: control()
 })
+
+/** The page on screen, or null when there is none or it did not load. */
+function shownPage() {
+  const tab = activeTab()
+  const wc = frontPage()
+  return tab && wc && !problems.has(tab.id) ? { wc, profileId: tab.profileId, address: tab.url } : null
+}
+
+function connection(): AppState['connection'] {
+  const page = shownPage()
+  return page && siteInfo.connection(page.wc, page.address)
+}
+
+/** `x` and `y` are where the button sits in the window UI, which has its own zoom. */
+function openSiteMenu(x: unknown, y: unknown): void {
+  const page = shownPage()
+  if (!page || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x + y)) return
+  const zoom = win.webContents.getZoomFactor()
+  siteInfo.openMenu(page, Math.round(x * zoom), Math.round(y * zoom))
+}
 
 /** Newest first. A mention of a deleted space has nowhere to open, so it is left out. */
 function openableMentions(): Mention[] {
@@ -610,6 +643,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     if (store.update(id, { audible })) emit()
   })
   downloads.watch(wc)
+  siteInfo.watch(wc)
   pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])
   const named = (title: string, explicitSet: boolean) => {
     if (store.update(id, { title })) emit()
@@ -641,6 +675,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   })
   const arrived = (url: string, httpResponseCode: number) => {
     loaded.add(wc)
+    siteInfo.arrived(wc, url)
     if (problems.delete(id)) {
       layout()
       emit()
@@ -709,8 +744,9 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
       }
     }
     if (front && /^(mailto|tel|sms|facetime):/i.test(url)) {
-      mayOpenApp
-        .get(wc.session)?.(wc.getURL(), url)
+      permissions
+        .get(wc.session)
+        ?.mayOpenApp(wc.getURL(), url)
         .then((yes) => (yes ? shell.openExternal(url) : undefined))
         .catch((error: unknown) => console.error('snowy: open in another app', error))
     }
@@ -1479,6 +1515,7 @@ function wireIpc(): void {
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
   onChrome('takeover', toggleTakeover)
+  onChrome('site-menu', openSiteMenu)
   onChrome('help-open', (id) => {
     if (!isStr(id)) return
     const tabId = agentServer?.questions().find((q) => q.id === id)?.tabId

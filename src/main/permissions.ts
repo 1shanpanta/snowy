@@ -36,7 +36,8 @@ export type PermissionDeps = {
   refused(wc: WebContents): boolean
 }
 
-const siteOf = (address: string): string => {
+/** The key of an answer: the origin, or the scheme for a page with none, such as a file. */
+export const siteOf = (address: string): string => {
   try {
     const url = new URL(address)
     return url.origin === 'null' ? url.protocol : url.origin
@@ -51,12 +52,20 @@ function namesOf(permission: string, media: readonly string[], external?: string
   return [permission]
 }
 
+export type SitePermissions = {
+  /** The question for a link that snowy itself hands to another app. */
+  mayOpenApp(page: string, link: string): Promise<boolean>
+  /** What the user answered for a site: each permission, and whether it is allowed. */
+  answers(site: string): [name: string, allowed: boolean][]
+  /** Changes an answer. Null forgets it, so the site is asked again. */
+  set(site: string, name: string, allowed: boolean | null): void
+}
+
 /**
  * Electron grants every permission to a session with no handler. A tab of the user asks once per site
  * and keeps the answer until quit. A tab of an agent and the spare page get only the free ones.
- * Returns the question for a link that snowy itself hands to another app.
  */
-export function guardPermissions(session: Session, deps: PermissionDeps): (page: string, link: string) => Promise<boolean> {
+export function guardPermissions(session: Session, deps: PermissionDeps): SitePermissions {
   const answers = new Map<string, boolean>()
   const asking = new Map<string, Promise<boolean>>()
 
@@ -106,5 +115,13 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
     const names = namesOf(permission, details.mediaType ? [details.mediaType] : [])
     return names.every((name) => answers.get(`${siteOf(origin)} ${name}`) === true)
   })
-  return (page, link) => decide(siteOf(page), namesOf('openExternal', [], link))
+  return {
+    mayOpenApp: (page, link) => decide(siteOf(page), namesOf('openExternal', [], link)),
+    // A site has no space in it, so the first space ends the site.
+    answers: (site) => [...answers].flatMap(([key, allowed]) => (key.startsWith(`${site} `) ? [[key.slice(site.length + 1), allowed]] : [])),
+    set(site, name, allowed) {
+      if (allowed === null) answers.delete(`${site} ${name}`)
+      else answers.set(`${site} ${name}`, allowed)
+    }
+  }
 }

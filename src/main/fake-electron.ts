@@ -66,11 +66,14 @@ export function fakeElectron(fake: FakeElectron) {
         check: null as any,
         setPermissionRequestHandler: (fn: any) => (found.request = fn),
         setPermissionCheckHandler: (fn: any) => (found.check = fn),
-        clearStorageData: () => fake.clearStorage(),
+        cleared: [] as unknown[],
+        clearStorageData: (options?: unknown) => (found.cleared.push(options), fake.clearStorage()),
         getStoragePath: () => `${fake.dir}/Partitions/${partition.replace('persist:', '')}`,
         flushStorageData: () => undefined,
         jar: [] as any[],
+        removed: [] as [string, string][],
         cookies: {
+          remove: async (url: string, name: string) => void found.removed.push([url, name]),
           flushStore: async () => undefined,
           get: async () => found.jar,
           set: async (cookie: any) => void found.jar.push(cookie)
@@ -124,6 +127,11 @@ export function fakeElectron(fake: FakeElectron) {
       this.loaded.push(url)
     }
     getURL = () => this.loaded.at(-1) ?? ''
+    /** The addresses of the frames inside the page. */
+    frames: string[] = []
+    get mainFrame() {
+      return { framesInSubtree: [this.getURL(), ...this.frames].map((url) => ({ url })) }
+    }
     getTitle = () => 'page'
     getZoomFactor = () => 1
     isDestroyed = () => this.destroyed
