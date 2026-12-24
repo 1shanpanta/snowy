@@ -73,7 +73,7 @@ A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
 
 ## History
 
-Main keeps at most 5000 visits, one for each address in a space. The History view asks for the newest 100 of one space, and for 100 more at the end of the list. The visits are not part of `AppState`, and no agent tool reads them. A removal writes `history.json` at once.
+Main keeps at most 5000 visits, one for each address in a space. The History view asks for the newest 100 of one space, and for 100 more at the end of the list. The visits are not part of `AppState`, and no agent tool reads them. A removal writes `history.json` at once. `history.json.bad` goes only when all history is cleared or a space is deleted. A tab that loads again after sleep or a restart keeps the time of its visit.
 
 ## Spare start page
 
