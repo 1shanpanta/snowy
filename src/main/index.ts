@@ -204,6 +204,7 @@ const signIn = guardSignIn({
   tabOf,
   front: () => (win.isVisible() ? frontPage() : undefined),
   shared: (id) => (agentServer?.activeClients(id) ?? []).length > 0,
+  taken: (id) => agentServer?.isTaken(id) === true,
   notify: (text) => notify(text)
 })
 

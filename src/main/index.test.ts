@@ -1593,6 +1593,20 @@ describe('an HTTP sign-in', () => {
     expect(cards()).toHaveLength(1)
   })
 
+  it('asks nothing for an agent tab in front, even with its agent gone, until the user takes it over', async () => {
+    const id = host().newTab('personal', B, 'bot')!
+    ipc('activate', id)
+    await settle()
+    const page = viewOn(B)!.webContents
+    const asked = login(page, B)
+    await settle()
+    expect([asked.calls, cards()]).toEqual([[[]], []])
+    server.taken.add(id)
+    login(page, B)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
   it('asks one question, and a request for the same place takes the same answer', async () => {
     const page = await pageOn()
     const first = login(page)

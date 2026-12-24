@@ -22,11 +22,13 @@ type Page = { heading: string; tries: Map<string, number>; refused: Set<string> 
 export type SignInDeps = {
   window(): BrowserWindow
   /** The tab that shows this page. */
-  tabOf(wc: WebContents): { id: string; profileId: string } | undefined
+  tabOf(wc: WebContents): { id: string; profileId: string; owner: string | null } | undefined
   /** The page the user looks at now. */
   front(): WebContents | undefined
   /** True while an agent can use the tab. */
   shared(tabId: string): boolean
+  /** True while the user has taken the tab over. */
+  taken(tabId: string): boolean
   notify(text: string): void
 }
 
@@ -66,6 +68,8 @@ export function guardSignIn(deps: SignInDeps) {
       deps.notify('Take over the tab to sign in')
       return null
     }
+    // A tab that an agent opened stays its own after the agent is gone, until the user takes it.
+    if (tab.owner !== null && !deps.taken(tab.id)) return null
     const server = auth.isProxy ? `proxy ${auth.host}:${auth.port}` : url.origin
     const key = `${tab.profileId} ${server} ${auth.realm}`
     // One question at a time. A request for the same place waits for its answer.
