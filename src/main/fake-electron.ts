@@ -127,6 +127,11 @@ export function fakeElectron(fake: FakeElectron) {
       this.loaded.push(url)
     }
     getURL = () => this.loaded.at(-1) ?? ''
+    /** The addresses of the frames inside the page. */
+    frames: string[] = []
+    get mainFrame() {
+      return { framesInSubtree: [this.getURL(), ...this.frames].map((url) => ({ url })) }
+    }
     getTitle = () => 'page'
     getZoomFactor = () => 1
     isDestroyed = () => this.destroyed

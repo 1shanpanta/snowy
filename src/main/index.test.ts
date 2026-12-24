@@ -1607,6 +1607,19 @@ describe('the site in the address field', () => {
     expect(page.reloads).toBe(0)
   })
 
+  it('reloads a page of another site that holds the site in a frame', async () => {
+    const page = await userPage()
+    await request(page, 'media', { mediaTypes: ['video'] })
+    ipc('open', B, 'personal', 'personal-main', false)
+    const outer = viewOn(B).webContents
+    load(outer, B)
+    outer.frames = ['https://ads.example/', `${A}embed`]
+    ipc('activate', 'a')
+    const loads = vi.spyOn(outer, 'loadURL')
+    choose('Camera: Allowed', 'Deny')
+    expect(loads.mock.calls).toEqual([[B]])
+  })
+
   it('neither reloads an agent tab of the site nor gives it what the user allowed', async () => {
     const page = await userPage()
     await request(page, 'media', { mediaTypes: ['video'] })

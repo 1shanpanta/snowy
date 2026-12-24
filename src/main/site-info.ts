@@ -139,7 +139,9 @@ export class SiteInfo {
   private reloadSite(session: Session, site: string): void {
     for (const wc of this.deps.userPages()) {
       const page = this.committed.get(wc)
-      if (wc.session === session && page !== undefined && siteOf(page) === site) loadAgain(wc, page)
+      if (wc.session !== session || page === undefined) continue
+      // A frame of the site can hold the camera inside a page of another one.
+      if (siteOf(page) === site || wc.mainFrame.framesInSubtree.some((frame) => siteOf(frame.url) === site)) loadAgain(wc, page)
     }
   }
 
