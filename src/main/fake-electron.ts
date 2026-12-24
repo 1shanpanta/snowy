@@ -104,6 +104,11 @@ export function fakeElectron(fake: FakeElectron) {
       getEntryAtIndex: (index: number) => ({ url: this.loaded[index] ?? '', title: '' }),
       restore: async ({ entries }: { entries: { url: string }[] }) => void (this.loaded = entries.map((entry) => entry.url))
     }
+    /** The scripts main ran in the top frame. */
+    scripts: string[] = []
+    /** What the next script resolves with. A pending one stands for a page that has not answered. */
+    scriptDone: Promise<unknown> = Promise.resolve()
+    mainFrame = { executeJavaScript: (code: string) => (this.scripts.push(code), this.scriptDone) }
     reloads = 0
     prints = 0
     finds: unknown[] = []
@@ -190,6 +195,8 @@ export function fakeElectron(fake: FakeElectron) {
     destroyed = false
     visible = false
     fullScreen = false
+    focused = true
+    isFocused = () => this.focused
     file = ''
     query: any
     constructor(readonly options: any) {

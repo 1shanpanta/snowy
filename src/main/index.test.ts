@@ -2094,3 +2094,219 @@ describe('links from other apps', () => {
     expect(menuItem('snowy', 'Set as Default Browser...').enabled).toBe(false)
   })
 })
+
+describe('a page in full screen', () => {
+  const whole = { x: 0, y: 0, width: 1280, height: 800 }
+  const tile = { x: 248, y: 56, width: 1024, height: 736 }
+  const EXIT = expect.stringContaining('document.exitFullscreen()')
+  const unanswered = () => new Promise<never>(() => undefined)
+
+  async function watching(): Promise<any> {
+    putTabs(saved('b', B), saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A)
+  }
+
+  async function full(): Promise<any> {
+    const view = await watching()
+    view.webContents.emit('enter-html-full-screen')
+    await settle()
+    return view
+  }
+
+  it('gets the whole window with square corners, and its tile back when it leaves', async () => {
+    const view = await full()
+    expect(view.bounds).toEqual(whole)
+    expect(view.radius).toBe(0)
+    expect(main().isFullScreen()).toBe(true)
+    view.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(view.bounds).toEqual(tile)
+    expect(view.radius).toBe(12)
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('leaves the sidebar hidden when it was hidden before', async () => {
+    const view = await watching()
+    ipc('sidebar', false)
+    view.webContents.emit('enter-html-full-screen')
+    await settle()
+    expect(view.bounds).toEqual(whole)
+    view.webContents.emit('leave-html-full-screen')
+    expect(view.bounds).toMatchObject({ x: 8 })
+    expect(state().sidebar).toBe(false)
+  })
+
+  it('leaves a window in full screen that was there before', async () => {
+    const view = await watching()
+    main().fullScreen = true
+    view.webContents.emit('enter-html-full-screen')
+    view.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    expect(view.bounds).toEqual(tile)
+  })
+
+  it.each([
+    ['another tab', () => ipc('activate', 'b')],
+    ['the next tab', () => menuItem('Go', 'Next Tab').click()],
+    ['Home', () => ipc('home', true)],
+    ['Devices', () => ipc('devices-open', true)],
+    ['a new tab', () => menuItem('File', 'New Tab').click()],
+    ['a link from another app', () => fake.app.emit('open-url', { preventDefault: () => undefined }, 'https://c.com/')],
+    ['the address field', () => menuItem('File', 'Open Address').click()],
+    ['find', () => menuItem('View', 'Find in Page').click()],
+    ['a failed load', () => viewOn(A).webContents.emit('did-fail-load', {}, -105, 'ERR_FAILED', A, true)],
+    ['a crash', () => viewOn(A).webContents.emit('render-process-gone', {}, { reason: 'crashed' })]
+  ])('leaves full screen for %s', async (_name, act) => {
+    const view = await full()
+    act()
+    await settle()
+    expect(view.webContents.scripts).toEqual([EXIT])
+    expect(view.bounds).not.toEqual(whole)
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it.each([
+    ['the tab closes', () => ipc('close', 'a')],
+    ['the page closes itself', () => viewOn(A).webContents.close()]
+  ])('leaves full screen when %s', async (_name, act) => {
+    await full()
+    act()
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('takes the page out when the user takes the window out', async () => {
+    const view = await full()
+    main().setFullScreen(false)
+    await settle()
+    expect(view.webContents.scripts).toEqual([EXIT])
+    expect(view.bounds).toEqual(tile)
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('hides a window closed in full screen, with the page back in its tile', async () => {
+    const view = await full()
+    server.agents = [agent()]
+    main().close()
+    await settle()
+    expect(main().isVisible()).toBe(false)
+    expect(main().isFullScreen()).toBe(false)
+    expect(view.bounds).toEqual(tile)
+  })
+
+  it.each([
+    ['the tab of an agent the user watches', () => void ipc('activate', host().newTab('personal', 'https://c.com/', 'bot'))],
+    ['the tab of an agent behind', () => void host().newTab('personal', 'https://c.com/', 'bot')],
+    ['a tab of the user behind', () => ipc('activate', 'b')],
+    ['a page under Home', () => ipc('home', true)]
+  ])('never moves the window for %s', async (name, arrange) => {
+    await watching()
+    arrange()
+    const view = name.includes('agent') ? viewOn('https://c.com/') : viewOn(A)
+    const before = view.bounds
+    const move = vi.spyOn(main(), 'setFullScreen')
+    view.webContents.emit('enter-html-full-screen')
+    expect(move).not.toHaveBeenCalled()
+    expect(view.bounds).toEqual(before)
+    expect(view.webContents.scripts).toEqual([EXIT])
+  })
+
+  // Chromium has told the page yes already, so a refusal at the permission leaves its button dead.
+  it('answers yes to the request of every page', async () => {
+    await watching()
+    host().newTab('personal', 'https://c.com/', 'bot')
+    main().focused = false
+    vi.advanceTimersByTime(2000)
+    for (const url of [A, 'https://c.com/', NEW_TAB_URL]) {
+      const wc = viewOn(url).webContents
+      expect(await new Promise((resolve) => wc.session.request(wc, 'fullscreen', resolve, {}))).toBe(true)
+    }
+  })
+
+  it.each([
+    ['the window has no keyboard', () => void (main().focused = false)],
+    [
+      'an agent that has the tab runs a step',
+      () => {
+        server.agents = [agent({ step: 'Clicking' })]
+        server.shared.set('a', ['bot'])
+      }
+    ]
+  ])('takes the page straight out, and keeps the window, when %s', async (_name, arrange) => {
+    const view = await watching()
+    arrange()
+    const move = vi.spyOn(main(), 'setFullScreen')
+    view.webContents.emit('enter-html-full-screen')
+    await settle()
+    expect(move).not.toHaveBeenCalled()
+    expect(view.bounds).toEqual(tile)
+    expect(view.webContents.scripts).toEqual([EXIT])
+  })
+
+  it('takes the window when the agent that has the tab is idle', async () => {
+    const view = await watching()
+    server.agents = [agent({ step: null }), agent({ client: 'other', step: 'Clicking' })]
+    server.shared.set('a', ['bot'])
+    view.webContents.emit('enter-html-full-screen')
+    expect(view.bounds).toEqual(whole)
+  })
+
+  it('takes the window out only after the page is out', async () => {
+    const view = await full()
+    view.webContents.scriptDone = unanswered()
+    ipc('activate', 'b')
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    view.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('takes the window out when the page never answers', async () => {
+    const view = await full()
+    view.webContents.scriptDone = unanswered()
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(999)
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    vi.advanceTimersByTime(1)
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('keeps the window for the next page when the one before has not answered yet', async () => {
+    const view = await full()
+    view.webContents.scriptDone = unanswered()
+    ipc('activate', 'b')
+    const next = viewOn(B)
+    next.webContents.emit('enter-html-full-screen')
+    view.webContents.emit('leave-html-full-screen')
+    vi.advanceTimersByTime(1000)
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    next.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  // Blink refuses exitFullscreen until the page is in full screen, and the script can get there first.
+  it('exits a page that is not in full screen yet once it is', async () => {
+    const view = await full()
+    ipc('activate', 'b')
+    let changed = () => {}
+    const page = {
+      fullscreenElement: null as object | null,
+      exitFullscreen: vi.fn(async () => undefined),
+      addEventListener: (_name: string, listener: () => void) => void (changed = listener)
+    }
+    const done = new Function('document', `return ${view.webContents.scripts[0]}`)(page)
+    expect(page.exitFullscreen).not.toHaveBeenCalled()
+    page.fullscreenElement = {}
+    changed()
+    await done
+    expect(page.exitFullscreen).toHaveBeenCalledOnce()
+  })
+})

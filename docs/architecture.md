@@ -63,6 +63,12 @@ The window draws one picture, and the sidebar and the toolbar are see-through ti
 
 A palette has four colors, and `colors.css` makes all others from them. It comes with a wallpaper, from a color scheme, or from the pixels of the user's picture. The lightness is fixed, so text stays readable on any picture. Main makes the copy of the user's picture with `sips`, a program of macOS.
 
+## Full screen
+
+A page that asks for full screen gets the whole window, and the window goes to full screen with it. `page-fullscreen.ts` remembers how the window was, and puts it back. The page leaves full screen when another tab, Home, Devices or an error takes its place, when the user takes the window out of full screen, and for Find, Point and the address field.
+
+Page views have `disableHtmlFullscreenWindowResize`, so only snowy moves the window. It does so only for the page in front of a focused window, never for an agent tab, and not while an agent that has the tab runs a step. Every other page leaves full screen at once. snowy cannot refuse at the permission, because Chromium has told the page yes by then, and the page would stay stuck. A card for an agent floats over a full-screen window.
+
 ## Pop-ups
 
 A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
