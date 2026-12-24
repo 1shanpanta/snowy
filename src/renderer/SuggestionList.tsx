@@ -12,8 +12,8 @@ const keepInView = (row: HTMLLIElement | null) => {
 type Props = {
   rows: SuggestionRow[]
   selected: number
-  onHover(index: number): void
-  onPick(index: number, newTab: boolean): void
+  onHover(id: string): void
+  onPick(id: string, newTab: boolean): void
 }
 
 /** The lines under an address field. */
@@ -30,8 +30,8 @@ export default function SuggestionList({ rows, selected, onHover, onPick }: Prop
             aria-selected={index === selected}
             className={index === selected ? 'on' : ''}
             ref={index === selected ? keepInView : undefined}
-            onMouseMove={() => index !== selected && onHover(index)}
-            onClick={(e) => onPick(index, e.metaKey)}
+            onMouseMove={() => index !== selected && onHover(row.id)}
+            onClick={(e) => onPick(row.id, e.metaKey)}
           >
             <Icon size={15} />
             <span className="label">{row.label}</span>

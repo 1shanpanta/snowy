@@ -6,10 +6,10 @@ export type SuggestionRow = { id: string; label: string; hint: string; icon: 'se
 /** Where the list goes, in the CSS pixels of the window UI. */
 export type SuggestionAnchor = { x: number; y: number; width: number }
 
-/** What the list window tells the window UI. */
+/** What the list window tells the window UI. A line goes by its id, because the lines can move under the pointer. */
 export type SuggestionEvent =
-  | { type: 'hover'; index: number }
-  | { type: 'pick'; index: number; newTab: boolean }
+  | { type: 'hover'; id: string }
+  | { type: 'pick'; id: string; newTab: boolean }
   | { type: 'closed' }
 
 export type SuggestionData = { rows: SuggestionRow[]; selected: number; colors: Palette }
@@ -18,6 +18,6 @@ export type SuggestionsApi = {
   onData(cb: (data: SuggestionData) => void): void
   /** The list is on the page, at this height. The window shows only then, so it never shows the list before. */
   drawn(height: number): void
-  hover(index: number): void
-  pick(index: number, newTab: boolean): void
+  hover(id: string): void
+  pick(id: string, newTab: boolean): void
 }

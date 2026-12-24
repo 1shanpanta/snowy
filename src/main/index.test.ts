@@ -1796,16 +1796,16 @@ describe('the list under the address field', () => {
   it('passes on the pointer and a click of the list, and nothing from another page', async () => {
     await shownList()
     const sender = viewOn(A).webContents
-    fake.ipc.get('suggestions:pick')!({ sender }, 0, false)
+    fake.ipc.get('suggestions:pick')!({ sender }, 'typed', false)
     fake.ipc.get('suggestions:hide')!({ sender })
-    fromList('suggestions:pick', 'first', false)
+    fromList('suggestions:pick', 1, false)
     expect(events()).toEqual([])
     expect(popup().visible).toBe(true)
-    fromList('suggestions:hover', 2)
-    fromList('suggestions:pick', 1, true)
+    fromList('suggestions:hover', 'tab:a')
+    fromList('suggestions:pick', 'typed', true)
     expect(events()).toEqual([
-      { type: 'hover', index: 2 },
-      { type: 'pick', index: 1, newTab: true }
+      { type: 'hover', id: 'tab:a' },
+      { type: 'pick', id: 'typed', newTab: true }
     ])
   })
 

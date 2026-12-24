@@ -46,11 +46,11 @@ export class Suggestions {
     ipcMain.on('suggestions:drawn', (e, height) => {
       if (this.owns(e.sender) && Number.isFinite(height)) this.drawn(height as number)
     })
-    ipcMain.on('suggestions:hover', (e, index) => {
-      if (this.owns(e.sender) && Number.isInteger(index)) this.tell({ type: 'hover', index: index as number })
+    ipcMain.on('suggestions:hover', (e, id) => {
+      if (this.owns(e.sender) && typeof id === 'string') this.tell({ type: 'hover', id })
     })
-    ipcMain.on('suggestions:pick', (e, index, newTab) => {
-      if (this.owns(e.sender) && Number.isInteger(index)) this.tell({ type: 'pick', index: index as number, newTab: newTab === true })
+    ipcMain.on('suggestions:pick', (e, id, newTab) => {
+      if (this.owns(e.sender) && typeof id === 'string') this.tell({ type: 'pick', id, newTab: newTab === true })
     })
   }
 

@@ -17,7 +17,8 @@ const toRow = ({ id, label, hint, action }: PaletteItem): SuggestionRow => {
  */
 export function useSuggestions(query: string, tabs: Tab[]) {
   const [found, setFound] = useState(NONE)
-  const [selected, setSelected] = useState(0)
+  // The id of the marked line, not its place: tabs and late answers move the lines.
+  const [marked, setMarked] = useState<string | null>(null)
   const open = query.trim() !== ''
   if (!open && found !== NONE) setFound(NONE)
 
@@ -44,12 +45,18 @@ export function useSuggestions(query: string, tabs: Tab[]) {
     : []
   // Without a line for the text itself, such as for a `javascript:` address, Enter would do another thing.
   const items = all[0]?.id === 'typed' ? all : []
-  const pick = Math.min(selected, Math.max(items.length - 1, 0))
+  const indexOf = (id: string | null) => items.findIndex((item) => item.id === id)
+  const at = indexOf(marked)
+  // A line that is gone gives the mark back to the typed text, and it stays there if the line returns.
+  if (marked !== null && at < 0) setMarked(null)
+  const pick = Math.max(at, 0)
   return {
     items,
     rows: items.map(toRow),
     pick,
-    select: setSelected,
-    step: (by: 1 | -1) => setSelected((pick + by + items.length) % items.length)
+    indexOf,
+    /** Null marks the typed text. An id of no line changes nothing. */
+    select: (id: string | null) => (id === null || indexOf(id) >= 0) && setMarked(id),
+    step: (by: 1 | -1) => setMarked(items[(pick + by + items.length) % items.length]!.id)
   }
 }

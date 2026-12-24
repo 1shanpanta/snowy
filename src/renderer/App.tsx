@@ -414,7 +414,8 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
     e.preventDefault()
     go(entered())
   }
-  const take = (index: number, newTab: boolean) => {
+  const take = (id: string, newTab: boolean) => {
+    const index = list.indexOf(id)
     const action = list.items[index]?.action
     if (!action || action.type === 'command') return
     setTyping(false)
@@ -429,8 +430,8 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   }
   useEffect(() =>
     window.snowy.onSuggestion((event) => {
-      if (event.type === 'hover') list.select(event.index)
-      else if (event.type === 'pick') take(event.index, event.newTab)
+      if (event.type === 'hover') list.select(event.id)
+      else if (event.type === 'pick') take(event.id, event.newTab)
       else setDismissed(true)
     })
   )
@@ -481,7 +482,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
               setDraft(e.target.value)
               setTyping(true)
               setDismissed(false)
-              list.select(0)
+              list.select(null)
             }}
             onFocus={(e) => e.target.select()}
             // Once the user leaves the field, the next page must show its own address.
@@ -491,7 +492,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
               const open = list.items.length > 0
               // Enter searches Perplexity. Shift+Enter searches Google. On the first line the form submits.
               if (e.key === 'Enter' && e.shiftKey) go(googleSearch(draft))
-              else if (e.key === 'Enter' && list.pick > 0) take(list.pick, e.metaKey)
+              else if (e.key === 'Enter' && list.pick > 0) take(list.items[list.pick]!.id, e.metaKey)
               else if (open && e.key === 'ArrowDown') list.step(1)
               else if (open && e.key === 'ArrowUp') list.step(-1)
               else if (open && e.key === 'Escape') setDismissed(true)

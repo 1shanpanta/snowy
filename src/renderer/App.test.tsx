@@ -107,20 +107,21 @@ describe('the list under the address field', () => {
       ? []
       : rows.map((row, index) => (index === selected ? `[${row.label}]` : row.label))
   }
+  /** The id the list window got for the line with this label. */
+  const idOf = (label: string) => (showSuggestions.mock.lastCall![0] as SuggestionRow[]).find((row) => row.label === label)!.id
+  const docsTabs = [
+    tab({ title: 'Docs home' }),
+    tab({ id: 't2', title: 'Docs search', url: 'https://docs.example/search' }),
+    tab({ id: 'w', title: 'Docs at work', profileId: 'work' })
+  ]
+  /** An agent opens a matching tab behind, which comes before the bookmarks. */
+  const agentTab = tab({ id: 't3', title: 'Docs of the agent', url: 'https://docs.example/agent', owner: 'bot' })
   const openWithMatches = async () => {
     suggest.mockResolvedValue({
       bookmarks: [{ title: 'Docs guide', url: 'https://docs.example/guide', folder: [] }],
       history: [{ title: 'Docs changelog', url: 'https://docs.example/changes', profileId: 'personal' }]
     })
-    return openApp(
-      appState({
-        tabs: [
-          tab({ title: 'Docs home' }),
-          tab({ id: 't2', title: 'Docs search', url: 'https://docs.example/search' }),
-          tab({ id: 'w', title: 'Docs at work', profileId: 'work' })
-        ]
-      })
-    )
+    return openApp(appState({ tabs: docsTabs }))
   }
 
   it('lists what Enter does first, then tabs of the space but not this one, bookmarks and visited pages', async () => {
@@ -160,7 +161,7 @@ describe('the list under the address field', () => {
     expect(navigate).toHaveBeenCalledWith('t1', 'https://docs.example/guide')
     expect(propsOf(addressInput(page.container)).value).toBe('https://docs.example/guide')
     await type(page, 'docs')
-    await page.act(() => fromList({ type: 'pick', index: 3, newTab: true }))
+    await page.act(() => fromList({ type: 'pick', id: idOf('Docs changelog'), newTab: true }))
     expect(open).toHaveBeenCalledWith('https://docs.example/changes', 'personal', 'personal-main', false)
     expect(navigate).toHaveBeenCalledTimes(1)
   })
@@ -168,10 +169,61 @@ describe('the list under the address field', () => {
   it('takes the mark of the pointer, and Shift+Enter still searches Google for the typed text', async () => {
     const page = await openWithMatches()
     await type(page, 'docs')
-    await page.act(() => fromList({ type: 'hover', index: 2 }))
+    await page.act(() => fromList({ type: 'hover', id: idOf('Docs guide') }))
     expect(listed()[2]).toBe('[Docs guide]')
     await key(page, 'Enter', { shiftKey: true })
     expect(navigate).toHaveBeenCalledWith('t1', 'https://www.google.com/search?q=docs')
+  })
+
+  it('keeps the mark on its line when a tab opens above it, so Enter opens what is marked', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    await key(page, 'ArrowDown')
+    await key(page, 'ArrowDown')
+    await page.act(() => publish(appState({ tabs: [...docsTabs, agentTab] })))
+    expect(listed()).toEqual(['Search for "docs"', 'Docs search', 'Docs of the agent', '[Docs guide]', 'Docs changelog'])
+    await key(page, 'Enter')
+    expect(navigate).toHaveBeenCalledWith('t1', 'https://docs.example/guide')
+    expect(activate).not.toHaveBeenCalled()
+  })
+
+  it('keeps the mark on its line when a late answer moves it up', async () => {
+    const page = await openWithMatches()
+    await type(page, 'doc')
+    let answer!: (matches: PaletteMatches) => void
+    suggest.mockReturnValue(new Promise((done) => (answer = done)))
+    await type(page, 'docs')
+    await key(page, 'ArrowUp')
+    const visits = ['changelog', 'faq'].map((name) => ({ title: `Docs ${name}`, url: `https://docs.example/${name === 'faq' ? 'faq' : 'changes'}`, profileId: 'personal' }))
+    await page.act(() => answer({ bookmarks: [], history: visits }))
+    expect(listed()).toEqual(['Search for "docs"', 'Docs search', '[Docs changelog]', 'Docs faq'])
+  })
+
+  it('gives the mark back to the typed text when the marked line goes, and keeps it there', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    await key(page, 'ArrowDown')
+    const gone = idOf('Docs search')
+    await page.act(() => publish(appState({ tabs: [docsTabs[0]!] })))
+    expect(listed()[0]).toBe('[Search for "docs"]')
+    expect((await key(page, 'Enter')).preventDefault).not.toHaveBeenCalled()
+    await page.act(() => publish(appState({ tabs: docsTabs })))
+    expect(listed()[0]).toBe('[Search for "docs"]')
+    await page.act(() => publish(appState({ tabs: [docsTabs[0]!] })))
+    await page.act(() => fromList({ type: 'hover', id: gone }))
+    await page.act(() => fromList({ type: 'pick', id: gone, newTab: false }))
+    expect(activate).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('opens the line that was clicked, also after the rows moved under the pointer', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    const clicked = idOf('Docs guide')
+    await page.act(() => publish(appState({ tabs: [...docsTabs, agentTab] })))
+    await page.act(() => fromList({ type: 'pick', id: clicked, newTab: false }))
+    expect(navigate).toHaveBeenCalledWith('t1', 'https://docs.example/guide')
+    expect(activate).not.toHaveBeenCalled()
   })
 
   it('Esc closes the list, and Esc again puts the address back', async () => {

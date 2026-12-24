@@ -34,8 +34,8 @@ export default function HomeTop({ profileId, groupId, tabs }: { profileId: strin
     e.preventDefault()
     if (text.trim()) open(text)
   }
-  const take = (index: number) => {
-    const action = list.items[index]?.action
+  const take = (id: string) => {
+    const action = list.items[list.indexOf(id)]?.action
     if (action?.type === 'activate') window.snowy.activate(action.tabId)
     else if (action?.type === 'open') open(action.input)
   }
@@ -52,7 +52,7 @@ export default function HomeTop({ profileId, groupId, tabs }: { profileId: strin
           onChange={(e) => {
             setText(e.target.value)
             setListed(true)
-            list.select(0)
+            list.select(null)
           }}
           onBlur={() => setListed(false)}
           onKeyDown={(e) => {
@@ -60,7 +60,7 @@ export default function HomeTop({ profileId, groupId, tabs }: { profileId: strin
             const shown = list.items.length > 0
             // The same as in the toolbar: Shift+Enter searches Google.
             if (e.key === 'Enter' && e.shiftKey && text.trim()) open(googleSearch(text))
-            else if (e.key === 'Enter' && list.pick > 0) take(list.pick)
+            else if (e.key === 'Enter' && list.pick > 0) take(list.items[list.pick]!.id)
             else if (shown && e.key === 'ArrowDown') list.step(1)
             else if (shown && e.key === 'ArrowUp') list.step(-1)
             else if (shown && e.key === 'Escape') setListed(false)
