@@ -1594,6 +1594,18 @@ describe('the site in the address field', () => {
     expect([page.reloads, second.reloads, other.reloads]).toEqual([1, 1, 0])
   })
 
+  it('neither reloads an agent tab of the site nor gives it what the user allowed', async () => {
+    const page = await userPage()
+    await request(page, 'media', { mediaTypes: ['video'] })
+    host().newTab('personal', `${A}agent`, 'bot')
+    const agentPage = viewOn(`${A}agent`).webContents
+    load(agentPage, `${A}agent`)
+    expect(await request(agentPage, 'media', { mediaTypes: ['video'] })).toBe(false)
+    choose('Camera: Allowed', 'Deny')
+    expect([page.reloads, agentPage.reloads]).toEqual([1, 0])
+    expect(fake.menus).toHaveLength(1)
+  })
+
   it('deletes only the cookies the host receives, the data of its origin, and then reloads', async () => {
     const page = await userPage('https://shop.a.co.uk/')
     page.session.jar.push(
