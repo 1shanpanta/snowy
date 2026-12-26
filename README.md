@@ -43,6 +43,7 @@ flowchart LR
 | **Loading and history** | A tab shows a spinner while its page loads. Stop it with the X button or Cmd+. Right-click or hold Back or Forward to see the pages on that side. |
 | **Full screen** | The full screen button of a video fills the screen with the video alone. Esc goes back. |
 | **Zoom** | Cmd+Plus and Cmd+- zoom a page from 25% to 500%, and each site keeps its level. Away from 100%, the address field shows the level. Click it or press Cmd+0 for the actual size. |
+| **Link address** | Point at a link, or move to it with Tab, to see where it goes, at the bottom left of the page. |
 | **Default browser** | snowy, Set as Default Browser. Links and HTML files from other apps then open in the space in front. Only the packaged app can do it. |
 | **Print** | Cmd+P prints the page. To get a PDF, choose Save as PDF in the print window. |
 | **Site button** | The address field shows a lock, Not secure or Not trusted. Click it to change what you allowed the site, or to delete its cookies and data. |

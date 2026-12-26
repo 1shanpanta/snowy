@@ -17,7 +17,8 @@ export default defineConfig({
           palette: 'src/preload/palette.ts',
           suggestions: 'src/preload/suggestions.ts',
           'agent-page': 'src/preload/agent-page.ts',
-          recorder: 'src/preload/recorder.ts'
+          recorder: 'src/preload/recorder.ts',
+          'link-status': 'src/preload/link-status.ts'
         }
       }
     }
@@ -35,7 +36,8 @@ export default defineConfig({
           palette: 'src/renderer/palette.html',
           suggestions: 'src/renderer/suggestions.html',
           video: 'src/renderer/video.html',
-          recorder: 'src/renderer/recorder.html'
+          recorder: 'src/renderer/recorder.html',
+          'link-status': 'src/renderer/link-status.html'
         }
       }
     }

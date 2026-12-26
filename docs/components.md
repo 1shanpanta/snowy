@@ -13,6 +13,7 @@
 | `src/main/palette.ts` | The Cmd+K window. |
 | `src/main/suggestions.ts` | The window of the list under the address field, its place and its messages. |
 | `src/main/overlay.ts` | The agent pointer window. |
+| `src/main/link-status.ts` | The window that shows the address of the link under the mouse. |
 | `window-page.ts` | The web preferences and the page load that snowy's small windows share. |
 | `persist.ts` | Saves and restores the user's tabs. Saves a file after a quiet period. Sets a damaged file aside. |
 | `look.ts` | Saves the wallpaper and the colors. Copies the user's picture. |
@@ -85,6 +86,7 @@
 | `history.ts` | Which visited pages are kept, and the search in them. |
 | `image.ts` | Splits the image off a tool result. |
 | `url.ts` | Turns typed text into a URL or a search. |
+| `link-status.ts` | Makes a link address safe to show, and cuts it to the width of its box. |
 | `blocks.ts` | Finds the code blocks and tables in an agent's text, and builds their clipboard content. |
 
 ## Window UI (`src/renderer`)
@@ -118,6 +120,7 @@
 | `Palette.tsx` | The command bar. |
 | `useSuggestions.ts`, `SuggestionList.tsx` | The lines under an address field, for the toolbar and Home. `suggestions-main.tsx` draws them in their own window. |
 | `overlay-main.ts` | Draws the agent cursor, ripple and glow. |
+| `link-status-main.ts` | Draws the address of the link under the mouse. |
 | `state.ts` | Holds the latest `AppState` for React. |
 
 ## Tools

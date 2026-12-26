@@ -13,6 +13,7 @@ snowy is an Electron app. One main process owns all state. Small renderer window
 | Command bar | `palette.html` | A small floating window for Cmd+K. |
 | Address suggestions | `suggestions.html` | The list under the address field. It cannot take focus, so the keyboard stays in the field. One window is kept, and it gets its lines by message. |
 | Pointer overlay | `overlay.html` | A click-through window that draws the agent cursor over the page. |
+| Link address | `link-status.html` | A click-through window at the bottom left of the page. |
 | `snowy` command | `src/cli` | A thin client of the agent server. Also serves stdio MCP (`src/mcp`). |
 
 ```mermaid
@@ -61,6 +62,10 @@ A page view covers the window UI below it. When the user hides the sidebar, main
 A tab loads from the start of a new document in its main frame until the page stops loading (`navigation.ts`). A move inside a page, or a frame that loads late, starts no spinner. The history menu of Back and Forward is a native menu, because a page view would hide one that the window draws.
 
 Chromium keeps one zoom for each host in a space, for agent tabs too, and Electron saves it in the space's session, so snowy saves none.
+
+The address of a link under the mouse is in its own window for the same reason (`link-status.ts`). Only the page in front shows it, and an agent's own tab never does. It moves to the right while the pointer is at the bottom left. A link that gets the keyboard focus shows its address too.
+
+A window that shows also brings its parent to the front, so the address comes up only while the main window has the focus, and goes on `blur`.
 
 ## Wallpaper and colors
 
@@ -280,7 +285,7 @@ Record Tab (Cmd+Option+R) saves the active tab to `Recordings` in the downloads 
 
 ## Build
 
-`electron-vite` builds three targets. The main target has two entries: the app and the `snowy` command. The preload target has seven entries: window, prompt, overlay, palette, suggestions, recorder and agent page. The renderer target has seven: window, prompt, overlay, palette, suggestions, video and recorder.
+`electron-vite` builds three targets. The main target has two entries: the app and the `snowy` command. The preload target has eight entries: window, prompt, overlay, palette, suggestions, recorder, agent page and link address. The renderer target has eight: window, prompt, overlay, palette, suggestions, video, recorder and link address.
 
 `pnpm package` runs `electron-builder` and makes an unsigned arm64 dmg and zip in `dist/`. The `snowy` command in the package is at `Contents/Resources/app.asar/out/main/snowy.js`. File, Install snowy Command writes a shim to `~/.local/bin/snowy`. The shim runs the app's own Electron as Node, so the user needs no Node.
 
