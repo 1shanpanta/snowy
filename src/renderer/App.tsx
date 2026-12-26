@@ -467,21 +467,24 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       {state.control && (
         <button
           className={`reopen${state.control === 'user' ? ' on' : ''}`}
+          aria-label={state.control === 'user' ? 'Hand back' : 'Take over'}
           title={`${state.control === 'user' ? 'Hand back' : 'Take over'} (Cmd+Shift+H)`}
           onClick={() => window.snowy.toggleTakeover()}
         >
           <Hand size={14} />
-          {state.control === 'user' ? 'Hand back' : 'Take over'}
+          <span className="label">{state.control === 'user' ? 'Hand back' : 'Take over'}</span>
         </button>
       )}
       <RecordButton recording={state.recording} canRecord={active !== undefined && !active.sleeping} />
       <button
         className="reopen"
+        aria-label={`Reopen ${closedCount}`}
+        title="Reopen closed tabs"
         disabled={closedCount === 0}
         onClick={() => window.snowy.reopen(profileId, 5)}
       >
         <Undo2 size={14} />
-        Reopen
+        <span className="label">Reopen</span>
         <span className="count">{closedCount}</span>
       </button>
       {!state.sidebar && state.agentsStopped && (

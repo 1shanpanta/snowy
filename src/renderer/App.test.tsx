@@ -181,6 +181,18 @@ describe('toolbar buttons', () => {
     expect(page.container.textContent).not.toContain('Take over')
   })
 
+  // A narrow window hides `.label`, so the name and the tooltip must not come from it.
+  it('keeps the name and tooltip of each button whose words a narrow window hides', async () => {
+    const page = await openApp(appState({ control: 'user', closedCount: { personal: 3 } }))
+    const buttons = findAll(page.container, (n) => (n.getAttribute('class') ?? '').split(' ').includes('reopen'))
+    expect(buttons.map((b) => [byClass(b, 'label')[0]?.textContent, b.getAttribute('aria-label'), !!b.getAttribute('title')])).toEqual([
+      ['Point', 'Point', true],
+      ['Hand back', 'Hand back', true],
+      ['Record', 'Record tab', true],
+      ['Reopen', 'Reopen 3', true]
+    ])
+  })
+
   it('Record is off for a sleeping tab, which has no page to record', async () => {
     const page = await openApp(appState({ home: true, tabs: [tab({ sleeping: true })] }))
     expect(propsOf(byClass(page.container, 'record')[0]!).disabled).toBe(true)
