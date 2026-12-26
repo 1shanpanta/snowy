@@ -121,7 +121,8 @@ export class TabStore {
     }
     const tab = this.create(url, profileId, groupId, '', opts.owner ?? null)
     if (tab && activate) this.activeTabId = tab.id
-    if (tab && opts.opener) this.placeAfter(tab, opts.opener)
+    // A pinned opener stands in no group, so its link goes last.
+    if (tab && opts.opener && !this.get(opts.opener)?.pinned) this.placeAfter(tab, opts.opener)
     return tab
   }
 

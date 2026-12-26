@@ -36,6 +36,14 @@ describe('open', () => {
     open('https://d.com', first.id)
     expect(store.snapshot().tabs.map((tab) => tab.url)).toEqual(['https://a.com', 'https://c.com', 'https://d.com', 'https://b.com'])
   })
+  it('puts the links of a pinned tab last, wherever the pin stands in the list', () => {
+    const open = (url: string, opener?: string) => store.open(url, 'work', 'work-main', false, { activate: false, opener })!
+    const pinned = open('https://a.com')
+    store.pin(pinned.id, true)
+    open('https://b.com')
+    open('https://c.com', pinned.id)
+    expect(store.snapshot().tabs.map((tab) => tab.url)).toEqual(['https://a.com', 'https://b.com', 'https://c.com'])
+  })
   it('keeps what an opened tab opened with it, also after that tab closes', () => {
     const open = (url: string, opener?: string) => store.open(url, 'work', 'work-main', false, { activate: false, opener })!
     const order = () => store.snapshot().tabs.map((tab) => tab.url.at(-5)).join('')
