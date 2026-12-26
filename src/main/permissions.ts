@@ -38,6 +38,8 @@ export type PermissionDeps = {
   refused(wc: WebContents): boolean
   /** True for a tab that an agent can use now. Such a page may not start a screen share. */
   agentCanUse(wc: WebContents): boolean
+  /** The page got the screen, the camera or the microphone. */
+  captures(wc: WebContents): void
 }
 
 const siteOf = (address: string): string => {
@@ -113,7 +115,11 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
     if (!names.every((name) => Object.hasOwn(PHRASES, name) || name.startsWith('open '))) return callback(false)
     // Asked again after the answer: the user can share the tab while the question is open.
     decide(siteOf(details.requestingUrl), names).then(
-      (yes) => callback(yes && !barred()),
+      (yes) => {
+        const granted = yes && !barred()
+        if (granted && (permission === 'media' || permission === 'display-capture')) deps.captures(wc)
+        callback(granted)
+      },
       (error: unknown) => {
         console.error('snowy: permission question', error)
         callback(false)

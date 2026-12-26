@@ -1395,6 +1395,36 @@ describe('web page permissions', () => {
     expect(fake.boxes).toHaveLength(1)
   })
 
+  it.each([
+    ['the screen', 'display-capture', {}],
+    ['the camera', 'media', { mediaTypes: ['video'] }]
+  ])('keeps a tab that got %s awake until it loads another page', async (_name, permission, details) => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    expect(await request(page, permission, details)).toBe(true)
+    ipc('activate', 'b')
+    page.emit('did-navigate-in-page', {}, `${A}#two`, true)
+    vi.advanceTimersByTime(30 * 60_000)
+    expect(page.destroyed).toBe(false)
+    page.emit('did-navigate', {}, `${A}next`, 200)
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(page.destroyed).toBe(true)
+  })
+
+  it('lets a tab sleep after a no to the camera', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    fake.response = 0
+    expect(await request(page, 'media', { mediaTypes: ['video'] })).toBe(false)
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(page.destroyed).toBe(true)
+  })
+
   it('leaves the pick to macOS, and refuses with a reason where macOS has no picker', async () => {
     const page = await userPage()
     expect(page.session.displayOptions).toEqual({ useSystemPicker: true })
