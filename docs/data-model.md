@@ -42,7 +42,9 @@ erDiagram
 - The user can drag a tab to another place in its group. `tabs.json` keeps the order. A tab cannot move to another group or space.
 - The user can pin a tab of their own, never an agent tab. The pinned tabs of a space stand as icons above its groups, and `tabs.json` keeps the pin. A pinned tab keeps its group, so Unpin puts it back at the top of that group.
 - Cmd+W does not close a pinned tab. It shows the unpinned tab of the user that was used last, or Home, and the pinned page stays loaded. To close a pinned tab, unpin it first. A page can still close itself with `window.close()`.
-- Close Group does not close pinned tabs. They move to `Main` when their group goes.
+- Close Group does not close pinned tabs. They move to `Main` when their group goes. A group other than `Main` that holds only pinned tabs shows no heading.
+- A close never brings a pinned tab to the front. When only pinned tabs are left, snowy shows Home.
+- Reopen brings a pinned tab back pinned. `tabs.json` lists pinned tabs first, so its limit of 1000 tabs drops them last.
 - Close Group closes the tabs of a group. A group other than `Main` is removed with them. A tab reopened from it goes to `Main`. snowy asks first when the group has more than 5 tabs, because Reopen keeps only 5.
 - A space id is made from its name: lower case letters, digits and hyphens, at most 30 characters. A repeated name gets `-2`, `-3`.
 - A space name is one line and at most 40 characters.
