@@ -2,9 +2,9 @@ import type { MenuItemConstructorOptions } from 'electron'
 import type { Tab } from '../shared/types'
 import { canLoadAgain } from '../shared/url'
 
-/** The tabs under this one in its group, in the order of the sidebar. */
+/** The tabs under this one in its group, in the order of the sidebar. All of its group are under a pinned one. */
 export function tabsBelow(tabs: Tab[], { id, groupId }: Tab): Tab[] {
-  const group = tabs.filter((tab) => tab.groupId === groupId)
+  const group = tabs.filter((tab) => tab.groupId === groupId && !tab.pinned)
   return group.slice(group.findIndex((tab) => tab.id === id) + 1)
 }
 
@@ -19,15 +19,18 @@ export type TabActions = {
   reopen(): void
 }
 
-/** The right-click menu of a tab. "Others" and "Below" stay in its group, which belongs to one space or one agent. */
+/**
+ * The right-click menu of a tab. "Others" and "Below" stay in its group, which belongs to one space or one agent.
+ * They skip pinned tabs, and are off for a pinned one: its icon stands in no group.
+ */
 export function tabMenu(
   tab: Tab,
   tabs: Tab[],
   { canReopen, share }: { canReopen: boolean; share: MenuItemConstructorOptions[] },
   actions: TabActions
 ): MenuItemConstructorOptions[] {
-  const others = tabs.filter((other) => other.groupId === tab.groupId && other.id !== tab.id)
-  const below = tabsBelow(tabs, tab)
+  const others = tab.pinned ? [] : tabs.filter((other) => other.groupId === tab.groupId && !other.pinned && other.id !== tab.id)
+  const below = tab.pinned ? [] : tabsBelow(tabs, tab)
   const closeMany = (label: string, gone: Tab[]): MenuItemConstructorOptions => ({
     label,
     enabled: gone.length > 0,

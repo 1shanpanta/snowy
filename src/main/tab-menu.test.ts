@@ -35,6 +35,17 @@ describe('the menu of a tab', () => {
     ])
   })
 
+  it('skips pinned tabs, and closes none from the menu of a pinned one', () => {
+    const all = [tab({ id: 'a' }), tab({ id: 'p', pinned: true }), tab({ id: 'b' }), tab({ id: 'c' })]
+    const { click, did } = menu('a', {}, all)
+    click('Close Others')
+    expect(did.closeMany).toHaveBeenLastCalledWith(['b', 'c'])
+    click('Close Tabs Below')
+    expect(did.closeMany).toHaveBeenLastCalledWith(['b', 'c'])
+    const { item } = menu('p', {}, all)
+    expect([item('Close Others')!.enabled, item('Close Tabs Below')!.enabled]).toEqual([false, false])
+  })
+
   it('closes the others and the ones below of its own group', () => {
     const { click, did } = menu('b')
     click('Close Others')
