@@ -72,6 +72,7 @@ import { SpareTab } from './spare-tab'
 import { Suggestions } from './suggestions'
 import { CLOSED_LIMIT, TabStore } from './store'
 import { tabMenu, tabsBelow } from './tab-menu'
+import { Closing, refusesToClose, unsavedLine } from './unsaved'
 
 /** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
 const GAP = 8
@@ -201,6 +202,11 @@ type SleepingHistory = { entries: NavigationEntry[]; index: number }
 const asleep = new Map<string, SleepingHistory>()
 /** The tabs whose page was asked to close for sleep, until it closes or refuses. */
 const fallingAsleep = new Map<string, SleepingHistory | null>()
+/** The tabs whose page gave a check for unsaved work no answer. A close that comes late keeps the tab. */
+const unanswered = new Map<string, SleepingHistory | null>()
+const closing = new Closing()
+/** How many questions about many tabs wait for their pages. A page that closes for one does not wake at once. */
+let checkingPages = 0
 /** The tabs whose page did not load or crashed. */
 const problems = new Map<string, Problem>()
 let lastProblem = 0
@@ -893,7 +899,11 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
   })
   // A page with unsaved work asks to stay. Without this, Electron cancels the load and says nothing.
   wc.on('will-prevent-unload', (event) => {
-    if (fallingAsleep.delete(id)) return void lastActive.set(id, Date.now())
+    if (fallingAsleep.delete(id) || unanswered.delete(id)) return void lastActive.set(id, Date.now())
+    // The user must see the page that the question is about.
+    const behind = closing.settle(id) && (covered() || store.activeId !== id)
+    const front = { id: store.activeId, home: homeOpen, devices: devicesOpen }
+    if (behind) showTab(store.get(id))
     const leave =
       store.get(id)?.owner !== null ||
       dialog.showMessageBoxSync(win, {
@@ -904,7 +914,14 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
         defaultId: 1,
         cancelId: 1
       }) === 0
-    if (leave) event.preventDefault()
+    if (!leave) return
+    event.preventDefault()
+    // The tab goes, so what the user was on before the question comes back.
+    if (!behind) return
+    if (front.id) store.activate(front.id)
+    homeOpen = front.home
+    devicesOpen = front.devices
+    refresh()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (!isMainFrame) return
@@ -954,7 +971,7 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     if (views.get(id) !== view || quitting || win.isDestroyed()) return
     views.delete(id)
     win.contentView.removeChildView(view)
-    if (fallingAsleep.has(id)) fellAsleep(id)
+    if (fallingAsleep.has(id) || unanswered.has(id)) fellAsleep(id)
     else closeTab(id, true, store.get(id)?.owner === null)
   })
   // Before the view is added: later, a view that is hidden or parked gives its page no size.
@@ -1032,6 +1049,8 @@ function forgetTab(id: string): void {
   errorPages.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
+  unanswered.delete(id)
+  closing.settle(id)
   agentServer?.tabClosed(id)
 }
 
@@ -1084,6 +1103,52 @@ function closeTab(id: string, keep = true, focus = true): void {
   else emit()
 }
 
+/** A close by the user. A page with unsaved work can refuse it, see will-prevent-unload. An agent's tab cannot. */
+function closeByUser(id: string): void {
+  if (closing.has(id)) return
+  const wc = views.get(id)?.webContents
+  // A sleeping, crashed or failed page has nothing to lose.
+  if (!wc || store.get(id)?.owner !== null || problems.has(id)) return closeTab(id)
+  fallingAsleep.delete(id)
+  unanswered.delete(id)
+  closing.ask(id, wc, () => closeTab(id))
+}
+
+/** The agents that run a call or wait. */
+const busyAgents = () => new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
+
+/** A tab with sound, so a call that is quiet for a moment does not end. Or a shared tab while its agent is busy. */
+const inUse = (id: string, wc: WebContents, busy: Set<string>): boolean =>
+  wc.isCurrentlyAudible() || (agentServer?.sharedWith(id).some((client) => busy.has(client)) ?? false)
+
+/**
+ * Puts these tabs of the user to sleep, to find the ones with unsaved work: only a close asks a page.
+ * Those refuse and stay as they are. Gives their ids. A page in use or recording is left alone, and not
+ * checked. Only for after the user said yes to the close.
+ */
+async function unsavedAmong(ids: string[]): Promise<string[]> {
+  checkingPages++
+  const busy = busyAgents()
+  const recording = recorder.state()?.tabId
+  const refused = await Promise.all(
+    ids.map(async (id) => {
+      const wc = views.get(id)?.webContents
+      const tab = store.get(id)
+      // A page that cannot load again would be lost by the question itself.
+      if (!wc || tab?.owner !== null || !canLoadAgain(tab.url) || problems.has(id) || closing.has(id)) return []
+      if (id === recording || inUse(id, wc, busy)) return []
+      markFallingAsleep(id, wc)
+      const refused = await refusesToClose(wc)
+      // With no answer the mark for sleep moves aside, so a later crash still shows and the tab can sleep again.
+      const past = fallingAsleep.get(id) ?? null
+      if (refused === null && fallingAsleep.delete(id)) unanswered.set(id, past)
+      return refused ? [id] : []
+    })
+  )
+  checkingPages--
+  return refused.flat()
+}
+
 const self = { pid: process.pid, uid: process.getuid!() }
 
 /** The local servers of a group that snowy may stop now, each still in the repo its label names. */
@@ -1112,7 +1177,10 @@ async function stopAndReport(server: { port: number; root: string }): Promise<vo
   }
 }
 
-/** Closes the tabs of a group. It asks first about a local server that only this group shows, and about tabs that Reopen cannot bring back. */
+/**
+ * Closes the tabs of a group. It asks first about a local server that only this group shows, and about tabs
+ * that Reopen cannot bring back. After that, it asks about unsaved work.
+ */
 async function closeGroup(id: string): Promise<void> {
   const servers = await stoppableServers(id)
   const { groups, tabs } = store.snapshot()
@@ -1137,6 +1205,19 @@ async function closeGroup(id: string): Promise<void> {
     })
     if (response === cancelId) return
     stop = servers.length > 0 && response === 0
+  }
+  const unsaved = await unsavedAmong(store.snapshot().tabs.filter((tab) => tab.groupId === id).map((tab) => tab.id))
+  if (unsaved.length) {
+    showTab(store.get(unsaved[0]!))
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Close the group "${name}"?`,
+      detail: unsavedLine(unsaved.length),
+      buttons: ['Close Group', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response === 1) return
   }
   // Read again: an agent can open a tab on one of these ports while the box is up.
   const unused = new Set(groupServers(store.snapshot().tabs, id).map((server) => server.port))
@@ -1210,16 +1291,14 @@ function stepTab(by: 1 | -1): void {
 }
 
 function sleepIdleTabs(): void {
-  const busy = new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
+  const busy = busyAgents()
   for (const [id, view] of views) {
     const tab = store.get(id)
-    if (id === store.activeId || !tab || tab.owner !== null || !canLoadAgain(tab.url) || fallingAsleep.has(id)) continue
-    // A tab with sound counts as in use, so a call that is quiet for a moment does not end.
-    // A shared tab stays awake while an agent that has it runs a call or waits.
-    const inUse = view.webContents.isCurrentlyAudible() || agentServer?.sharedWith(id).some((client) => busy.has(client))
-    if (inUse) lastActive.set(id, Date.now())
+    if (id === store.activeId || !tab || tab.owner !== null || !canLoadAgain(tab.url)) continue
+    if (fallingAsleep.has(id) || closing.has(id)) continue
+    if (inUse(id, view.webContents, busy)) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
-    fallingAsleep.set(id, historyOf(view.webContents))
+    markFallingAsleep(id, view.webContents)
     // A page with unsaved work refuses, and stays awake. See will-prevent-unload.
     view.webContents.close({ waitForBeforeUnload: true })
   }
@@ -1228,13 +1307,19 @@ function sleepIdleTabs(): void {
   syncThrottling()
 }
 
+/** Keeps the history of a page that is about to close for sleep. */
+function markFallingAsleep(id: string, wc: WebContents): void {
+  fallingAsleep.set(id, historyOf(wc))
+}
+
 /** The page of a tab closed to sleep. The user can come back to the tab just before that. */
 function fellAsleep(id: string): void {
-  const past = fallingAsleep.get(id)
+  const past = fallingAsleep.get(id) ?? unanswered.get(id)
   fallingAsleep.delete(id)
+  unanswered.delete(id)
   if (past) asleep.set(id, past)
   store.update(id, { sleeping: true, loading: false })
-  if (id === store.activeId) refresh()
+  if (id === store.activeId && !checkingPages) refresh()
   else emit()
 }
 
@@ -1486,8 +1571,14 @@ async function deleteSpace(id: string): Promise<void> {
   const space = store.snapshot().profiles.find((p) => p.id === id)
   if (!space || store.snapshot().profiles.length < 2) return
   const tabs = store.snapshot().tabs.filter((tab) => tab.profileId === id).length
+  const message = `Delete the space "${space.name}"?`
   const detail = `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins, cookies and history are removed.`
-  if (!(await confirmDelete(`Delete the space "${space.name}"?`, detail))) return
+  if (!(await confirmDelete(message, detail))) return
+  const unsaved = await unsavedAmong(store.snapshot().tabs.filter((tab) => tab.profileId === id).map((tab) => tab.id))
+  if (unsaved.length) {
+    showTab(store.get(unsaved[0]!))
+    if (!(await confirmDelete(message, unsavedLine(unsaved.length)))) return
+  }
   const ids = store.removeProfile(id)
   if (!ids) return
   ids.forEach(forgetTab)
@@ -1685,13 +1776,29 @@ function setMuted(id: string, muted: boolean): void {
   emit()
 }
 
-/** Closes several tabs beside `keep`. It asks first when Reopen cannot bring them all back. */
+/**
+ * Closes several tabs beside `keep`. It asks first when Reopen cannot bring them all back.
+ * After that, it asks once about unsaved work.
+ */
 async function closeTabs(keep: string, ids: string[]): Promise<void> {
   if (ids.length > CLOSED_LIMIT) {
     const { response } = await dialog.showMessageBox(win, {
       type: 'question',
       message: `Close ${ids.length} tabs?`,
       detail: `Reopen can bring back only ${CLOSED_LIMIT} of them.`,
+      buttons: ['Close Tabs', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response === 1) return
+  }
+  const unsaved = await unsavedAmong(ids)
+  if (unsaved.length) {
+    showTab(store.get(unsaved[0]!))
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Close ${ids.length === 1 ? '1 tab' : `${ids.length} tabs`}?`,
+      detail: unsavedLine(unsaved.length),
       buttons: ['Close Tabs', 'Cancel'],
       defaultId: 1,
       cancelId: 1
@@ -1733,7 +1840,7 @@ function wireTabMenu(): void {
       duplicate: () => duplicateTab(tab.id),
       setMuted: (muted) => setMuted(tab.id, muted),
       copyAddress: () => clipboard.writeText(tab.url),
-      close: () => closeTab(tab.id),
+      close: () => closeByUser(tab.id),
       closeMany: (ids) => void closeTabs(tab.id, ids),
       reopen: () => reopen(tab.profileId, 1)
     })
@@ -1925,7 +2032,7 @@ function wireIpc(): void {
     if (isStr(id) && typeof muted === 'boolean') setMuted(id, muted)
   })
   onChrome('close', (id) => {
-    if (isStr(id)) closeTab(id)
+    if (isStr(id)) closeByUser(id)
   })
   onChrome('reopen', (profileId, count) => {
     if (!isStr(profileId) || typeof count !== 'number') return
@@ -1971,30 +2078,47 @@ const workingAgents = (): string[] =>
 
 let askingToQuit = false
 
-/** Cmd+Q. Only the menu asks, so a logout or a kill signal never waits for an answer. */
+/** Cmd+Q and the red window button. Only they ask, so a logout or a kill signal never waits for an answer. */
 async function quitFromMenu(): Promise<void> {
   if (askingToQuit) return
+  askingToQuit = true
   const names = workingAgents()
   const files = downloads.list.unfinished()
-  if (names.length === 0 && files === 0) return app.quit()
-  askingToQuit = true
+  const who = names.length === 1 ? names[0] : `${names.length} agents`
+  let quit =
+    names.length + files === 0 ||
+    (await confirmQuit(
+      names.length
+        ? `${who} may still be working. Quit anyway?`
+        : `${files === 1 ? 'A download is' : `${files} downloads are`} not finished. Quit anyway?`,
+      [
+        names.length && 'Quitting closes the tabs that agents opened and stops their work in snowy.',
+        files && 'Downloads that are not finished are lost.'
+      ].filter(Boolean).join(' '),
+      'Keep Working'
+    ))
+  // With no page there is nothing to wait for.
+  const unsaved = quit && views.size ? await unsavedAmong([...views.keys()]) : []
+  if (unsaved.length) {
+    showTab(store.get(unsaved[0]!))
+    quit = await confirmQuit('Quit with unsaved changes?', unsavedLine(unsaved.length), 'Cancel')
+  }
+  askingToQuit = false
+  if (quit) app.quit()
+}
+
+async function confirmQuit(message: string, detail: string, stay: string): Promise<boolean> {
   if (win.isMinimized()) win.restore()
   // Not the sync call, which would stop the agents while the question is open.
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning',
-    message: names.length
-      ? `${names.length === 1 ? names[0] : `${names.length} agents`} may still be working. Quit anyway?`
-      : `${files === 1 ? 'A download is' : `${files} downloads are`} not finished. Quit anyway?`,
-    detail: [
-      names.length && 'Quitting closes the tabs that agents opened and stops their work in snowy.',
-      files && 'Downloads that are not finished are lost.'
-    ].filter(Boolean).join(' '),
-    buttons: ['Keep Working', 'Quit'],
+    message,
+    detail,
+    buttons: [stay, 'Quit'],
     defaultId: 0,
     cancelId: 0
   })
-  askingToQuit = false
-  if (response === 1) app.quit()
+  return response === 1
 }
 
 function buildMenu(): void {
@@ -2028,7 +2152,7 @@ function buildMenu(): void {
           {
             label: 'Close Tab',
             accelerator: 'CmdOrCtrl+W',
-            click: () => store.activeId && closeTab(store.activeId)
+            click: () => store.activeId && closeByUser(store.activeId)
           },
           {
             label: 'Reopen Closed Tab',
@@ -2225,12 +2349,12 @@ function createWindow(): void {
   // The green button or Ctrl+Cmd+F. Electron does not tell the page views.
   win.on('leave-full-screen', leavePageFullScreen)
   win.on('close', (event) => {
-    const inUse = agentInUse()
-    if (quitting || (!inUse && downloads.list.unfinished() === 0)) return
+    // A quit, a logout and a kill signal go through before-quit first, so they never wait here.
+    if (quitting) return
     event.preventDefault()
-    // A close would quit, and so end the downloads.
-    if (inUse) hideWindow()
-    else void quitFromMenu()
+    if (agentInUse()) return hideWindow()
+    // The window is all of snowy, so closing it asks what Cmd+Q asks.
+    void quitFromMenu()
   })
   // An open card or the hidden recording window would keep snowy running after its window is gone.
   // before-quit saves a recording first.
