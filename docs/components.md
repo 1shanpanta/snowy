@@ -72,7 +72,7 @@
 | `history.ts` | Which visited pages are kept, and the search in them. |
 | `image.ts` | Splits the image off a tool result. |
 | `url.ts` | Turns typed text into a URL or a search. |
-| `link-status.ts` | Cuts a link address into parts that a narrow box can show. |
+| `link-status.ts` | Makes a link address safe to show, and cuts it to the width of its box. |
 | `blocks.ts` | Finds the code blocks and tables in an agent's text, and builds their clipboard content. |
 
 ## Window UI (`src/renderer`)

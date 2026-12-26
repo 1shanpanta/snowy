@@ -58,7 +58,9 @@ flowchart LR
 
 A page view covers the window UI below it. When the user hides the sidebar, main moves the page views and the pointer overlay to the left edge. The toolbar then shows the notices, the count of open questions and the Resume button.
 
-The address of a link under the mouse is in its own window for the same reason (`link-status.ts`). Only the page in front shows it, and an agent's own tab never does. It moves to the right while the pointer is at the bottom left.
+The address of a link under the mouse is in its own window for the same reason (`link-status.ts`). Only the page in front shows it, and an agent's own tab never does. It moves to the right while the pointer is at the bottom left. A link that gets the keyboard focus shows its address too.
+
+A window that shows also brings its parent to the front, so the address comes up only while the main window has the focus, and goes on `blur`.
 
 ## Wallpaper and colors
 
