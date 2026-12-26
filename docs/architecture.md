@@ -104,6 +104,14 @@ A site or a proxy that asks with HTTP 401 or 407 gets a card over the window (`s
 
 The answer goes to Chromium only, which keeps it for the session of the space until quit. So an agent tab of that space is then signed in too, as with a cookie.
 
+## Screen sharing
+
+A page that calls `getDisplayMedia` gets the question "record your screen", and then the picker of macOS 15. An agent tab, and a tab that an agent can use now, get neither: `permissions.ts` refuses the `display-capture` request before the picker.
+
+A yes is not kept. An old `getUserMedia` call for the screen asks for the same permission and then captures with no picker. One yes answers one request: while the question is open, snowy refuses the next one.
+
+A share that runs already goes on when the user shares the tab with an agent.
+
 ## Spare start page
 
 Main loads one start page before the user asks for a new tab (`spare-tab.ts`). The next new tab in the space in front takes that page, so it does not wait for the site.
@@ -116,7 +124,7 @@ Main loads one start page before the user asks for a new tab (`spare-tab.ts`). T
 
 ## Sleeping tabs
 
-A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. A tab with sound counts as in use, and a page with unsaved work stays awake. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.
+A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. A tab with sound counts as in use, and a page with unsaved work stays awake. A page that got the screen, the camera or the microphone also stays awake, until it loads another page. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.
 
 ## Closing and unsaved work
 

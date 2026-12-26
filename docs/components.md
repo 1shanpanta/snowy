@@ -19,6 +19,7 @@
 | `look.ts` | Saves the wallpaper and the colors. Copies the user's picture. |
 | `per-frame.ts` | Limits the state messages to one for each frame. |
 | `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs and the spare start page. |
+| `screen-share.ts` | Gives screen sharing to the macOS picker. Refuses it with a notice on a macOS with no picker. |
 | `spare-tab.ts` | Keeps one start page loaded for the next new tab. |
 | `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
 | `site-info.ts` | Says how the page on screen connected, and opens its site menu: permission answers, and delete of cookies and data. |

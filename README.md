@@ -49,6 +49,7 @@ flowchart LR
 | **Site button** | The address field shows a lock, Not secure or Not trusted. Click it to change what you allowed the site, or to delete its cookies and data. |
 | **Open and save** | Cmd+O opens files in tabs. Cmd+S saves the page, or the PDF or image on screen. Option+Cmd+U shows the source in a new tab. |
 | **Frozen pages** | When a page stops responding, snowy asks: wait, reload it or close the tab. |
+| **Screen sharing** | A video call can share your screen or a window. snowy asks each time. A page that uses `getDisplayMedia` then lets you pick in the macOS window, on macOS 15 or later. A page that uses the old desktop call gets the whole screen after your Allow. An agent cannot start a share. |
 | **Bookmarks** | The star in the address field, or Cmd+D, bookmarks the page. Press it again to remove the bookmark. Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |
 | **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, add a picture or video to a GitHub pull request comment, open a folder in Cursor or on GitHub, review a video. |
 | **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. See what agents did, and save it as JSON. A review queue holds the pull requests agents made. |

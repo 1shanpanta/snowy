@@ -68,6 +68,7 @@ import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
 import { recordingsDir } from './recording-plan'
+import { wireScreenShare } from './screen-share'
 import { sendToAgent } from './send'
 import { DEFAULT_SPACES, parseSpaces } from './spaces'
 import { SpareTab } from './spare-tab'
@@ -272,12 +273,17 @@ const siteInfo = new SiteInfo({
 app.on('session-created', (created) => {
   // The user does not see the spare page, so it must not ask for anything either.
   const refused = (wc: WebContents) => spare.holds(wc) || ownerOf(wc) !== null
-  permissions.set(created, guardPermissions(created, { window: () => win, refused }))
+  const agentCanUse = (wc: WebContents) => (agentServer?.activeClients(tabOf(wc)?.id ?? '') ?? []).length > 0
+  const captures = (wc: WebContents) => void capturing.add(wc)
+  permissions.set(created, guardPermissions(created, { window: () => win, refused, agentCanUse, captures }))
+  wireScreenShare(created, notify)
   created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
 })
 
 /** Pages that have shown something. Until then the stored address is the one that was asked for. */
 const loaded = new WeakSet<WebContents>()
+/** Pages that got the screen, the camera or the microphone, until they load another page. */
+const capturing = new WeakSet<WebContents>()
 /** The address a tab had before the user typed another one, while its page has shown nothing. */
 const replaced = new Map<string, string>()
 
@@ -931,6 +937,7 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     emit()
   }
   wc.on('did-navigate', (_e, url, httpResponseCode) => {
+    capturing.delete(wc)
     arrived(url, httpResponseCode)
     spare.visited(tab.profileId, url)
   })
@@ -1154,9 +1161,12 @@ function closeByUser(id: string): void {
 /** The agents that run a call or wait. */
 const busyAgents = () => new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
 
-/** A tab with sound, so a call that is quiet for a moment does not end. Or a shared tab while its agent is busy. */
+/**
+ * A tab with sound, or one that got the screen, camera or microphone, so a call does not end.
+ * Or a shared tab while its agent runs a call or waits.
+ */
 const inUse = (id: string, wc: WebContents, busy: Set<string>): boolean =>
-  wc.isCurrentlyAudible() || (agentServer?.sharedWith(id).some((client) => busy.has(client)) ?? false)
+  capturing.has(wc) || wc.isCurrentlyAudible() || (agentServer?.sharedWith(id).some((client) => busy.has(client)) ?? false)
 
 /**
  * Puts these tabs of the user to sleep, to find the ones with unsaved work: only a close asks a page.
