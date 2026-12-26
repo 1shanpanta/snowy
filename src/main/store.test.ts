@@ -36,6 +36,14 @@ describe('open', () => {
     open('https://d.com', first.id)
     expect(store.snapshot().tabs.map((tab) => tab.url)).toEqual(['https://a.com', 'https://c.com', 'https://d.com', 'https://b.com'])
   })
+  it('puts the links of a pinned tab last, wherever the pin stands in the list', () => {
+    const open = (url: string, opener?: string) => store.open(url, 'work', 'work-main', false, { activate: false, opener })!
+    const pinned = open('https://a.com')
+    store.pin(pinned.id, true)
+    open('https://b.com')
+    open('https://c.com', pinned.id)
+    expect(store.snapshot().tabs.map((tab) => tab.url)).toEqual(['https://a.com', 'https://b.com', 'https://c.com'])
+  })
   it('keeps what an opened tab opened with it, also after that tab closes', () => {
     const open = (url: string, opener?: string) => store.open(url, 'work', 'work-main', false, { activate: false, opener })!
     const order = () => store.snapshot().tabs.map((tab) => tab.url.at(-5)).join('')
@@ -318,6 +326,104 @@ describe('closeGroup', () => {
     store.closeGroup('work-main')
     expect(store.snapshot().tabs).toEqual([])
     expect(store.snapshot().groups.map((group) => group.id)).toContain('work-main')
+  })
+})
+
+describe('pin', () => {
+  const urls = () => store.snapshot().tabs.map((tab) => tab.url)
+  const open = (name: string, groupId = 'work-main', profileId = 'work') =>
+    store.open(`https://${name}.com/`, profileId, groupId, false)!.id
+
+  it('adds a tab at the end of the row, and puts an unpinned one first in its group', () => {
+    const [a, b] = [open('a'), open('b'), open('c')]
+    expect(store.pin(b, true)).toBe(true)
+    expect(store.pin(a, true)).toBe(true)
+    expect(store.snapshot().tabs.filter((tab) => tab.pinned).map((tab) => tab.id)).toEqual([b, a])
+    expect(store.pin(a, false)).toBe(true)
+    expect(urls()).toEqual(['https://a.com/', 'https://c.com/', 'https://b.com/'])
+  })
+
+  it('pins no agent tab and no tab that is gone, and changes nothing twice', () => {
+    const agent = store.open('https://x.com/', 'work', 'work-main', false, { owner: 'bot' })!.id
+    const mine = open('a')
+    store.pin(mine, true)
+    for (const [id, pinned] of [[agent, true], ['gone', true], [mine, true]] as const) expect(store.pin(id, pinned)).toBe(false)
+    expect(store.get(agent)?.pinned).toBe(false)
+  })
+
+  it('is saved first, so a file cut at its limit keeps the pins, and is restored', () => {
+    const [a, , c] = [open('a'), open('b'), open('c')]
+    store.pin(c, true)
+    store.pin(a, true)
+    const fresh = new TabStore(profiles)
+    fresh.restore(store.saveState())
+    expect(fresh.snapshot().tabs.map((tab) => [tab.url, tab.pinned])).toEqual([
+      ['https://c.com/', true],
+      ['https://a.com/', true],
+      ['https://b.com/', false]
+    ])
+  })
+
+  it('shows no pinned tab and no agent tab in place of the last tab of a group, while a tab of the user is left', () => {
+    const task = store.ensureGroup('work', 'Task')!
+    const [loose, alone, pinned] = [open('a'), open('b', task.id), open('c')]
+    store.pin(pinned, true)
+    store.open('https://x.com/', 'work', 'work-main', false, { owner: 'bot', activate: false })
+    store.activate(alone)
+    store.close(alone)
+    expect(store.activeId).toBe(loose)
+  })
+
+  it('shows nothing when a close leaves only pinned tabs', () => {
+    const [first, second, loose] = [open('a'), open('b'), open('c')]
+    store.pin(first, true)
+    store.pin(second, true)
+    store.close(loose)
+    expect(store.activeId).toBeNull()
+    store.activate(second)
+    store.close(second)
+    expect(store.activeId).toBeNull()
+  })
+
+  it('shows no pinned tab when the space of the tab in front is deleted', () => {
+    const pinned = open('a', 'personal-main', 'personal')
+    store.pin(pinned, true)
+    open('b')
+    store.removeProfile('work')
+    expect(store.activeId).toBeNull()
+  })
+
+  it('comes back pinned from Reopen', () => {
+    const a = open('a')
+    store.pin(a, true)
+    store.close(a)
+    expect(store.reopen('work', 1)).toMatchObject([{ url: 'https://a.com/', pinned: true }])
+  })
+
+  it('goes to an unpinned neighbor when the tab in front closes', () => {
+    const [a, b, c] = [open('a'), open('b'), open('c')]
+    store.pin(c, true)
+    store.activate(b)
+    store.close(b)
+    expect(store.activeId).toBe(a)
+  })
+
+  it('stays through Close Group, and moves to Main when its group goes', () => {
+    const task = store.ensureGroup('work', 'Task')!
+    const [kept, gone] = [open('a', task.id), open('b', task.id)]
+    store.pin(kept, true)
+    expect(store.closeGroup(task.id)).toEqual([gone])
+    expect(store.get(kept)).toMatchObject({ groupId: 'work-main', pinned: true })
+  })
+
+  it('moves inside the row of its space, also across groups, and never into the list', () => {
+    const task = store.ensureGroup('work', 'Task')!
+    const [a, b, loose] = [open('a'), open('b', task.id), open('c')]
+    const other = open('d', 'personal-main', 'personal')
+    for (const id of [a, b, other]) store.pin(id, true)
+    expect(store.move(b, a)).toBe(true)
+    expect(urls().slice(-3)).toEqual(['https://b.com/', 'https://a.com/', 'https://d.com/'])
+    for (const [id, target] of [[a, loose], [loose, a], [a, other]] as const) expect(store.move(id, target)).toBe(false)
   })
 })
 

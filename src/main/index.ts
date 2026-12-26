@@ -304,7 +304,7 @@ function onDownload(source: WebContents, url: string): void {
     return
   }
   // After this event, so the download still finds the tab that started it.
-  setImmediate(() => closeTab(id, false))
+  if (!tab.pinned) setImmediate(() => closeTab(id, false))
 }
 
 const downloads = new Downloads({
@@ -1111,9 +1111,10 @@ function forgetTab(id: string): void {
 
 /** `focus` is false when an agent caused the change, so the keyboard stays where the user types. */
 function showActive(focus = true): void {
-  homeOpen = false
-  devicesOpen = false
   const id = store.activeId
+  // With only pinned tabs left none is in front, and Home stands in the empty page area.
+  homeOpen = !id && store.snapshot().tabs.some((tab) => tab.pinned)
+  devicesOpen = false
   if (shownId && shownId !== id) lastActive.set(shownId, Date.now())
   shownId = id
   if (id) {
@@ -1124,6 +1125,8 @@ function showActive(focus = true): void {
     refreshSource(id)
   } else {
     layout()
+    // The page that had the keyboard is gone.
+    if (homeOpen && focus) win.webContents.focus()
   }
   spare.schedule()
   emit()
@@ -1158,8 +1161,12 @@ function closeTab(id: string, keep = true, focus = true): void {
   else emit()
 }
 
-/** A close by the user. A page with unsaved work can refuse it, see will-prevent-unload. An agent's tab cannot. */
+/**
+ * A close by the user. A page with unsaved work can refuse it, see will-prevent-unload. An agent's tab cannot.
+ * A pinned tab does not close.
+ */
 function closeByUser(id: string): void {
+  if (store.get(id)?.pinned) return leavePinned(id)
   if (closing.has(id)) return
   const wc = views.get(id)?.webContents
   // A sleeping, crashed or failed page has nothing to lose.
@@ -1243,7 +1250,7 @@ async function closeGroup(id: string): Promise<void> {
   const servers = await stoppableServers(id)
   const { groups, tabs } = store.snapshot()
   const name = groups.find((group) => group.id === id)?.name
-  const count = tabs.filter((tab) => tab.groupId === id).length
+  const count = tabs.filter((tab) => tab.groupId === id && !tab.pinned).length
   const losesTabs = count > CLOSED_LIMIT
   let stop = false
   if (servers.length || losesTabs) {
@@ -1264,7 +1271,7 @@ async function closeGroup(id: string): Promise<void> {
     if (response === cancelId) return
     stop = servers.length > 0 && response === 0
   }
-  const unsaved = await unsavedAmong(store.snapshot().tabs.filter((tab) => tab.groupId === id).map((tab) => tab.id))
+  const unsaved = await unsavedAmong(store.snapshot().tabs.filter((tab) => tab.groupId === id && !tab.pinned).map((tab) => tab.id))
   if (unsaved.length) {
     showTab(store.get(unsaved[0]!))
     const { response } = await dialog.showMessageBox(win, {
@@ -1332,7 +1339,29 @@ function setDefaultBrowser(): void {
 function spaceTabs(): Tab[] {
   const { groups, tabs } = store.snapshot()
   const profileId = store.activeProfileId()
-  return groups.filter((group) => group.profileId === profileId).flatMap((group) => tabs.filter((tab) => tab.groupId === group.id))
+  return [
+    ...tabs.filter((tab) => tab.profileId === profileId && tab.pinned),
+    ...groups
+      .filter((group) => group.profileId === profileId)
+      .flatMap((group) => tabs.filter((tab) => tab.groupId === group.id && !tab.pinned))
+  ]
+}
+
+/**
+ * A close of the pinned tab in front. The user goes to the unpinned tab of theirs that they used last,
+ * or to Home when the space has none. The pinned page stays loaded.
+ */
+function leavePinned(id: string): void {
+  // Behind another tab, Home or Devices it is not on screen, so there is nothing to leave.
+  if (id !== store.activeId || covered()) return
+  const used = (other: Tab) => lastActive.get(other.id) ?? 0
+  const [next] = spaceTabs()
+    .filter((other) => !other.pinned && other.owner === null)
+    .sort((a, b) => used(b) - used(a))
+  if (next) return showTab(next)
+  homeOpen = true
+  refresh()
+  win.webContents.focus()
 }
 
 function showTab(tab: Tab | undefined): void {
@@ -1872,7 +1901,7 @@ async function closeTabs(keep: string, ids: string[]): Promise<void> {
   if (takes) refresh()
 }
 
-/** Right-click on a tab: the usual tab actions, then sharing it with an agent that has access to its profile. */
+/** Right-click on a tab: pin it, the usual tab actions, then sharing it with an agent that has access to its profile. */
 function wireTabMenu(): void {
   onChrome('tab-menu', (id) => {
     const tab = isStr(id) ? store.get(id) : undefined
@@ -1903,6 +1932,13 @@ function wireTabMenu(): void {
       closeMany: (ids) => void closeTabs(tab.id, ids),
       reopen: () => reopen(tab.profileId, 1)
     })
+    if (tab.owner === null) {
+      const pin = !tab.pinned
+      items.unshift(
+        { label: pin ? 'Pin Tab' : 'Unpin Tab', click: () => void (store.pin(tab.id, pin) && emit()) },
+        { type: 'separator' }
+      )
+    }
     Menu.buildFromTemplate(items).popup({ window: win })
   })
 }

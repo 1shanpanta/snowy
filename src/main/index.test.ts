@@ -1409,6 +1409,169 @@ describe('Close Group', () => {
   })
 })
 
+describe('pinned tabs', () => {
+  const tabMenu = (id: string) => {
+    ipc('tab-menu', id)
+    return fake.menus.at(-1)
+  }
+  const pin = (id: string) => tabMenu(id)[0].click()
+  const closeKey = () => menuItem('File', 'Close Tab').click()
+  const C = 'https://c.com/'
+
+  async function openTabs() {
+    putTabs(saved('a', A), saved('b', B), saved('c', C))
+    await start()
+    ipc('activate', 'a')
+  }
+
+  it('pins and unpins from the menu of the tab, and saves it over a restart', async () => {
+    await openTabs()
+    expect(tabMenu('c').map((item: any) => item.label).slice(0, 3)).toEqual(['Pin Tab', undefined, 'New Tab Below'])
+    pin('c')
+    expect(tabMenu('c')[0].label).toBe('Unpin Tab')
+    await start()
+    expect(state().tabs.filter((tab) => tab.pinned)).toMatchObject([{ id: 'c', sleeping: true }])
+    pin('c')
+    expect(state().tabs.some((tab) => tab.pinned)).toBe(false)
+  })
+
+  it('offers no pin for the tab of an agent', async () => {
+    await openTabs()
+    const id = host().newTab('personal', 'https://agent.com/', 'bot')!
+    expect(tabMenu(id).map((item: any) => item.label)).not.toContain('Pin Tab')
+  })
+
+  it('keeps a pinned tab and its page on Cmd+W, and shows the unpinned tab used last', async () => {
+    await openTabs()
+    ipc('activate', 'c')
+    vi.advanceTimersByTime(1000)
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(1000)
+    ipc('activate', 'a')
+    pin('a')
+    closeKey()
+    expect(state().activeTabId).toBe('b')
+    expect(state().tabs).toHaveLength(3)
+    expect(viewOn(A)!.webContents.isDestroyed()).toBe(false)
+    closeKey()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['c', 'a'])
+  })
+
+  it('goes Home on Cmd+W when only pinned and agent tabs are left, and then does nothing', async () => {
+    await openTabs()
+    pin('a')
+    ipc('close', 'b')
+    ipc('close', 'c')
+    host().newTab('personal', 'https://agent.com/', 'bot')
+    const before = main().webContents.focused
+    closeKey()
+    expect(state()).toMatchObject({ home: true, activeTabId: 'a' })
+    expect(main().webContents.focused).toBe(before + 1)
+    closeKey()
+    expect(state().tabs.map((tab) => tab.id)).toContain('a')
+    expect(state().home).toBe(true)
+  })
+
+  it('still closes a pinned tab on the close of its own page', async () => {
+    await openTabs()
+    pin('a')
+    viewOn(A)!.webContents.close()
+    await settle()
+    expect(state().tabs.map((tab) => tab.id)).not.toContain('a')
+  })
+
+  it.each([
+    ['the last unpinned tab closes', async () => ipc('close', 'c')],
+    ['the last group closes', async () => {
+      ipc('group-menu', 'personal-main')
+      fake.menus.at(-1)[0].click()
+    }]
+  ])('shows Home and wakes no pin when %s', async (_name, close) => {
+    await openTabs()
+    await start()
+    pin('a')
+    pin('b')
+    ipc('activate', 'c')
+    const before = main().webContents.focused
+    await close()
+    await settle()
+    expect(state()).toMatchObject({ home: true, activeTabId: null })
+    expect(state().tabs.map((tab) => [tab.id, tab.sleeping])).toEqual([['a', true], ['b', true]])
+    expect(main().webContents.focused).toBe(before + 1)
+  })
+
+  it('counts the pinned tabs first for Cmd+1 and Ctrl+Tab', async () => {
+    await openTabs()
+    pin('c')
+    const press = (label: string) => {
+      menuItem('Go', label).click()
+      return state().activeTabId
+    }
+    expect([press('Tab 1'), press('Next Tab'), press('Next Tab'), press('Next Tab')]).toEqual(['c', 'a', 'b', 'c'])
+  })
+
+  it.each([
+    ['Close in its menu', (id: string) => tabMenu(id).find((item: any) => item.label === 'Close').click()],
+    ['a close from the window', (id: string) => ipc('close', id)]
+  ])('leaves a pinned tab on %s, as Cmd+W does', async (_name, close) => {
+    await openTabs()
+    pin('a')
+    close('a')
+    expect(state().tabs).toHaveLength(3)
+    expect(state().activeTabId).not.toBe('a')
+  })
+
+  it.each([
+    ['Duplicate', A],
+    ['New Tab Below', NEW_TAB_URL]
+  ])('puts an unpinned tab first in the group on %s of a pinned tab', async (label, url) => {
+    await openTabs()
+    pin('b')
+    tabMenu('b').find((item: any) => item.label === label).click()
+    const rows = state().tabs.filter((tab) => !tab.pinned)
+    expect(rows.map((tab) => tab.url)).toEqual([label === 'Duplicate' ? B : url, A, C])
+  })
+
+  it('asks on quit about unsaved work in a pinned tab', async () => {
+    await openTabs()
+    pin('a')
+    viewOn(A)!.webContents.unsaved = true
+    menuItem('snowy', 'Quit snowy').click()
+    await settle()
+    expect(fake.boxes).toMatchObject([{ message: 'Quit with unsaved changes?' }])
+  })
+
+  it('keeps a pinned tab whose first load after sleep is a download', async () => {
+    putTabs(saved('a', A), { ...saved('b', B), pinned: true } as ReturnType<typeof saved>)
+    await start()
+    ipc('activate', 'b')
+    const page = viewOn(B)!.webContents
+    page.session.emit('will-download', {}, new FakeDownload(B, 'big.zip'), page)
+    await settle()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a', 'b'])
+  })
+
+  it('asks about no pinned tab on Close Group', async () => {
+    await openTabs()
+    pin('a')
+    viewOn(A)!.webContents.unsaved = true
+    ipc('group-menu', 'personal-main')
+    fake.menus.at(-1)[0].click()
+    await settle()
+    expect(fake.boxes).toEqual([])
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a'])
+  })
+
+  it('keeps a pinned tab through Close Group', async () => {
+    await openTabs()
+    pin('b')
+    ipc('group-menu', 'personal-main')
+    fake.menus.at(-1)[0].click()
+    await settle()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['b'])
+  })
+})
+
 it('copies a question, or one block of it, from the text of the question only', async () => {
   const text = 'Run this?\n```\nnpm test\n```'
   server.questions = [{ id: 'q', client: 'bot', text, options: [], askedAt: 0 }]

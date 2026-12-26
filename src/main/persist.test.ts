@@ -40,6 +40,12 @@ describe('parseTabs', () => {
     expect(parsed.tabs[0]?.title).toBe('ok')
   })
 
+  it('keeps a saved pin, and takes only true as one', () => {
+    const pins = [true, 'yes', 1, false].map((pinned, n) => ({ ...state.tabs[0]!, id: `p${n}`, pinned }))
+    const parsed = parseTabs({ tabs: pins })
+    expect(parsed.tabs.map((tab) => tab.pinned)).toEqual([true, undefined, undefined, undefined])
+  })
+
   it('keeps a tab with a long address', () => {
     const url = `https://a.com/play/#code/${'x'.repeat(9000)}`
     const long = { ...state, tabs: [{ ...state.tabs[0]!, url }], activeTabId: null }
