@@ -85,6 +85,12 @@ Main loads one start page before the user asks for a new tab (`spare-tab.ts`). T
 
 A tab of the user sleeps after 10 idle minutes: its page closes and frees the memory. A tab with sound counts as in use, and a page with unsaved work stays awake. Main keeps the page's history in memory, with the scroll positions and form text, and never writes it to disk. The tab wakes with that history. Chromium then loads the page from its cache, so it needs no network. Two wakes ask the server again: a localhost page, because it changes in development, and a tab that an agent reads.
 
+## Closing and unsaved work
+
+A close by the user runs the page's `beforeunload`, and a page that objects gets the "Leave this site?" box. Chromium gives up on a page that hangs after one second, but not while a debugger is attached, so snowy closes such a tab itself after 1.5 seconds. An agent's tab and a sleeping tab close with no question.
+
+Close Group, Delete space and Cmd+Q ask once, with the number of tabs that have unsaved work. Only a close asks a page, so snowy first puts the tabs to sleep: a page that objects stays, and the others stay asleep if the user cancels. A logout or a kill signal asks nothing.
+
 ## Agent door
 
 ```

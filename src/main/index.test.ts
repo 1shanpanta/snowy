@@ -1513,6 +1513,195 @@ describe('Cmd+Q', () => {
   })
 })
 
+describe('closing a tab with unsaved work', () => {
+  const C = 'https://c.com/'
+  const tabIds = () => state().tabs.map((tab) => tab.id)
+  const page = (url: string) => viewOn(url).webContents
+  const closeKey = () => menuItem('File', 'Close Tab').click()
+  const STAY = 1
+  const LEAVE = 0
+
+  /** Tabs a and b, both with a page, and b in front. */
+  async function open(...unsaved: string[]) {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('activate', 'b')
+    for (const url of unsaved) page(url).unsaved = true
+  }
+
+  it.each([
+    ['Stay', STAY, ['a', 'b'], 0],
+    ['Leave', LEAVE, ['a'], 1]
+  ])('asks on Cmd+W, and does what %s says', async (_name, response, tabs, closed) => {
+    await open(B)
+    fake.response = response
+    closeKey()
+    expect(fake.boxes).toMatchObject([{ message: 'Leave this site?' }])
+    expect(tabIds()).toEqual(tabs)
+    expect(state().closedCount['personal']).toBe(closed)
+  })
+
+  it('brings a tab behind to the front before it asks', async () => {
+    await open(A)
+    ipc('home', true)
+    fake.response = STAY
+    ipc('close', 'a')
+    expect(state()).toMatchObject({ activeTabId: 'a', home: false })
+    expect(tabIds()).toEqual(['a', 'b'])
+  })
+
+  it('asks a page once while it has not answered', async () => {
+    await open()
+    const close = vi.fn()
+    page(B).close = close
+    closeKey()
+    closeKey()
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes a page that gives no answer after a short wait', async () => {
+    await open()
+    page(B).close = () => undefined
+    closeKey()
+    vi.advanceTimersByTime(1000)
+    expect(tabIds()).toEqual(['a', 'b'])
+    vi.advanceTimersByTime(500)
+    expect(tabIds()).toEqual(['a'])
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('never asks for the tab of an agent', async () => {
+    await open()
+    const id = host().newTab('personal', C, 'bot')!
+    page(C).unsaved = true
+    ipc('home', true)
+    ipc('close', id)
+    expect(tabIds()).toEqual(['a', 'b'])
+    expect(state()).toMatchObject({ activeTabId: 'b', home: true })
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('closes a tab that was falling asleep, in place of putting it to sleep', async () => {
+    await open()
+    const view = viewOn(A)
+    const pending = view.webContents
+    const close = pending.close
+    pending.close = () => undefined
+    vi.advanceTimersByTime(11 * 60_000)
+    pending.close = close
+    ipc('close', 'a')
+    expect(tabIds()).toEqual(['b'])
+  })
+
+  it('does not put a tab to sleep while it closes', async () => {
+    await open()
+    const close = vi.fn()
+    page(A).close = close
+    // The sleep timer finds the tab idle 500 ms later, before the limit of the close.
+    vi.advanceTimersByTime(10 * 60_000 - 500)
+    ipc('close', 'a')
+    vi.advanceTimersByTime(500)
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  describe('in a group', () => {
+    const closeGroup = async () => {
+      ipc('group-menu', 'personal-main')
+      fake.menus.at(-1)[0].click()
+      await settle()
+    }
+
+    it('asks once, with the count, and Cancel keeps the pages with unsaved work', async () => {
+      await open(A, B)
+      const [first, second] = [page(A), page(B)]
+      fake.response = 1
+      await closeGroup()
+      expect(fake.boxes).toMatchObject([{ detail: '2 tabs have unsaved changes.', defaultId: 1, cancelId: 1 }])
+      expect([page(A), page(B)]).toEqual([first, second])
+      expect(state().tabs.map((tab) => tab.sleeping)).toEqual([false, false])
+    })
+
+    it('shows the unsaved tab, and lets the others sleep on Cancel', async () => {
+      await open(A)
+      fake.response = 1
+      await closeGroup()
+      expect(state().activeTabId).toBe('a')
+      expect(state().tabs.map((tab) => tab.sleeping)).toEqual([false, true])
+    })
+
+    it('closes every tab on the confirm, and Reopen brings them back', async () => {
+      await open(A)
+      fake.response = 0
+      await closeGroup()
+      expect(tabIds()).toEqual([])
+      expect(state().closedCount['personal']).toBe(2)
+    })
+
+    it('says so in the question before a space is deleted', async () => {
+      await open(B)
+      fake.response = 0
+      ipc('space-delete', 'personal')
+      await settle()
+      expect(fake.boxes.at(-1).detail).toContain('1 tab has unsaved changes.')
+      expect(tabIds()).toEqual(['a', 'b'])
+      expect(state().activeTabId).toBe('b')
+    })
+  })
+
+  describe('at Cmd+Q', () => {
+    const quit = async () => {
+      menuItem('snowy', 'Quit snowy').click()
+      await settle()
+    }
+
+    it('asks once for all tabs, and quits only on Quit', async () => {
+      await open(A, B)
+      fake.response = 0
+      await quit()
+      expect(fake.boxes).toMatchObject([{ message: 'Quit with unsaved changes?', detail: '2 tabs have unsaved changes.' }])
+      expect(fake.quits).toBe(0)
+      fake.response = 1
+      await quit()
+      expect(fake.quits).toBe(1)
+    })
+
+    it('puts both reasons in one question when an agent works too', async () => {
+      await open(B)
+      server.agents = [agent({ profiles: [], step: 'click' })]
+      fake.response = 0
+      await quit()
+      expect(fake.boxes).toMatchObject([
+        {
+          message: 'bot may still be working. Quit anyway?',
+          detail: '1 tab has unsaved changes.\nQuitting closes the tabs that agents opened and stops their work in snowy.'
+        }
+      ])
+    })
+
+    it('quits with no question when no tab of the user objects, and loads no page again', async () => {
+      await open()
+      host().newTab('personal', C, 'bot')
+      page(C).unsaved = true
+      const views = fake.views.length
+      await quit()
+      expect(fake.boxes).toEqual([])
+      expect(fake.quits).toBe(1)
+      expect(fake.views).toHaveLength(views)
+    })
+
+    it('does not wait for a page that gives no answer', async () => {
+      await open()
+      page(B).close = () => undefined
+      await quit()
+      expect(fake.quits).toBe(0)
+      vi.advanceTimersByTime(1500)
+      await settle()
+      expect(fake.quits).toBe(1)
+    })
+  })
+})
+
 describe('the activity log', () => {
   const entry = { at: 1, client: 'bot', session: '', tool: 'click', args: {}, ms: 2 }
   const foreign = (channel: string) => fake.ipc.get(channel)!({ sender: {} })

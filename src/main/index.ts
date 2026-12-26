@@ -63,6 +63,7 @@ import { sendToAgent } from './send'
 import { DEFAULT_SPACES, parseSpaces } from './spaces'
 import { SpareTab } from './spare-tab'
 import { CLOSED_LIMIT, TabStore } from './store'
+import { Closing, refusesToClose, unsavedLine } from './unsaved'
 
 /** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
 const GAP = 8
@@ -165,6 +166,9 @@ type SleepingHistory = { entries: NavigationEntry[]; index: number }
 const asleep = new Map<string, SleepingHistory>()
 /** The tabs whose page was asked to close for sleep, until it closes or refuses. */
 const fallingAsleep = new Map<string, SleepingHistory | null>()
+const closing = new Closing()
+/** How many questions about many tabs wait for their pages. A page that closes for one does not wake at once. */
+let checkingPages = 0
 /** The tabs whose page did not load or crashed. */
 const problems = new Map<string, Problem>()
 let lastProblem = 0
@@ -670,6 +674,8 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   // A page with unsaved work asks to stay. Without this, Electron cancels the load and says nothing.
   wc.on('will-prevent-unload', (event) => {
     if (fallingAsleep.delete(id)) return void lastActive.set(id, Date.now())
+    // The user must see the page that the question is about.
+    if (closing.settle(id) && (covered() || store.activeId !== id)) showTab(store.get(id))
     const leave =
       store.get(id)?.owner !== null ||
       dialog.showMessageBoxSync(win, {
@@ -808,6 +814,7 @@ function forgetTab(id: string): void {
   errorPages.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
+  closing.settle(id)
   agentServer?.tabClosed(id)
 }
 
@@ -851,6 +858,42 @@ function closeTab(id: string, keep = true, focus = true): void {
   else emit()
 }
 
+/** A close by the user. A page with unsaved work can refuse it, see will-prevent-unload. An agent's tab cannot. */
+function closeByUser(id: string): void {
+  if (closing.has(id)) return
+  const wc = views.get(id)?.webContents
+  // A sleeping, crashed or failed page has nothing to lose.
+  if (!wc || store.get(id)?.owner !== null || problems.has(id)) return closeTab(id)
+  fallingAsleep.delete(id)
+  closing.ask(id, wc, () => closeTab(id))
+}
+
+/**
+ * Puts these tabs of the user to sleep, to find the ones with unsaved work: only a close asks a page.
+ * Those refuse and stay as they are. Gives their ids.
+ */
+async function unsavedAmong(ids: string[]): Promise<string[]> {
+  checkingPages++
+  const refused = await Promise.all(
+    ids.map(async (id) => {
+      const wc = views.get(id)?.webContents
+      const tab = store.get(id)
+      // A page that cannot load again would be lost by the question itself.
+      if (!wc || tab?.owner !== null || !canLoadAgain(tab.url) || problems.has(id) || closing.has(id)) return []
+      markFallingAsleep(id, wc)
+      return (await refusesToClose(wc)) ? [id] : []
+    })
+  )
+  checkingPages--
+  return refused.flat()
+}
+
+/** Before a question about many tabs: the first with unsaved work comes to the front, else the page in front wakes. */
+function showForQuestion(unsaved: string[]): void {
+  if (unsaved.length) showTab(store.get(unsaved[0]!))
+  else if (!covered() && activeTab()?.sleeping) showActive()
+}
+
 const self = { pid: process.pid, uid: process.getuid!() }
 
 /** The local servers of a group that snowy may stop now, each still in the repo its label names. */
@@ -879,17 +922,23 @@ async function stopAndReport(server: { port: number; root: string }): Promise<vo
   }
 }
 
-/** Closes the tabs of a group. It asks first about a local server that only this group shows, and about tabs that Reopen cannot bring back. */
+/**
+ * Closes the tabs of a group. It asks first, once, about a local server that only this group shows, about
+ * tabs that Reopen cannot bring back and about unsaved work.
+ */
 async function closeGroup(id: string): Promise<void> {
   const servers = await stoppableServers(id)
+  const unsaved = await unsavedAmong(store.snapshot().tabs.filter((tab) => tab.groupId === id).map((tab) => tab.id))
   const { groups, tabs } = store.snapshot()
   const name = groups.find((group) => group.id === id)?.name
   const count = tabs.filter((tab) => tab.groupId === id).length
   const losesTabs = count > CLOSED_LIMIT
   let stop = false
-  if (servers.length || losesTabs) {
+  if (servers.length || losesTabs || unsaved.length) {
+    showForQuestion(unsaved)
     const detail = servers.map(({ port, source }) => serverLine(port, source))
     if (losesTabs) detail.push(`Reopen can bring back only ${CLOSED_LIMIT} of its ${count} tabs.`)
+    if (unsaved.length) detail.push(unsavedLine(unsaved.length))
     const buttons = servers.length
       ? [`Close and Stop Server${servers.length === 1 ? '' : 's'}`, 'Close Only', 'Cancel']
       : ['Close Group', 'Cancel']
@@ -899,7 +948,7 @@ async function closeGroup(id: string): Promise<void> {
       message: `Close the group "${name}"?`,
       detail: detail.join('\n'),
       buttons,
-      defaultId: losesTabs ? cancelId : cancelId - 1,
+      defaultId: losesTabs || unsaved.length ? cancelId : cancelId - 1,
       cancelId
     })
     if (response === cancelId) return
@@ -980,15 +1029,14 @@ function sleepIdleTabs(): void {
   const busy = new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
   for (const [id, view] of views) {
     const tab = store.get(id)
-    if (id === store.activeId || !tab || tab.owner !== null || !canLoadAgain(tab.url) || fallingAsleep.has(id)) continue
+    if (id === store.activeId || !tab || tab.owner !== null || !canLoadAgain(tab.url)) continue
+    if (fallingAsleep.has(id) || closing.has(id)) continue
     // A tab with sound counts as in use, so a call that is quiet for a moment does not end.
     // A shared tab stays awake while an agent that has it runs a call or waits.
     const inUse = view.webContents.isCurrentlyAudible() || agentServer?.sharedWith(id).some((client) => busy.has(client))
     if (inUse) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
-    const history = view.webContents.navigationHistory
-    // A page that never loaded has no history, and wakes with a plain load.
-    fallingAsleep.set(id, history.length() > 0 ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : null)
+    markFallingAsleep(id, view.webContents)
     // A page with unsaved work refuses, and stays awake. See will-prevent-unload.
     view.webContents.close({ waitForBeforeUnload: true })
   }
@@ -997,13 +1045,20 @@ function sleepIdleTabs(): void {
   syncThrottling()
 }
 
+/** Keeps the history of a page that is about to close for sleep. */
+function markFallingAsleep(id: string, wc: WebContents): void {
+  const history = wc.navigationHistory
+  // A page that never loaded has no history, and wakes with a plain load.
+  fallingAsleep.set(id, history.length() > 0 ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : null)
+}
+
 /** The page of a tab closed to sleep. The user can come back to the tab just before that. */
 function fellAsleep(id: string): void {
   const past = fallingAsleep.get(id)
   fallingAsleep.delete(id)
   if (past) asleep.set(id, past)
   store.update(id, { sleeping: true })
-  if (id === store.activeId) refresh()
+  if (id === store.activeId && !checkingPages) refresh()
   else emit()
 }
 
@@ -1221,8 +1276,12 @@ async function clearHistory(): Promise<void> {
 async function deleteSpace(id: string): Promise<void> {
   const space = store.snapshot().profiles.find((p) => p.id === id)
   if (!space || store.snapshot().profiles.length < 2) return
-  const tabs = store.snapshot().tabs.filter((tab) => tab.profileId === id).length
-  const detail = `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins, cookies and history are removed.`
+  const own = store.snapshot().tabs.filter((tab) => tab.profileId === id)
+  const tabs = own.length
+  const unsaved = await unsavedAmong(own.map((tab) => tab.id))
+  showForQuestion(unsaved)
+  let detail = `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins, cookies and history are removed.`
+  if (unsaved.length) detail += ` ${unsavedLine(unsaved.length)}`
   if (!(await confirmDelete(`Delete the space "${space.name}"?`, detail))) return
   const ids = store.removeProfile(id)
   if (!ids) return
@@ -1571,7 +1630,7 @@ function wireIpc(): void {
     emit()
   })
   onChrome('close', (id) => {
-    if (isStr(id)) closeTab(id)
+    if (isStr(id)) closeByUser(id)
   })
   onChrome('reopen', (profileId, count) => {
     if (!isStr(profileId) || typeof count !== 'number') return
@@ -1608,16 +1667,26 @@ let askingToQuit = false
 /** Cmd+Q. Only the menu asks, so a logout or a kill signal never waits for an answer. */
 async function quitFromMenu(): Promise<void> {
   if (askingToQuit) return
-  const names = workingAgents()
-  if (names.length === 0) return app.quit()
   askingToQuit = true
+  // With no page there is nothing to wait for.
+  const unsaved = views.size ? await unsavedAmong([...views.keys()]) : []
+  const names = workingAgents()
+  if (names.length === 0 && unsaved.length === 0) {
+    askingToQuit = false
+    return app.quit()
+  }
   if (win.isMinimized()) win.restore()
+  showForQuestion(unsaved)
+  const detail = unsaved.length ? [unsavedLine(unsaved.length)] : []
+  if (names.length) detail.push('Quitting closes the tabs that agents opened and stops their work in snowy.')
   // Not the sync call, which would stop the agents while the question is open.
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning',
-    message: `${names.length === 1 ? names[0] : `${names.length} agents`} may still be working. Quit anyway?`,
-    detail: 'Quitting closes the tabs that agents opened and stops their work in snowy.',
-    buttons: ['Keep Working', 'Quit'],
+    message: names.length
+      ? `${names.length === 1 ? names[0] : `${names.length} agents`} may still be working. Quit anyway?`
+      : 'Quit with unsaved changes?',
+    detail: detail.join('\n'),
+    buttons: [names.length ? 'Keep Working' : 'Cancel', 'Quit'],
     defaultId: 0,
     cancelId: 0
   })
@@ -1655,7 +1724,7 @@ function buildMenu(): void {
           {
             label: 'Close Tab',
             accelerator: 'CmdOrCtrl+W',
-            click: () => store.activeId && closeTab(store.activeId)
+            click: () => store.activeId && closeByUser(store.activeId)
           },
           {
             label: 'Reopen Closed Tab',
