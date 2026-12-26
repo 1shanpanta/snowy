@@ -435,6 +435,10 @@ const onFrontPage = (run: (wc: WebContents) => void) => (): void => {
   if (wc) run(wc)
 }
 
+/** The click of an agent would land in the picker, so none starts while an agent can use the tab. */
+const pickElement = (wc: WebContents): void =>
+  control() === 'agent' ? notify('Take over the tab to inspect it') : inspectElement(wc)
+
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
 function zoomPage(by: number | null): void {
   const wc = frontPage() ?? win.webContents
@@ -1699,7 +1703,7 @@ function buildMenu(): void {
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
           { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
           { label: 'Toggle Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: onFrontPage(toggleTools) },
-          { label: 'Inspect Element', accelerator: 'Alt+CmdOrCtrl+C', click: onFrontPage(inspectElement) },
+          { label: 'Inspect Element', accelerator: 'Alt+CmdOrCtrl+C', click: onFrontPage(pickElement) },
           { label: 'JavaScript Console', accelerator: 'Alt+CmdOrCtrl+J', click: onFrontPage(showConsole) },
           ...(app.isPackaged ? [] : [{ label: 'snowy Developer Tools', click: () => openOwnTools(win.webContents) }]),
           { type: 'separator' },

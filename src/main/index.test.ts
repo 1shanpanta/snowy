@@ -591,6 +591,20 @@ describe('developer tools', () => {
     expect([page.tools, main().webContents.tools]).toEqual([null, null])
   })
 
+  it('start no element picker while an agent can use the tab, until the user takes it over', async () => {
+    const page = await onPage()
+    server.shared.set('a', ['bot'])
+    press('Inspect Element')
+    await settle()
+    // The click of the agent would pick an element and never reach the page.
+    expect(page.tools).toBeNull()
+    expect(notices()).toEqual([['notice', 'Take over the tab to inspect it']])
+    server.taken.add('a')
+    press('Inspect Element')
+    await settle()
+    expect(page.toolScripts).toEqual(['DevToolsAPI.enterInspectElementMode()'])
+  })
+
   it('keep their tab awake until they close', async () => {
     putTabs(saved('a', A), saved('b', B))
     await start()
