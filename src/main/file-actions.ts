@@ -4,7 +4,7 @@ import { basename, extname, join } from 'node:path'
 import { clip } from '../shared/clip'
 import { opensInTab } from '../shared/filetype'
 import type { Tab } from '../shared/types'
-import { canLoadAgain, isViewSource } from '../shared/url'
+import { canLoadAgain, isViewSource, withoutLogin } from '../shared/url'
 import type { Downloads } from './downloads'
 import { safeFileName } from './downloads-plan'
 
@@ -111,6 +111,7 @@ export class FileActions {
     const front = this.deps.front()
     const url = front?.wc.getURL()
     // A blank or blob page cannot load again, and a source tab has no source of its own.
-    if (front && url && canLoadAgain(url)) this.deps.openSource(front.tab, `view-source:${url}`)
+    // The session keeps the sign-in, so the source loads without a name and password in its address.
+    if (front && url && canLoadAgain(url)) this.deps.openSource(front.tab, `view-source:${withoutLogin(url)}`)
   }
 }
