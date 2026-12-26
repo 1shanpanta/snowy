@@ -87,7 +87,7 @@ A tab of the user sleeps after 10 idle minutes: its page closes and frees the me
 
 ## Closing and unsaved work
 
-A close by the user runs the page's `beforeunload`, and a page that objects gets the "Leave this site?" box. Chromium gives up on a page that hangs after one second, but not while a debugger is attached, so snowy closes such a tab itself after 1.5 seconds. An agent's tab and a sleeping tab close with no question.
+A close by the user runs the page's `beforeunload`, and a page that objects gets the "Leave this site?" box. A tab behind comes to the front for the box, and after Leave the user is back where they were. Chromium gives up on a page that hangs after one second, but not while a debugger is attached, so snowy closes such a tab itself after 1.5 seconds. An agent's tab and a sleeping tab close with no question.
 
 Close Group, Delete space, Cmd+Q and the red window button ask their own question first. Only after a yes does snowy look for unsaved work, and if there is some, it asks a second time with the number of tabs. Only a close asks a page, so that look puts the tabs to sleep: a page that objects stays, and the others stay asleep if the user cancels. A logout or a kill signal asks nothing.
 

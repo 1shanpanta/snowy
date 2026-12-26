@@ -1858,6 +1858,27 @@ describe('closing a tab with unsaved work', () => {
       expect(main().destroyed).toBe(true)
     })
   })
+
+  it.each([
+    ['the tab', false],
+    ['Home', true]
+  ])('gives back %s that was in front after Leave on a tab behind', async (_name, home) => {
+    await open(A)
+    if (home) ipc('home', true)
+    fake.response = LEAVE
+    ipc('close', 'a')
+    expect(tabIds()).toEqual(['b'])
+    expect(state()).toMatchObject({ activeTabId: 'b', home })
+  })
+
+  it('gives back a tab that is not the neighbour after Leave on a tab behind', async () => {
+    await open(A)
+    ipc('open', C, 'personal', 'personal-main', false)
+    const front = state().activeTabId
+    fake.response = LEAVE
+    ipc('close', 'a')
+    expect(state().activeTabId).toBe(front)
+  })
 })
 
 describe('the activity log', () => {

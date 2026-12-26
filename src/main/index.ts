@@ -677,7 +677,9 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   wc.on('will-prevent-unload', (event) => {
     if (fallingAsleep.delete(id) || unanswered.delete(id)) return void lastActive.set(id, Date.now())
     // The user must see the page that the question is about.
-    if (closing.settle(id) && (covered() || store.activeId !== id)) showTab(store.get(id))
+    const behind = closing.settle(id) && (covered() || store.activeId !== id)
+    const front = { id: store.activeId, home: homeOpen, devices: devicesOpen }
+    if (behind) showTab(store.get(id))
     const leave =
       store.get(id)?.owner !== null ||
       dialog.showMessageBoxSync(win, {
@@ -688,7 +690,14 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
         defaultId: 1,
         cancelId: 1
       }) === 0
-    if (leave) event.preventDefault()
+    if (!leave) return
+    event.preventDefault()
+    // The tab goes, so what the user was on before the question comes back.
+    if (!behind) return
+    if (front.id) store.activate(front.id)
+    homeOpen = front.home
+    devicesOpen = front.devices
+    refresh()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (!isMainFrame) return
