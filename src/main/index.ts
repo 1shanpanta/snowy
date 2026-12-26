@@ -49,6 +49,7 @@ import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
 import { exitPage, PageFullScreen } from './page-fullscreen'
+import { inspectElement, openOwnTools, showConsole, toggleTools } from './page-tools'
 import { Palette } from './palette'
 import { FileActions } from './file-actions'
 import { wireFileDrag } from './file-drag'
@@ -616,6 +617,16 @@ function reload(wc: WebContents | undefined, ignoringCache = false): void {
   if (ignoringCache) wc.reloadIgnoringCache()
   else wc.reload()
 }
+
+/** A menu click that acts on the page on screen, wherever the keyboard is. */
+const onFrontPage = (run: (wc: WebContents) => void) => (): void => {
+  const wc = frontPage()
+  if (wc) run(wc)
+}
+
+/** The click of an agent would land in the picker, so none starts while an agent can use the tab. */
+const pickElement = (wc: WebContents): void =>
+  control() === 'agent' ? notify('Take over the tab to inspect it') : inspectElement(wc)
 
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
 function zoomPage(by: 1 | -1 | null): void {
@@ -1343,7 +1354,8 @@ function sleepIdleTabs(): void {
     const tab = store.get(id)
     if (id === store.activeId || !tab || tab.owner !== null || !canLoadAgain(tab.url)) continue
     if (fallingAsleep.has(id) || closing.has(id)) continue
-    if (inUse(id, view.webContents, busy)) lastActive.set(id, Date.now())
+    // Sleep would close the developer tools and lose what the user does in them.
+    if (inUse(id, view.webContents, busy) || view.webContents.isDevToolsOpened()) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
     markFallingAsleep(id, view.webContents)
     // A page with unsaved work refuses, and stays awake. See will-prevent-unload.
@@ -2246,8 +2258,11 @@ function buildMenu(): void {
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => reload(frontPage()) },
           { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => reload(frontPage(), true) },
           { label: 'Stop', accelerator: 'CmdOrCtrl+.', click: () => frontPage()?.stop() },
-          { role: 'toggleDevTools' },
           { label: 'View Source', accelerator: 'Alt+CmdOrCtrl+U', click: () => fileActions.viewSource() },
+          { label: 'Toggle Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: onFrontPage(toggleTools) },
+          { label: 'Inspect Element', accelerator: 'Alt+CmdOrCtrl+C', click: onFrontPage(pickElement) },
+          { label: 'JavaScript Console', accelerator: 'Alt+CmdOrCtrl+J', click: onFrontPage(showConsole) },
+          ...(app.isPackaged ? [] : [{ label: 'snowy Developer Tools', click: () => openOwnTools(win.webContents) }]),
           { type: 'separator' },
           { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: startFind },
           { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => stepFind(true) },

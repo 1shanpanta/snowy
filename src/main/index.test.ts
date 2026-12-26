@@ -559,6 +559,86 @@ it('reloads the page from the menu, and not the window of snowy', async () => {
   expect(viewOn(A).webContents.reloads).toBe(1)
 })
 
+describe('developer tools', () => {
+  const press = (label: string) => menuItem('View', label).click()
+  async function onPage() {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+
+  it('open and close on the page in front, not on the window of snowy', async () => {
+    const page = await onPage()
+    // A role would act on whatever has the keyboard.
+    expect(menuItem('View', 'Toggle Developer Tools').role).toBeUndefined()
+    press('Toggle Developer Tools')
+    // With no options the tools dock inside the page view.
+    expect(page.tools).toEqual({ options: undefined })
+    expect(main().webContents.tools).toBeNull()
+    press('Toggle Developer Tools')
+    expect(page.tools).toBeNull()
+  })
+
+  it.each([
+    ['Inspect Element', 'DevToolsAPI.enterInspectElementMode()'],
+    ['JavaScript Console', "DevToolsAPI.showPanel('console')"]
+  ])('%s opens the tools of the page, and works when they are open already', async (label, script) => {
+    const page = await onPage()
+    press(label)
+    await settle()
+    expect(page.toolScripts).toEqual([script])
+    press(label)
+    await settle()
+    expect(page.toolScripts).toEqual([script, script])
+    expect(main().webContents.tools).toBeNull()
+  })
+
+  it.each(['home', 'devices-open'])('do nothing while %s covers the page', async (channel) => {
+    const page = await onPage()
+    ipc(channel, true)
+    for (const label of ['Toggle Developer Tools', 'Inspect Element', 'JavaScript Console']) press(label)
+    expect([page.tools, main().webContents.tools]).toEqual([null, null])
+  })
+
+  it('start no element picker while an agent can use the tab, until the user takes it over', async () => {
+    const page = await onPage()
+    server.shared.set('a', ['bot'])
+    press('Inspect Element')
+    await settle()
+    // The click of the agent would pick an element and never reach the page.
+    expect(page.tools).toBeNull()
+    expect(notices()).toEqual([['notice', 'Take over the tab to inspect it']])
+    server.taken.add('a')
+    press('Inspect Element')
+    await settle()
+    expect(page.toolScripts).toEqual(['DevToolsAPI.enterInspectElementMode()'])
+  })
+
+  it('keep their tab awake until they close', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    press('Toggle Developer Tools')
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(30 * 60_000)
+    expect(page.destroyed).toBe(false)
+    page.closeDevTools()
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(page.destroyed).toBe(true)
+  })
+
+  it('of snowy itself open in their own window, and only in development', async () => {
+    await onPage()
+    press('snowy Developer Tools')
+    expect(main().webContents.tools).toEqual({ options: { mode: 'detach' } })
+    await start(() => void (fake.app.isPackaged = true))
+    expect(menuItem('View', 'snowy Developer Tools')).toBeUndefined()
+    fake.app.isPackaged = false
+  })
+})
+
 it('opens a popup of a background tab behind the page the user reads', async () => {
   putTabs(saved('a', A), saved('b', B))
   await start()
@@ -4862,6 +4942,15 @@ describe('the menu of a tab', () => {
     await pick('t0', label)
     expect(fake.boxes).toHaveLength(2)
     expect(urls()).toEqual([at(0)])
+  })
+
+  it('still counts the unsaved work of a tab with open developer tools', async () => {
+    await withDrafts(2, 1)
+    viewOn(at(1)).webContents.openDevTools()
+    fake.response = 1
+    await pick('t0', 'Close Others')
+    expect(fake.boxes).toMatchObject([{ detail: '1 tab has unsaved changes.' }])
+    expect(urls()).toEqual([at(0), at(1)])
   })
 
   it('reopens the last closed tab', async () => {

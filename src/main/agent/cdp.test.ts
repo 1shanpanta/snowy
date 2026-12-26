@@ -116,6 +116,28 @@ describe('clickRef', () => {
     await click(page)
     expect(page.writes).toHaveLength(1)
   })
+
+  it('turns off the element picker of open tools before the pointer moves', async () => {
+    const page = new FakePage()
+    const before: string[][] = []
+    page.devToolsWebContents = {
+      executeJavaScript: async (script) => {
+        expect(script).toContain('elements.toggle-element-search')
+        before.push(page.calls.map((call) => String(call.params?.['type'])))
+      }
+    }
+    await click(page)
+    expect(before).toHaveLength(1)
+    expect(before[0]).not.toContain('mouseMoved')
+    expect(page.writes).toHaveLength(1)
+  })
+
+  it('presses nothing, and says why, when the picker cannot be checked', async () => {
+    const page = new FakePage()
+    page.devToolsWebContents = { executeJavaScript: () => Promise.reject(new Error('no such action')) }
+    await expect(click(page)).rejects.toThrow('could not check its element picker')
+    expect(page.writes).toEqual([])
+  })
 })
 
 describe('screenshotPage', () => {
