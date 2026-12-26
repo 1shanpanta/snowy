@@ -4,6 +4,7 @@ import type { WebContents } from 'electron'
 import { clip } from '../../shared/clip'
 import { TEXT_MAX } from '../../shared/tools'
 import { withoutLogin } from '../../shared/url'
+import { stopPicker } from '../page-tools'
 import { plain } from '../plain'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
@@ -427,6 +428,9 @@ export async function clickRef(wc: WebContents, ref: number, who: string, confir
     if (!point) throw new ToolError('That element is not visible, so nothing was clicked. Call read_page for fresh refs.')
     const { x, y } = point
     await showPointer(wc, point, who)
+    await stopPicker(wc).catch(() => {
+      throw new ToolError('Nothing was clicked. The developer tools are open on this tab, and snowy could not check its element picker.')
+    })
     await confirm(send)
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
     // Again, because the page can change while the pointer moves.

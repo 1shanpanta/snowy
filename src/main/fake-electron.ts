@@ -248,6 +248,24 @@ export function fakeElectron(fake: FakeElectron) {
     }
     downloads: string[] = []
     downloadURL = (url: string) => void this.downloads.push(url)
+    /** The options of the last open, or null while the developer tools are closed. */
+    tools: { options: object | undefined } | null = null
+    /** The scripts that ran in the developer tools. */
+    toolScripts: string[] = []
+    devToolsWebContents: { executeJavaScript: (script: string) => Promise<void> } | null = null
+    isDevToolsOpened = () => this.tools !== null
+    openDevTools = (options?: object) => {
+      this.tools = { options }
+      // The tools load later, as in Electron.
+      setImmediate(() => {
+        this.devToolsWebContents = { executeJavaScript: async (script) => void this.toolScripts.push(script) }
+        this.emit('devtools-opened')
+      })
+    }
+    closeDevTools = () => {
+      this.tools = null
+      this.devToolsWebContents = null
+    }
     capturePage = async () => ({ isEmpty: () => true })
     send = (channel: string, value: unknown) => void this.sent.push([channel, value])
     /** The page has work that is not saved, so it objects to a close that asks. */
