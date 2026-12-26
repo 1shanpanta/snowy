@@ -1792,6 +1792,50 @@ describe('closing a tab with unsaved work', () => {
       expect(fake.quits).toBe(1)
     })
   })
+
+  describe('a page that gave the check no answer', () => {
+    /** Tab a has unsaved work and b answers nothing. Cmd+Q, then Cancel. */
+    async function unanswered() {
+      await open(A)
+      const silent = page(B)
+      const close = silent.close
+      silent.close = () => undefined
+      fake.response = 0
+      menuItem('snowy', 'Quit snowy').click()
+      vi.advanceTimersByTime(1500)
+      await settle()
+      silent.close = close
+      return silent
+    }
+
+    it('still reports a later crash', async () => {
+      const silent = await unanswered()
+      ipc('activate', 'b')
+      silent.emit('render-process-gone', {}, { reason: 'crashed' })
+      expect(state().problem).toMatchObject({ crashed: true })
+    })
+
+    it('can fall asleep later', async () => {
+      const silent = await unanswered()
+      vi.advanceTimersByTime(11 * 60_000)
+      expect(silent.destroyed).toBe(true)
+    })
+
+    it('keeps its tab when it closes late', async () => {
+      const silent = await unanswered()
+      silent.close()
+      expect(tabIds()).toEqual(['a', 'b'])
+      expect(state().tabs[1]!.sleeping).toBe(true)
+    })
+
+    it('asks nothing when it objects late', async () => {
+      const silent = await unanswered()
+      silent.unsaved = true
+      silent.close({ waitForBeforeUnload: true })
+      expect(fake.boxes).toHaveLength(1)
+      expect(silent.destroyed).toBe(false)
+    })
+  })
 })
 
 describe('the activity log', () => {
