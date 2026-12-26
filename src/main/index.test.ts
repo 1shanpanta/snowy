@@ -1255,6 +1255,26 @@ describe('pinned tabs', () => {
     expect(state().tabs.map((tab) => tab.id)).not.toContain('a')
   })
 
+  it.each([
+    ['the last unpinned tab closes', async () => ipc('close', 'c')],
+    ['the last group closes', async () => {
+      ipc('group-menu', 'personal-main')
+      fake.menus.at(-1)[0].click()
+    }]
+  ])('shows Home and wakes no pin when %s', async (_name, close) => {
+    await openTabs()
+    await start()
+    pin('a')
+    pin('b')
+    ipc('activate', 'c')
+    const before = main().webContents.focused
+    await close()
+    await settle()
+    expect(state()).toMatchObject({ home: true, activeTabId: null })
+    expect(state().tabs.map((tab) => [tab.id, tab.sleeping])).toEqual([['a', true], ['b', true]])
+    expect(main().webContents.focused).toBe(before + 1)
+  })
+
   it('counts the pinned tabs first for Cmd+1 and Ctrl+Tab', async () => {
     await openTabs()
     pin('c')

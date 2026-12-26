@@ -8,6 +8,10 @@ export const CLOSED_LIMIT = 5
 
 type Closed = ClosedTab & { agent: boolean }
 
+/** The tab to show when the one in front goes, the user's before an agent's. Never a pinned one, so no pin wakes unasked. */
+const fallback = (tabs: Tab[]): Tab | undefined =>
+  tabs.findLast((tab) => !tab.pinned && tab.owner === null) ?? tabs.findLast((tab) => !tab.pinned)
+
 /** A hash that names a page, such as #/inbox. sameUrl drops every hash, so this keeps two routes apart. */
 const hashRoute = (url: string): string => /#[!/].*/.exec(url)?.[0] ?? ''
 
@@ -71,7 +75,7 @@ export class TabStore {
     this.groups = this.groups.filter((g) => g.profileId !== id)
     this.closed.delete(id)
     this.retired.add(id)
-    if (this.activeTabId && gone.includes(this.activeTabId)) this.activeTabId = this.tabs.at(-1)?.id ?? null
+    if (this.activeTabId && gone.includes(this.activeTabId)) this.activeTabId = fallback(this.tabs)?.id ?? null
     return gone
   }
 
@@ -139,13 +143,13 @@ export class TabStore {
     const tab = this.get(id)
     if (!tab) return null
     // A pinned tab of the group stands elsewhere, so it is no neighbor.
-    const siblings = this.tabs.filter((other) => other.groupId === tab.groupId && other.pinned === tab.pinned)
+    const siblings = this.tabs.filter((other) => other.groupId === tab.groupId && (other === tab || !other.pinned))
     const at = siblings.indexOf(tab)
     this.tabs = this.tabs.filter((other) => other.id !== id)
     if (keep) this.remember(tab)
     if (this.activeTabId === id) {
       const next =
-        siblings[at + 1] ?? siblings[at - 1] ?? this.tabs.filter((o) => o.profileId === tab.profileId).at(-1)
+        siblings[at + 1] ?? siblings[at - 1] ?? fallback(this.tabs.filter((o) => o.profileId === tab.profileId))
       this.activeTabId = next?.id ?? null
       if (!next) this.lastProfileId = tab.profileId
     }

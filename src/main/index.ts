@@ -813,9 +813,10 @@ function forgetTab(id: string): void {
 
 /** `focus` is false when an agent caused the change, so the keyboard stays where the user types. */
 function showActive(focus = true): void {
-  homeOpen = false
-  devicesOpen = false
   const id = store.activeId
+  // With only pinned tabs left none is in front, and Home stands in the empty page area.
+  homeOpen = !id && store.snapshot().tabs.some((tab) => tab.pinned)
+  devicesOpen = false
   if (shownId && shownId !== id) lastActive.set(shownId, Date.now())
   shownId = id
   if (id) {
@@ -826,6 +827,8 @@ function showActive(focus = true): void {
     refreshSource(id)
   } else {
     layout()
+    // The page that had the keyboard is gone.
+    if (homeOpen && focus) win.webContents.focus()
   }
   spare.schedule()
   emit()

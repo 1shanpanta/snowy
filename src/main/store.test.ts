@@ -333,6 +333,36 @@ describe('pin', () => {
     ])
   })
 
+  it('shows no pinned tab and no agent tab in place of the last tab of a group, while a tab of the user is left', () => {
+    const task = store.ensureGroup('work', 'Task')!
+    const [loose, alone, pinned] = [open('a'), open('b', task.id), open('c')]
+    store.pin(pinned, true)
+    store.open('https://x.com/', 'work', 'work-main', false, { owner: 'bot', activate: false })
+    store.activate(alone)
+    store.close(alone)
+    expect(store.activeId).toBe(loose)
+  })
+
+  it('shows nothing when a close leaves only pinned tabs', () => {
+    const [first, second, loose] = [open('a'), open('b'), open('c')]
+    store.pin(first, true)
+    store.pin(second, true)
+    store.close(loose)
+    expect(store.activeId).toBeNull()
+    store.activate(second)
+    store.close(second)
+    expect(store.activeId).toBeNull()
+  })
+
+  it('shows no pinned tab when the space of the tab in front is deleted', () => {
+    const pinned = open('a', 'personal-main', 'personal')
+    store.pin(pinned, true)
+    open('b')
+    store.removeProfile('work')
+    expect(store.activeId).toBeNull()
+  })
+
+
   it('goes to an unpinned neighbor when the tab in front closes', () => {
     const [a, b, c] = [open('a'), open('b'), open('c')]
     store.pin(c, true)
