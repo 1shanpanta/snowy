@@ -156,7 +156,19 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
       ) : view === 'bookmarks' ? (
         <BookmarksPanel where={{ profileId: bookmarkProfile, groupId: bookmarkGroup }} />
       ) : (
-      <nav className="tree">
+      <nav
+        className="tree"
+        // A middle click closes a tab, so it must not start autoscroll.
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault()
+        }}
+        // Only the empty part of the list, not a row or a button in it.
+        onDoubleClick={(e) => {
+          if (e.target !== e.currentTarget) return
+          const group = state.groups.find((g) => g.profileId === state.activeProfileId)
+          window.snowy.open(NEW_TAB_URL, state.activeProfileId, group?.id ?? '', false)
+        }}
+      >
         {state.profiles.map((profile) => {
           const groups = state.groups.filter((g) => g.profileId === profile.id)
           const count = state.tabs.filter((t) => t.profileId === profile.id).length
@@ -315,6 +327,9 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
       className={`tab${active ? ' active' : ''}${tab.sleeping ? ' sleeping' : ''}`}
       onClick={() => window.snowy.activate(tab.id)}
       onContextMenu={() => window.snowy.tabMenu(tab.id)}
+      onAuxClick={(e) => {
+        if (e.button === 1) window.snowy.close(tab.id)
+      }}
     >
       {tab.sleeping ? (
         <Snowflake size={14} />

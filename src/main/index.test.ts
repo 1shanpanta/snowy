@@ -2094,3 +2094,150 @@ describe('links from other apps', () => {
     expect(menuItem('snowy', 'Set as Default Browser...').enabled).toBe(false)
   })
 })
+
+describe('the menu of a tab', () => {
+  const urls = (profileId = 'personal') => state().tabs.filter((tab) => tab.profileId === profileId).map((tab) => tab.url)
+  const items = () => fake.menus.at(-1)
+  async function pick(id: string, label: string) {
+    ipc('tab-menu', id)
+    items().find((item: any) => item.label === label).click()
+    await settle()
+  }
+  const at = (n: number) => `https://a.com/${n}`
+  /** Tabs t0 to tn of one group, with `front` on screen. */
+  async function open(n: number, front: string) {
+    putTabs(...Array.from({ length: n }, (_, i) => saved(`t${i}`, at(i))))
+    await start()
+    ipc('activate', front)
+  }
+
+  it('opens a new tab right below, in front', async () => {
+    await open(3, 't2')
+    await pick('t0', 'New Tab Below')
+    expect(urls()).toEqual([at(0), NEW_TAB_URL, at(1), at(2)])
+    expect(state().activeTabId).toBe(state().tabs[1]!.id)
+  })
+
+  it('duplicates right below, in front, with the back history', async () => {
+    await open(2, 't0')
+    ipc('navigate', 't0', B)
+    await pick('t0', 'Duplicate')
+    const copy = state().tabs[1]!
+    expect(urls()).toEqual([B, B, at(1)])
+    expect(state().activeTabId).toBe(copy.id)
+    expect(fake.views.at(-1).webContents.loaded).toEqual([at(0), B])
+  })
+
+  it('duplicates a sleeping tab with the history it slept with, and leaves it asleep', async () => {
+    await open(2, 't0')
+    ipc('navigate', 't0', B)
+    ipc('activate', 't1')
+    vi.advanceTimersByTime(11 * 60_000)
+    await pick('t0', 'Duplicate')
+    expect(state().tabs[0]!.sleeping).toBe(true)
+    expect(fake.views.at(-1).webContents.loaded).toEqual([at(0), B])
+  })
+
+  it('duplicates a tab that still loads with a plain load', async () => {
+    await open(1, 't0')
+    // Nothing has committed yet.
+    viewOn(at(0)).webContents.loaded.length = 0
+    await pick('t0', 'Duplicate')
+    expect(fake.views.at(-1).webContents.loaded).toEqual([at(0)])
+  })
+
+  it('does not share the copy of a shared tab', async () => {
+    server.agents = [agent()]
+    server.shared.set('t0', ['bot'])
+    await open(1, 't0')
+    await pick('t0', 'Duplicate')
+    ipc('tab-menu', state().tabs[1]!.id)
+    expect(items().at(-1).label).toBe('Share with bot')
+  })
+
+  it('offers an agent tab no duplicate and no new tab, and reloads it without focus', async () => {
+    await open(1, 't0')
+    const id = host().newTab('personal', B, 'bot')!
+    ipc('tab-menu', id)
+    const labels = items().map((item: any) => item.label)
+    expect(labels).not.toContain('Duplicate')
+    expect(labels).not.toContain('New Tab Below')
+    await pick(id, 'Reload')
+    const page = viewOn(B).webContents
+    expect(page.reloads).toBe(1)
+    expect(page.focused).toBe(0)
+    expect(state().activeTabId).toBe('t0')
+  })
+
+  it.each([
+    ['another agent with access', [agent(), agent({ client: 'helper' })], 'Share with helper'],
+    ['no other one', [agent()], 'No other agent has access to this profile']
+  ])('does not offer to share an agent tab with its owner, beside %s', async (_name, agents, label) => {
+    server.agents = agents
+    await open(1, 't0')
+    const id = host().newTab('personal', B, 'bot')!
+    // The server counts the owner among the agents that can use its tab.
+    server.shared.set(id, ['bot'])
+    ipc('tab-menu', id)
+    const labels = items().map((item: any) => item.label)
+    expect(labels.slice(labels.lastIndexOf(undefined) + 1)).toEqual([label])
+  })
+
+  it('wakes a sleeping tab behind to reload it', async () => {
+    await open(2, 't1')
+    await pick('t0', 'Reload')
+    expect(state().tabs[0]!.sleeping).toBe(false)
+    expect(state().activeTabId).toBe('t1')
+    expect(viewOn(at(0)).visible).toBe(false)
+  })
+
+  it('mutes a sleeping tab, and its page is muted when it wakes', async () => {
+    await open(2, 't1')
+    await pick('t0', 'Mute')
+    expect(state().tabs[0]).toMatchObject({ muted: true, sleeping: true })
+    ipc('activate', 't0')
+    expect(viewOn(at(0)).webContents.audioMuted).toBe(true)
+  })
+
+  it('copies the address', async () => {
+    await open(1, 't0')
+    await pick('t0', 'Copy Address')
+    expect(fake.copied).toEqual([{ text: at(0) }])
+  })
+
+  it('closes the others, shows the kept tab and wakes none on the way', async () => {
+    await open(4, 't3')
+    const views = fake.views.length
+    await pick('t1', 'Close Others')
+    expect(urls()).toEqual([at(1)])
+    expect(state().activeTabId).toBe('t1')
+    expect(fake.views.slice(views).map((view) => view.webContents?.loaded)).toEqual([[at(1)]])
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('closes the tabs below, and keeps the tab in front when it is not one of them', async () => {
+    await open(4, 't0')
+    await pick('t1', 'Close Tabs Below')
+    expect(urls()).toEqual([at(0), at(1)])
+    expect(state().activeTabId).toBe('t0')
+  })
+
+  it('asks before it closes more tabs than Reopen can bring back', async () => {
+    await open(7, 't0')
+    fake.response = 1
+    await pick('t0', 'Close Others')
+    expect(fake.boxes[0]).toMatchObject({ message: 'Close 6 tabs?', defaultId: 1 })
+    expect(urls()).toHaveLength(7)
+    fake.response = 0
+    await pick('t0', 'Close Others')
+    expect(urls()).toEqual([at(0)])
+  })
+
+  it('reopens the last closed tab', async () => {
+    await open(2, 't0')
+    await pick('t1', 'Close')
+    expect(urls()).toEqual([at(0)])
+    await pick('t0', 'Reopen Closed Tab')
+    expect(urls()).toEqual([at(0), at(1)])
+  })
+})

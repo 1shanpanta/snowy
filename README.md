@@ -34,7 +34,7 @@ flowchart LR
 | | |
 | --- | --- |
 | **Spaces** | Make your own: work, personal, a side project. Each keeps its own logins and cookies. Copy a space to start a second one with the same logins. |
-| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. Drag a tab to change the order. Cmd+1 to Cmd+9 and Ctrl+Tab go through the tabs of the space. Ctrl+Cmd+S hides the sidebar, and the page takes the whole width. |
+| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. Drag a tab to change the order. Right-click a tab to duplicate, mute or reload it, copy its address, or close the others or the ones below. Middle-click a tab to close it, and double-click the empty part of the list to open one. Cmd+1 to Cmd+9 and Ctrl+Tab go through the tabs of the space. Ctrl+Cmd+S hides the sidebar, and the page takes the whole width. |
 | **Wallpaper and colors** | Pick one of six wallpapers or your own picture. The colors come from the picture, or from Nord, Catppuccin, Tokyo Night, Gruvbox, Rosé Pine, Everforest or Dracula. |
 | **Command bar** | Cmd+K to search, open a tab, go back to a page you visited in this space, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. Go, Clear History removes the visited pages. |
 | **Find in page** | Cmd+F searches the page. Enter or Cmd+G goes to the next match, and Shift goes back. |
