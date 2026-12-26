@@ -10,7 +10,7 @@ ipcRenderer.on('notice', keepEarly)
 const api: SnowyApi = {
   getState: () => ipcRenderer.invoke('state'),
   onState: (cb) => listen<AppState>('state', cb),
-  open: (input, profileId, groupId, reuse) => ipcRenderer.send('open', input, profileId, groupId, reuse),
+  open: (input, profileId, groupId, reuse, behind) => ipcRenderer.send('open', input, profileId, groupId, reuse, behind),
   activate: (tabId) => ipcRenderer.send('activate', tabId),
   close: (tabId) => ipcRenderer.send('close', tabId),
   reopen: (profileId, count) => ipcRenderer.send('reopen', profileId, count),
@@ -37,7 +37,7 @@ const api: SnowyApi = {
   answerQuestion: (id, reply) => ipcRenderer.send('answer-question', id, reply),
   openHelp: (questionId) => ipcRenderer.send('help-open', questionId),
   toggleTakeover: () => ipcRenderer.send('takeover'),
-  openMention: (id) => ipcRenderer.send('mention-open', id),
+  openMention: (id, behind) => ipcRenderer.send('mention-open', id, behind),
   activity: () => ipcRenderer.invoke('activity'),
   saveActivity: () => ipcRenderer.send('activity-save'),
   stopAgent: (client, stop) => ipcRenderer.send('agent-stop', client, stop),

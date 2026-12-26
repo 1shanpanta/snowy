@@ -129,7 +129,8 @@ export type CommandState = { kind: 'missing' } | { kind: 'ready' } | { kind: 'pa
 export type SnowyApi = {
   getState(): Promise<AppState>
   onState(cb: (state: AppState) => void): () => void
-  open(input: string, profileId: string, groupId: string, reuse: boolean): void
+  /** With `behind`, the user stays on the page and gets a new tab, whatever `reuse` says. */
+  open(input: string, profileId: string, groupId: string, reuse: boolean, behind?: boolean): void
   activate(tabId: string): void
   close(tabId: string): void
   reopen(profileId: string, count: number): void
@@ -172,8 +173,8 @@ export type SnowyApi = {
   copyPathCommand(): Promise<boolean>
   /** Copies the connect or MCP command of an agent kind. False when the kind or step is unknown. */
   copyAgentCommand(kind: string, step: 'connect' | 'mcp'): Promise<boolean>
-  /** Opens a mention and its links as tabs in its space, and shows the first. */
-  openMention(id: string): void
+  /** Opens a mention and its links as tabs in its space. It shows the first, unless they stay `behind`. */
+  openMention(id: string, behind?: boolean): void
   /** The newest 50 agent actions, newest first. */
   activity(): Promise<ActivityEntry[]>
   /** Asks where to save the whole activity log as JSON. */

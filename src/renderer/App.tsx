@@ -29,6 +29,7 @@ import type { AppState, Tab } from '../shared/types'
 import { localLabel, localPort } from '../shared/local'
 import { paletteOf } from '../shared/look'
 import { googleSearch, NEW_TAB_URL } from '../shared/url'
+import { behindClicks } from './behind'
 import BookmarksPanel from './BookmarksPanel'
 import { colorVars } from './colors'
 import DeviceScreen from './DeviceScreen'
@@ -196,7 +197,7 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
                 <button
                   className="icon"
                   aria-label={`New tab in ${profile.name}`}
-                  onClick={() => window.snowy.open(NEW_TAB_URL, profile.id, groups[0]?.id ?? '', false)}
+                  {...behindClicks((behind) => window.snowy.open(NEW_TAB_URL, profile.id, groups[0]?.id ?? '', false, behind))}
                 >
                   <Plus size={14} />
                 </button>
@@ -391,15 +392,16 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   const closedCount = state.closedCount[profileId] ?? 0
   const filePath = active ? localPath(active.url) : null
 
-  const go = (text: string) => {
+  const go = (text: string, newTab = false) => {
     setTyping(false)
-    if (active) window.snowy.navigate(active.id, text)
-    else window.snowy.open(text, profileId, state.groups.find((g) => g.profileId === profileId)?.id ?? '', false)
+    if (active && !newTab) window.snowy.navigate(active.id, text)
+    else window.snowy.open(text, profileId, active?.groupId ?? state.groups.find((g) => g.profileId === profileId)?.id ?? '', false)
   }
+  // The shown address of a file tab is its plain path, so an unchanged one loads the tab's own URL.
+  const entered = () => (active && draft === shownAddress(active) ? active.url : draft)
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    // The shown address of a file tab is its plain path, so an unchanged one loads the tab's own URL.
-    go(active && draft === shownAddress(active) ? active.url : draft)
+    go(entered())
   }
 
   return (
@@ -436,10 +438,10 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
             // Once the user leaves the field, the next page must show its own address.
             onBlur={() => setTyping(false)}
             onKeyDown={(e) => {
-              // Enter searches Perplexity. Shift+Enter searches Google.
-              if (e.key !== 'Enter' || !e.shiftKey || composing(e)) return
+              // Enter searches Perplexity. Shift+Enter searches Google. With Cmd, either one opens in a new tab.
+              if (e.key !== 'Enter' || (!e.shiftKey && !e.metaKey) || composing(e)) return
               e.preventDefault()
-              go(googleSearch(draft))
+              go(e.shiftKey ? googleSearch(draft) : entered(), e.metaKey)
             }}
           />
         </form>

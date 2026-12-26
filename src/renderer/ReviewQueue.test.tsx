@@ -13,7 +13,18 @@ describe('ReviewQueue', () => {
     Object.assign(window, { snowy: { openMention } })
     const page = await mount(<ReviewQueue mentions={[pr('A')]} names={{}} />)
     await page.render(<ReviewQueue mentions={[pr('B'), pr('A')]} names={{}} />)
-    await page.act(() => propsOf(byText(page.container, 'button', 'Open')).onClick(event()))
-    expect(openMention).toHaveBeenCalledWith('A')
+    await page.act(() => propsOf(byText(page.container, 'button', 'Open')).onClick(event({ metaKey: false, shiftKey: false })))
+    expect(openMention).toHaveBeenCalledWith('A', false)
+  })
+
+  it.each([
+    ['Cmd+click', 'onClick', { metaKey: true }],
+    ['a middle click', 'onAuxClick', { button: 1 }]
+  ])('leaves its tabs behind on %s', async (_how, handler, init) => {
+    const openMention = vi.fn()
+    Object.assign(window, { snowy: { openMention } })
+    const page = await mount(<ReviewQueue mentions={[pr('A')]} names={{}} />)
+    await page.act(() => propsOf(byText(page.container, 'button', 'Open'))[handler](event(init)))
+    expect(openMention.mock.calls).toEqual([['A', true]])
   })
 })

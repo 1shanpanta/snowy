@@ -609,6 +609,121 @@ describe('a pop-up that is more than an address', () => {
   })
 })
 
+describe('a tab made behind', () => {
+  const C = 'https://c.com/'
+  const D = 'https://d.com/'
+  const ids = () => state().tabs.map((tab) => tab.id)
+  const urls = () => state().tabs.map((tab) => tab.url)
+  const cmdClick = (page: any, url: string, more: object = {}) => page.openHandler({ url, disposition: 'background-tab', ...more })
+
+  /** `a` is on screen, `b` is below it in the sidebar. */
+  async function opener() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+
+  it('loads next to its opener, in the order of the clicks, and leaves the user and the keyboard', async () => {
+    const page = await opener()
+    const before = page.focused
+    cmdClick(page, C)
+    cmdClick(page, D)
+    expect(urls()).toEqual([A, C, D, B])
+    expect(state().activeTabId).toBe('a')
+    expect(page.focused).toBe(before)
+    expect(viewOn(C).webContents.focused).toBe(0)
+    expect(viewOn(C).options.webPreferences).toMatchObject({ focusOnNavigation: false })
+  })
+
+  it('is a new tab also when the address is open already', async () => {
+    const page = await opener()
+    cmdClick(page, B)
+    expect(urls()).toEqual([A, B, B])
+    expect(state().activeTabId).toBe('a')
+  })
+
+  it.each(['foreground-tab', 'new-window'])('comes to the front for a %s', async (disposition) => {
+    const page = await opener()
+    page.openHandler({ url: C, disposition })
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(C)
+    expect(viewOn(C).options.webPreferences).toMatchObject({ focusOnNavigation: true })
+  })
+
+  it.each([
+    ['a form with data', B, { postBody: { contentType: 'application/x-www-form-urlencoded', data: [] } }],
+    ['an empty pop-up', 'about:blank', {}]
+  ])('keeps the page Chromium made for %s behind, next to its opener', async (_what, url, more) => {
+    const page = await opener()
+    const made = new page.constructor(page.session)
+    const answer = cmdClick(page, url, more)
+    expect(answer.overrideBrowserWindowOptions.webPreferences).toMatchObject({ focusOnNavigation: false })
+    answer.createWindow({ webContents: made })
+    expect(urls()).toEqual([A, url, B])
+    expect(state().activeTabId).toBe('a')
+    expect(made.focused).toBe(0)
+  })
+
+  it('stays under Home', async () => {
+    const page = await opener()
+    ipc('home', true)
+    cmdClick(page, C)
+    expect(state()).toMatchObject({ home: true, activeTabId: 'a' })
+  })
+
+  it('still asks before a mail link opens another app', async () => {
+    const page = await opener()
+    fake.response = 0
+    cmdClick(page, 'mailto:x@a.com')
+    await settle()
+    expect(fake.boxes).toHaveLength(1)
+    expect(ids()).toEqual(['a', 'b'])
+  })
+
+  it('is not made for an agent tab', async () => {
+    await opener()
+    host().newTab('personal', C, 'bot')
+    const count = ids().length
+    expect(cmdClick(viewOn(C).webContents, D)).toEqual({ action: 'deny' })
+    expect(ids()).toHaveLength(count)
+  })
+
+  it('comes from the window as a new tab, and leaves Home in front', async () => {
+    await opener()
+    ipc('home', true)
+    ipc('open', B, 'personal', 'personal-main', false, true)
+    expect(urls()).toEqual([A, B, B])
+    expect(state()).toMatchObject({ home: true, activeTabId: 'a' })
+    expect(fake.views.at(-1).options.webPreferences).toMatchObject({ focusOnNavigation: false })
+  })
+
+  it('comes to the front from the window unless asked to stay behind', async () => {
+    await opener()
+    ipc('open', C, 'personal', 'personal-main', false, 'yes')
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(C)
+  })
+
+  it('takes a start page of its own, not the spare', async () => {
+    await opener()
+    vi.advanceTimersByTime(2000)
+    const spare = viewOn(NEW_TAB_URL)
+    ipc('open', NEW_TAB_URL, 'personal', 'personal-main', false, true)
+    expect(spare.attached).toBeNull()
+    expect(fake.views.at(-1).options.webPreferences).toMatchObject({ focusOnNavigation: false })
+    expect(state().activeTabId).toBe('a')
+  })
+
+  it('holds all of a mention, and leaves Home in front', async () => {
+    server.mentions = [{ id: 'm', client: 'bot', at: 0, kind: 'pr', label: 'PR', url: B, profile: 'personal', links: [{ label: 'c', url: C }] }]
+    await opener()
+    ipc('home', true)
+    ipc('mention-open', 'm', true)
+    expect(urls()).toEqual([A, B, B, C])
+    expect(state()).toMatchObject({ home: true, activeTabId: 'a' })
+    expect(viewOn(C).options.webPreferences).toMatchObject({ focusOnNavigation: false })
+  })
+})
+
 it('makes an agent tab that takes no focus and opens no dialog', async () => {
   await start()
   host().newTab('personal', B, 'bot')

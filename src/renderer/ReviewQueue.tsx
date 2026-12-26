@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
 import type { Mention } from '../shared/mentions'
+import { behindClicks } from './behind'
 import './review.css'
 
 /** The pull requests agents mentioned, newest first. Open shows one with its links, each as a tab. */
@@ -42,7 +43,7 @@ export default function ReviewQueue({ mentions, names }: { mentions: Mention[]; 
           <span className="dim pos">
             {index + 1} of {queue.length}
           </span>
-          <button className="open" onClick={() => window.snowy.openMention(current.id)}>
+          <button className="open" {...behindClicks((behind) => window.snowy.openMention(current.id, behind))}>
             <ExternalLink size={14} />
             Open
           </button>

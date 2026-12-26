@@ -87,6 +87,7 @@
 | `QuestionText.tsx` | The text of a question card. |
 | `CommandLine.tsx` | A terminal command to copy, and the Copy button that question cards use too. |
 | `BookmarksPanel.tsx` | Bookmark folders, search, import, edit and delete. |
+| `behind.ts` | Cmd+click and middle click on a control that opens a tab. |
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
 | `VideoViewer.tsx` | The video review page. |
@@ -122,6 +123,8 @@
 | Cmd+T | New tab |
 | Cmd+K | Command bar |
 | Cmd+L | Go to the address field |
+| Cmd+Enter | In the address field, open the address in a new tab. With Shift, search Google in one. |
+| Cmd+click, middle click | Open a link, a bookmark or a new tab behind the page. Cmd+Shift+click on a link opens it in front. |
 | Cmd+[, Cmd+] | Back, forward |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next tab, previous tab of the space |
 | Cmd+1 to Cmd+8 | That tab of the space, from the top. Cmd+9 is the last one. |
