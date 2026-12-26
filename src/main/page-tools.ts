@@ -21,7 +21,18 @@ function runInTools(wc: WebContents, script: string): void {
 
 export const inspectElement = (wc: WebContents): void => runInTools(wc, 'DevToolsAPI.enterInspectElementMode()')
 
-export const showConsole = (wc: WebContents): void => runInTools(wc, "DevToolsAPI.showPanel('console')")
+// DevToolsAPI can only flip the picker, and the tools have their own button for it, so their state decides.
+const STOP_PICKER = `import('./ui/legacy/legacy.js').then((UI) => {
+  const picker = UI.ActionRegistry.ActionRegistry.instance().getAction('elements.toggle-element-search')
+  if (picker.toggled()) return picker.execute()
+})`
+
+/** While the element picker is on, a click picks an element in the tools and never reaches the page. */
+export async function stopPicker(wc: WebContents): Promise<void> {
+  if (wc.isDevToolsOpened()) await wc.devToolsWebContents?.executeJavaScript(STOP_PICKER)
+}
+
+export const showConsole =(wc: WebContents): void => runInTools(wc, "DevToolsAPI.showPanel('console')")
 
 /** For work on snowy itself. In a window of their own, because page views lie on top of anything docked. */
 export const openOwnTools = (wc: WebContents): void => wc.openDevTools({ mode: 'detach' })
