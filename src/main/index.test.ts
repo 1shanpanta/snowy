@@ -4287,6 +4287,34 @@ describe('the menu of a tab', () => {
     expect(urls()).toEqual([at(0)])
   })
 
+  /** Gives each tab a page, puts t0 in front, and leaves half-written work in the named ones. */
+  async function withDrafts(n: number, ...drafts: number[]) {
+    await open(n, 't0')
+    for (let i = 1; i < n; i++) ipc('activate', `t${i}`)
+    ipc('activate', 't0')
+    for (const i of drafts) viewOn(at(i)).webContents.unsaved = true
+  }
+
+  it('asks the page before Close, as Cmd+W does', async () => {
+    await withDrafts(2, 1)
+    fake.response = 1
+    await pick('t1', 'Close')
+    expect(fake.boxes).toMatchObject([{ message: 'Leave this site?' }])
+    expect(urls()).toEqual([at(0), at(1)])
+  })
+
+  it.each(['Close Others', 'Close Tabs Below'])('asks once about all the unsaved work before %s', async (label) => {
+    await withDrafts(3, 1, 2)
+    fake.response = 1
+    await pick('t0', label)
+    expect(fake.boxes).toMatchObject([{ message: 'Close 2 tabs?', detail: '2 tabs have unsaved changes.', defaultId: 1, cancelId: 1 }])
+    expect(urls()).toEqual([at(0), at(1), at(2)])
+    fake.response = 0
+    await pick('t0', label)
+    expect(fake.boxes).toHaveLength(2)
+    expect(urls()).toEqual([at(0)])
+  })
+
   it('reopens the last closed tab', async () => {
     await open(2, 't0')
     await pick('t1', 'Close')

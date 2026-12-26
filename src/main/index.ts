@@ -1776,13 +1776,29 @@ function setMuted(id: string, muted: boolean): void {
   emit()
 }
 
-/** Closes several tabs beside `keep`. It asks first when Reopen cannot bring them all back. */
+/**
+ * Closes several tabs beside `keep`. It asks first when Reopen cannot bring them all back.
+ * After that, it asks once about unsaved work.
+ */
 async function closeTabs(keep: string, ids: string[]): Promise<void> {
   if (ids.length > CLOSED_LIMIT) {
     const { response } = await dialog.showMessageBox(win, {
       type: 'question',
       message: `Close ${ids.length} tabs?`,
       detail: `Reopen can bring back only ${CLOSED_LIMIT} of them.`,
+      buttons: ['Close Tabs', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response === 1) return
+  }
+  const unsaved = await unsavedAmong(ids)
+  if (unsaved.length) {
+    showTab(store.get(unsaved[0]!))
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Close ${ids.length === 1 ? '1 tab' : `${ids.length} tabs`}?`,
+      detail: unsavedLine(unsaved.length),
       buttons: ['Close Tabs', 'Cancel'],
       defaultId: 1,
       cancelId: 1
@@ -1824,7 +1840,7 @@ function wireTabMenu(): void {
       duplicate: () => duplicateTab(tab.id),
       setMuted: (muted) => setMuted(tab.id, muted),
       copyAddress: () => clipboard.writeText(tab.url),
-      close: () => closeTab(tab.id),
+      close: () => closeByUser(tab.id),
       closeMany: (ids) => void closeTabs(tab.id, ids),
       reopen: () => reopen(tab.profileId, 1)
     })
