@@ -1806,6 +1806,13 @@ describe('the site in the address field', () => {
     expect(fake.boxes).toHaveLength(3)
   })
 
+  it('offers no Allow for the screen, which is asked each time', async () => {
+    const page = await userPage()
+    fake.response = 0
+    await request(page, 'display-capture')
+    expect(item('Screen recording: Denied').submenu.flatMap((entry: any) => entry.label ?? [])).toEqual(['Deny', 'Ask Again'])
+  })
+
   it('reloads the pages of the site when the camera is taken back, and not when it is given', async () => {
     const page = await userPage()
     await request(page, 'media', { mediaTypes: ['video'] })

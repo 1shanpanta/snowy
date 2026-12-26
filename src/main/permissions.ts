@@ -148,6 +148,8 @@ export function guardPermissions(session: Session, deps: PermissionDeps): SitePe
     // A site has no space in it, so the first space ends the site.
     answers: (site) => [...answers].flatMap(([key, allowed]) => (key.startsWith(`${site} `) ? [[key.slice(site.length + 1), allowed]] : [])),
     set(site, name, allowed) {
+      // A yes to the screen holds for one request, so none is stored here either.
+      if (allowed && name === 'display-capture') return
       if (allowed === null) answers.delete(`${site} ${name}`)
       else answers.set(`${site} ${name}`, allowed)
     }

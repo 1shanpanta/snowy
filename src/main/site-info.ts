@@ -116,10 +116,13 @@ export class SiteInfo {
         permissions.set(site, name, value)
         if (allowed && value !== true && LIVE.has(name)) this.reloadSite(wc.session, site)
       }
+      // The screen is asked each time, so there is no yes to give here.
+      const allow: Electron.MenuItemConstructorOptions[] =
+        name === 'display-capture' ? [] : [{ label: 'Allow', type: 'radio', checked: allowed, click: () => set(true) }]
       items.push({
         label: `${label}: ${allowed ? 'Allowed' : 'Denied'}`,
         submenu: [
-          { label: 'Allow', type: 'radio', checked: allowed, click: () => set(true) },
+          ...allow,
           { label: 'Deny', type: 'radio', checked: !allowed, click: () => set(false) },
           { type: 'separator' },
           { label: 'Ask Again', click: () => set(null) }
