@@ -68,7 +68,7 @@ A palette has four colors, and `colors.css` makes all others from them. It comes
 A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
 
 - A link opens like any other address, and an open tab of the same address is used again.
-- Cmd+click and a middle click make a new tab behind, next to the opener, and the user stays on the page. It gets `focusOnNavigation: false`, so its load does not take the keyboard. Cmd+click on a bookmark, on the new tab button and on Open in the Review queue also leaves the new tabs behind.
+- Cmd+click and a middle click make a new tab behind, next to the opener, and the user stays on the page. It gets `focusOnNavigation: false`, so its load does not take the keyboard, and the toolbar's Back, Forward and Reload give the keyboard to the page in front. Cmd+click on a bookmark, on the new tab button and on Open in the Review queue also leaves the new tabs behind.
 - An empty pop-up, a `blob:` page and a form with data keep the page Chromium made for them, so the opener can fill it and talk to it. Such a blank or `blob:` tab never sleeps and is not saved, because nothing can load it again.
 - A mail or phone link asks before another app opens.
 

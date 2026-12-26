@@ -636,6 +636,19 @@ describe('a tab made behind', () => {
     expect(viewOn(C).options.webPreferences).toMatchObject({ focusOnNavigation: false })
   })
 
+  it.each(['back', 'forward', 'reload'])('gets the keyboard from the %s button once it is in front', async (button) => {
+    const page = await opener()
+    cmdClick(page, C)
+    const made = viewOn(C).webContents
+    const id = state().tabs[1]!.id
+    ipc(button, id)
+    expect(made.focused).toBe(0)
+    ipc('activate', id)
+    const before = made.focused
+    ipc(button, id)
+    expect(made.focused).toBe(before + 1)
+  })
+
   it('is a new tab also when the address is open already', async () => {
     const page = await opener()
     cmdClick(page, B)

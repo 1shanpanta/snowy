@@ -1604,9 +1604,17 @@ function wireIpc(): void {
     showActive()
   })
   const page = (id: unknown) => (isStr(id) ? views.get(id)?.webContents : undefined)
-  onChrome('back', (id) => page(id)?.navigationHistory.goBack())
-  onChrome('forward', (id) => page(id)?.navigationHistory.goForward())
-  onChrome('reload', (id) => page(id)?.reload())
+  /** A tab made behind takes no focus on a navigation, so a toolbar button gives its page the keyboard. */
+  const onPageButton = (channel: string, act: (wc: WebContents) => void) =>
+    onChrome(channel, (id) => {
+      const wc = page(id)
+      if (!wc) return
+      act(wc)
+      if (wc === frontPage()) wc.focus()
+    })
+  onPageButton('back', (wc) => wc.navigationHistory.goBack())
+  onPageButton('forward', (wc) => wc.navigationHistory.goForward())
+  onPageButton('reload', (wc) => wc.reload())
 }
 
 /** An agent thinks or runs other tools between two calls, so a recent call counts as work. */
