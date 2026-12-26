@@ -54,6 +54,16 @@ function setup(owner: string | null) {
   return { wc, begin, start, rows, downloads, asked, opened, notices, sent, changes }
 }
 
+it('holds the path picked in a save box, so no other download gets it', () => {
+  const { wc, begin, downloads } = setup(null)
+  const picked = join(dir, 'report.pdf')
+  downloads.saveTo(wc as never, 'https://a.test/mine', picked)
+  // The server of the picked file has not answered yet.
+  expect(basename(begin('https://b.test/other', 'report.pdf'))).toBe('report (1).pdf')
+  expect(begin('https://a.test/mine', 'x.pdf')).toBe(picked)
+  expect(basename(begin('https://c.test/other', 'report.pdf'))).toBe('report (2).pdf')
+})
+
 it('dismisses a toast by id and ignores a stale id', () => {
   const { downloads } = setup(null)
   downloads.announceRecording('/d/a.mp4')
@@ -84,6 +94,56 @@ it("does not give a save that never started to another page's download", () => {
   wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
   menus.clicks.forEach((click) => click())
   expect(relative(dir, begin(url, 'cat.png', {}))).toBe(join('snowy', 'claude-code', 'cat.png'))
+})
+
+it('ends a save from a save box that stopped as failed, says so once, and retries to the same path', async () => {
+  const { wc, start, rows, downloads, changes } = setup(null)
+  const url = 'https://a.test/a'
+  const picked = join(dir, 'a.pdf')
+  downloads.saveTo(wc as never, url, picked)
+  const item = start(url, 'a.pdf')
+  item.resumable = true
+  item.arrive(1, 4)
+  await new Promise(setImmediate)
+  expect(item.cancelled).toBe(false)
+  item.state = 'interrupted'
+  item.emit('updated', {}, 'interrupted')
+  // Chromium does not allow a cancel inside its own event.
+  expect(item.cancelled).toBe(false)
+  await new Promise(setImmediate)
+  expect(item.cancelled).toBe(true)
+  expect(downloads.toast()).toMatchObject({ name: 'a.pdf', ok: false, page: true })
+  expect(changes).toHaveLength(1)
+  expect(rows()).toMatchObject([{ state: 'failed', canRetry: true }])
+  downloads.list.run(rows()[0]!.id, 'retry')
+  expect(start(url, 'other.pdf', null).path).toBe(picked)
+})
+
+it('says nothing when the user cancels a save from a save box in the list', () => {
+  const { wc, start, rows, downloads } = setup(null)
+  downloads.saveTo(wc as never, 'https://a.test/a', join(dir, 'a.pdf'))
+  start('https://a.test/a', 'a.pdf')
+  downloads.list.run(rows()[0]!.id, 'cancel')
+  expect(rows()).toMatchObject([{ state: 'cancelled' }])
+  expect(downloads.toast()).toBeNull()
+})
+
+it('forgets a save that never started once the same address is saved again', () => {
+  const { wc, begin, downloads } = setup(null)
+  const url = 'https://a.test/a'
+  downloads.saveTo(wc as never, url, join(dir, 'first.pdf'))
+  downloads.saveTo(wc as never, url, join(dir, 'second.pdf'))
+  expect(begin(url, 'a.pdf')).toBe(join(dir, 'second.pdf'))
+  expect(begin(url, 'first.pdf')).toBe(join(dir, 'first.pdf'))
+})
+
+it('forgets a save that never started once the page moves on', () => {
+  const { wc, begin, downloads } = setup(null)
+  downloads.saveTo(wc as never, 'https://a.test/a', join(dir, 'picked.pdf'))
+  wc.emit('did-navigate')
+  // It is a download like any other now, and the picked name is free again.
+  expect(begin('https://a.test/a', 'a.pdf')).toBe(join(dir, 'a.pdf'))
+  expect(begin('https://b.test/other', 'picked.pdf')).toBe(join(dir, 'picked.pdf'))
 })
 
 it('gives two running downloads different files when the names differ only in case', () => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { buildResults, type PaletteItem, type PaletteMatches } from '../shared/palette'
 import type { SuggestionRow } from '../shared/suggestions'
 import type { Tab } from '../shared/types'
+import { isViewSource } from '../shared/url'
 
 const NONE: PaletteMatches = { bookmarks: [], history: [] }
 
@@ -35,7 +36,8 @@ export function useSuggestions(query: string, tabs: Tab[]) {
   const all = open
     ? buildResults(
         query,
-        tabs.map(({ id, title, url }) => ({ id, title, url, profile: '' })),
+        // A source view is not a page to offer.
+        tabs.filter(({ url }) => !isViewSource(url)).map(({ id, title, url }) => ({ id, title, url, profile: '' })),
         [],
         found.bookmarks,
         found.history,
