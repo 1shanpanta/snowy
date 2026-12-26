@@ -25,8 +25,8 @@ export class TabStore {
   /** The space of the tab whose close left no tab on screen. */
   private lastProfileId: string | null = null
   private closed = new Map<string, Closed[]>()
-  /** The id of the tab that opened each tab left behind it. */
-  private openers = new WeakMap<Tab, string>()
+  /** For each tab left behind, the ids of its opener and of the openers before that one. */
+  private openers = new WeakMap<Tab, string[]>()
 
   private profiles: Profile[]
   private groups: Group[]
@@ -121,12 +121,13 @@ export class TabStore {
     return tab
   }
 
-  /** Moves the newest tab behind its opener, and behind the ones it opened before, so they keep their order. */
+  /** Moves the newest tab behind its opener, and behind all that came from the opener before, so they keep their order. */
   private placeAfter(tab: Tab, opener: string): void {
-    this.openers.set(tab, opener)
+    const from = this.tabs.findIndex((other) => other.id === opener)
+    this.openers.set(tab, [opener, ...(this.openers.get(this.tabs[from]!) ?? [])])
     this.tabs.pop()
-    let at = this.tabs.findIndex((other) => other.id === opener) + 1
-    while (at < this.tabs.length && this.openers.get(this.tabs[at]!) === opener) at++
+    let at = from + 1
+    while (at < this.tabs.length && this.openers.get(this.tabs[at]!)?.includes(opener)) at++
     this.tabs.splice(at, 0, tab)
   }
 
