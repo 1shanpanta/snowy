@@ -23,6 +23,7 @@
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
+| `page-tools.ts` | Developer tools of a page: open and close, Inspect Element, JavaScript Console. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
@@ -134,5 +135,8 @@
 | Cmd+P | Print the page, or save it as a PDF |
 | Cmd+F | Find in page |
 | Cmd+G, Cmd+Shift+G | Next match, previous match |
+| Cmd+Option+I | Developer tools of the page |
+| Cmd+Option+C | Inspect an element |
+| Cmd+Option+J | JavaScript console |
 | Ctrl+Cmd+S | Hide or show the sidebar |
 | Cmd+Shift+. | Stop all agents |

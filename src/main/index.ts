@@ -46,6 +46,7 @@ import { Inspector } from './inspect'
 import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
+import { inspectElement, openOwnTools, showConsole, toggleTools } from './page-tools'
 import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
 import { Finder } from './find'
@@ -427,6 +428,12 @@ const covered = (): boolean => homeOpen || devicesOpen
 /** The page the user looks at. */
 const frontPage = (): WebContents | undefined =>
   covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
+
+/** A menu click that acts on the page on screen, wherever the keyboard is. */
+const onFrontPage = (run: (wc: WebContents) => void) => (): void => {
+  const wc = frontPage()
+  if (wc) run(wc)
+}
 
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
 function zoomPage(by: number | null): void {
@@ -983,7 +990,11 @@ function sleepIdleTabs(): void {
     if (id === store.activeId || !tab || tab.owner !== null || !canLoadAgain(tab.url) || fallingAsleep.has(id)) continue
     // A tab with sound counts as in use, so a call that is quiet for a moment does not end.
     // A shared tab stays awake while an agent that has it runs a call or waits.
-    const inUse = view.webContents.isCurrentlyAudible() || agentServer?.sharedWith(id).some((client) => busy.has(client))
+    // Sleep would close the developer tools and lose what the user does in them.
+    const inUse =
+      view.webContents.isCurrentlyAudible() ||
+      view.webContents.isDevToolsOpened() ||
+      agentServer?.sharedWith(id).some((client) => busy.has(client))
     if (inUse) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
     const history = view.webContents.navigationHistory
@@ -1687,7 +1698,10 @@ function buildMenu(): void {
           // Not the roles for these: a role acts on snowy's own window when the keyboard is in the toolbar.
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
           { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
-          { role: 'toggleDevTools' },
+          { label: 'Toggle Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: onFrontPage(toggleTools) },
+          { label: 'Inspect Element', accelerator: 'Alt+CmdOrCtrl+C', click: onFrontPage(inspectElement) },
+          { label: 'JavaScript Console', accelerator: 'Alt+CmdOrCtrl+J', click: onFrontPage(showConsole) },
+          ...(app.isPackaged ? [] : [{ label: 'snowy Developer Tools', click: () => openOwnTools(win.webContents) }]),
           { type: 'separator' },
           { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: startFind },
           { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => stepFind(true) },
