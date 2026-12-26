@@ -166,6 +166,8 @@ type SleepingHistory = { entries: NavigationEntry[]; index: number }
 const asleep = new Map<string, SleepingHistory>()
 /** The tabs whose page was asked to close for sleep, until it closes or refuses. */
 const fallingAsleep = new Map<string, SleepingHistory | null>()
+/** The tabs whose page gave a check for unsaved work no answer. A close that comes late keeps the tab. */
+const unanswered = new Map<string, SleepingHistory | null>()
 const closing = new Closing()
 /** How many questions about many tabs wait for their pages. A page that closes for one does not wake at once. */
 let checkingPages = 0
@@ -673,7 +675,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   })
   // A page with unsaved work asks to stay. Without this, Electron cancels the load and says nothing.
   wc.on('will-prevent-unload', (event) => {
-    if (fallingAsleep.delete(id)) return void lastActive.set(id, Date.now())
+    if (fallingAsleep.delete(id) || unanswered.delete(id)) return void lastActive.set(id, Date.now())
     // The user must see the page that the question is about.
     if (closing.settle(id) && (covered() || store.activeId !== id)) showTab(store.get(id))
     const leave =
@@ -739,7 +741,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     if (views.get(id) !== view || quitting || win.isDestroyed()) return
     views.delete(id)
     win.contentView.removeChildView(view)
-    if (fallingAsleep.has(id)) fellAsleep(id)
+    if (fallingAsleep.has(id) || unanswered.has(id)) fellAsleep(id)
     else closeTab(id, true, store.get(id)?.owner === null)
   })
   // Before the view is added: later, a view that is hidden or parked gives its page no size.
@@ -814,6 +816,7 @@ function forgetTab(id: string): void {
   errorPages.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
+  unanswered.delete(id)
   closing.settle(id)
   agentServer?.tabClosed(id)
 }
@@ -865,6 +868,7 @@ function closeByUser(id: string): void {
   // A sleeping, crashed or failed page has nothing to lose.
   if (!wc || store.get(id)?.owner !== null || problems.has(id)) return closeTab(id)
   fallingAsleep.delete(id)
+  unanswered.delete(id)
   closing.ask(id, wc, () => closeTab(id))
 }
 
@@ -892,7 +896,11 @@ async function unsavedAmong(ids: string[]): Promise<string[]> {
       if (!wc || tab?.owner !== null || !canLoadAgain(tab.url) || problems.has(id) || closing.has(id)) return []
       if (id === recording || inUse(id, wc, busy)) return []
       markFallingAsleep(id, wc)
-      return (await refusesToClose(wc)) ? [id] : []
+      const refused = await refusesToClose(wc)
+      // With no answer the mark for sleep moves aside, so a later crash still shows and the tab can sleep again.
+      const past = fallingAsleep.get(id) ?? null
+      if (refused === null && fallingAsleep.delete(id)) unanswered.set(id, past)
+      return refused ? [id] : []
     })
   )
   checkingPages--
@@ -1066,8 +1074,9 @@ function markFallingAsleep(id: string, wc: WebContents): void {
 
 /** The page of a tab closed to sleep. The user can come back to the tab just before that. */
 function fellAsleep(id: string): void {
-  const past = fallingAsleep.get(id)
+  const past = fallingAsleep.get(id) ?? unanswered.get(id)
   fallingAsleep.delete(id)
+  unanswered.delete(id)
   if (past) asleep.set(id, past)
   store.update(id, { sleeping: true })
   if (id === store.activeId && !checkingPages) refresh()

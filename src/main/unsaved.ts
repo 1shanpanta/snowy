@@ -24,10 +24,10 @@ export class Closing {
   }
 }
 
-/** Asks the page to close. True when it refuses, because it has unsaved work. No answer in time counts as agreed. */
-export function refusesToClose(wc: WebContents): Promise<boolean> {
+/** Asks the page to close. True when it refuses, because it has unsaved work. Null when it gives no answer in time. */
+export function refusesToClose(wc: WebContents): Promise<boolean | null> {
   return new Promise((done) => {
-    const answer = (refused: boolean) => {
+    const answer = (refused: boolean | null) => {
       clearTimeout(timer)
       wc.off('destroyed', left)
       wc.off('will-prevent-unload', stayed)
@@ -35,7 +35,7 @@ export function refusesToClose(wc: WebContents): Promise<boolean> {
     }
     const left = () => answer(false)
     const stayed = () => answer(true)
-    const timer = setTimeout(left, ANSWER_MS)
+    const timer = setTimeout(() => answer(null), ANSWER_MS)
     wc.once('destroyed', left)
     wc.once('will-prevent-unload', stayed)
     wc.close({ waitForBeforeUnload: true })
