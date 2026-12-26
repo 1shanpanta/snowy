@@ -305,7 +305,7 @@ const appState = (): AppState => ({
   activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
   find: finder.state(),
-  zoom: zoomPercent(frontPage()),
+  zoom: zoomPercent(problems.has(store.activeId ?? '') ? undefined : frontPage()),
   addressFocus,
   problem: problems.get(store.activeId ?? '') ?? null,
   devices: devicesOpen,
@@ -433,12 +433,14 @@ const frontPage = (): WebContents | undefined =>
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
 function zoomPage(by: 1 | -1 | null): void {
   const page = frontPage()
-  if (page) {
-    zoomStep(page, by)
-    return emit()
+  if (!page) {
+    const ui = win.webContents
+    return ui.setZoomLevel(by === null ? 0 : ui.getZoomLevel() + by / 2)
   }
-  const ui = win.webContents
-  ui.setZoomLevel(by === null ? 0 : ui.getZoomLevel() + by / 2)
+  // The error page covers this one, so a change would not show.
+  if (problems.has(store.activeId!)) return
+  zoomStep(page, by)
+  emit()
 }
 
 function pageArea(): Rectangle {

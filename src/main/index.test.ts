@@ -1758,6 +1758,16 @@ describe('page zoom', () => {
     expect(page.focused).toBe(before + 1)
   })
 
+  it('leaves the page behind the error page alone, and the window too', async () => {
+    const page = await shown()
+    press('Zoom In')
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)
+    expect(state().zoom).toBe(100)
+    press('Zoom In')
+    press('Actual Size')
+    expect([page.getZoomFactor(), main().webContents.getZoomLevel()]).toEqual([1.1, 0])
+  })
+
   it('tells the window after a load that changed only the zoom', async () => {
     const page = await shown()
     page.emit('did-navigate', {}, A, 200)
