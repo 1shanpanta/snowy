@@ -41,6 +41,27 @@ describe('typeRef', () => {
   })
 })
 
+describe('a page that answers no command', () => {
+  it('fails the call, detaches, and frees the tab for the next one', async () => {
+    vi.useFakeTimers()
+    const page = new FakePage()
+    const send = page.debugger.sendCommand
+    let hung = true
+    page.debugger.sendCommand = (method, params) => (hung ? new Promise(() => undefined) : send(method, params))
+    const detach = vi.spyOn(page.debugger, 'detach')
+    const first = expect(readOutline(page.wc)).rejects.toThrow('does not respond')
+    const next = readOutline(page.wc)
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(detach).not.toHaveBeenCalled()
+    hung = false
+    await vi.advanceTimersByTimeAsync(1_000)
+    await first
+    expect((await next).entries).toHaveLength(1)
+    expect(detach).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
+  })
+})
+
 describe('clickRef', () => {
   const click = (page: FakePage) => clickRef(page.wc, 7, 'bot', async () => undefined)
 

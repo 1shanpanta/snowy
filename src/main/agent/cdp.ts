@@ -22,6 +22,21 @@ export type Confirm = (send: Send) => Promise<void>
 const chains = new Map<number, Promise<unknown>>()
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+const COMMAND_TIMEOUT_MS = 30_000
+
+/**
+ * A page in an endless loop answers no command. The call would hold the tab's CDP slot for good, and an
+ * attached debugger keeps Chromium from saying that the page hangs.
+ */
+function answered(command: Promise<unknown>): Promise<unknown> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise((_resolve, reject) => {
+    const message = 'The page does not respond. An action sent to it may still run later.'
+    timer = setTimeout(() => reject(new ToolError(message)), COMMAND_TIMEOUT_MS)
+  })
+  return Promise.race([command, late]).finally(() => clearTimeout(timer))
+}
+
 /**
  * Runs one CDP session at a time per tab and attaches only while it works.
  * A closed debugger port or an always-attached debugger would be visible to the page.
@@ -32,7 +47,7 @@ export function withCdp<T>(wc: WebContents, fn: (send: Send) => Promise<T>): Pro
     debuggerApi.attach('1.3')
     emitAgentEvent(wc, { kind: 'busy', on: true })
     try {
-      const send: Send = (method, params, sessionId) => debuggerApi.sendCommand(method, params, sessionId)
+      const send: Send = (method, params, sessionId) => answered(debuggerApi.sendCommand(method, params, sessionId))
       return await fn(send)
     } finally {
       if (debuggerApi.isAttached()) debuggerApi.detach()
