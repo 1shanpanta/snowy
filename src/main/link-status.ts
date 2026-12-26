@@ -79,8 +79,9 @@ export class LinkStatus {
   private show(): void {
     this.showing = undefined
     const parent = this.deps.window()
-    // A child window that shows can bring a hidden parent with it.
-    if (parent.isDestroyed() || !parent.isVisible() || parent.isMinimized()) return this.clear()
+    // A child window that shows brings its parent to the front, over another app or out of hiding. A page
+    // view is part of the window, so the window has the focus while the keyboard is in the page.
+    if (parent.isDestroyed() || !parent.isVisible() || parent.isMinimized() || !parent.isFocused()) return this.clear()
     const { x, y } = parent.getContentBounds()
     const area = this.deps.area()
     const cursor = screen.getCursorScreenPoint()
@@ -145,6 +146,7 @@ export class LinkStatus {
     // The first address is sent before the page listens.
     win.webContents.once('did-finish-load', () => this.send())
     void loadPage(win, 'link-status')
+    parent.on('blur', this.clear)
     parent.on('move', this.clear)
     parent.on('resize', this.clear)
     parent.on('hide', this.clear)

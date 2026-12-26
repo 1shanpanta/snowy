@@ -1731,6 +1731,28 @@ describe('the address of a link under the mouse', () => {
     expect(box()).toBeUndefined()
   })
 
+  it('does not come up over another app while snowy is in the background', async () => {
+    const page = await onPage()
+    main().key = false
+    hover(page)
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('does not come up when snowy goes to the background during the delay', async () => {
+    const page = await onPage()
+    hover(page)
+    main().key = false
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('goes when another app comes to the front', async () => {
+    await pointing()
+    main().emit('blur')
+    expect(box().isVisible()).toBe(false)
+  })
+
   it('stands at the right while the pointer is at the bottom left', async () => {
     const page = await onPage()
     fake.cursor = { x: 300, y: 780 }

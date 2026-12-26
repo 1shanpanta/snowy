@@ -193,6 +193,9 @@ export function fakeElectron(fake: FakeElectron) {
     destroyed = false
     visible = false
     fullScreen = false
+    /** The window that the keyboard goes to. A test sets it to false for an app in the background. */
+    key = true
+    isFocused = () => this.key
     file = ''
     query: any
     constructor(readonly options: any) {
