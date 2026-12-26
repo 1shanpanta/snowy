@@ -131,7 +131,14 @@ export function fakeElectron(fake: FakeElectron) {
     setAudioMuted = () => undefined
     setWindowOpenHandler = (fn: any) => void (this.openHandler = fn)
     focus = () => void this.focused++
-    reload = () => void this.reloads++
+    /** The page came from a form, so reload() starts no load. */
+    fromForm = false
+    loading = false
+    isLoading = () => this.loading
+    reload = () => {
+      this.reloads++
+      this.loading = !this.fromForm
+    }
     /** The end of the process arrives later, as render-process-gone, which a test emits. */
     crashes = 0
     forcefullyCrashRenderer = () => void this.crashes++

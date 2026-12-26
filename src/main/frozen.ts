@@ -49,7 +49,11 @@ export class FrozenPages {
     if (!this.ending.delete(wc)) return false
     // A load that starts inside the event leaves the page dead.
     setImmediate(() => {
-      if (!wc.isDestroyed()) wc.reload()
+      if (wc.isDestroyed()) return
+      const url = wc.getURL()
+      wc.reload()
+      // Chromium starts no load for a page that came from a form, so its address loads again.
+      if (!wc.isLoading()) void wc.loadURL(url).catch(() => undefined)
     })
     return true
   }

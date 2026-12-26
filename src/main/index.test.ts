@@ -1874,8 +1874,27 @@ describe('a page that does not respond', () => {
     expect(page.reloads).toBe(0)
   })
 
+  it('loads the address again for a page that reload() does not load', async () => {
+    const { page } = await shown()
+    page.fromForm = true
+    page.emit('unresponsive')
+    ipc('reload', 'a')
+    killed(page)
+    await settle()
+    expect(page.loaded).toEqual([A, A])
+  })
+
+  it('loads a page once when reload() does load it', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('reload', 'a')
+    killed(page)
+    await settle()
+    expect([page.reloads, page.loaded]).toEqual([1, [A]])
+  })
+
   describe.each([
-    ['another page', (page: any) => page.emit('did-navigate', {}, 'https://c.com/', 200)],
+    ['another page',(page: any) => page.emit('did-navigate', {}, 'https://c.com/', 200)],
     ['a failed load', (page: any) => page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://c.com/', true)]
   ])('after a move to %s', (_name, move) => {
     async function moved() {
