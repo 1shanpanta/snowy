@@ -883,7 +883,7 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     if (on) {
       // A tab that closed has nothing to ask, and a failed load has its own screen.
       if (views.get(id) !== view || problems.has(id)) return
-      problems.set(id, { id: ++lastProblem, code: '', url: wc.getURL(), crashed: false, hung: true })
+      problems.set(id, { id: ++lastProblem, code: '', url: withoutLogin(wc.getURL()), crashed: false, hung: true })
     } else if (!problems.get(id)?.hung || !problems.delete(id)) return
     layout()
     emit()
@@ -1794,7 +1794,7 @@ function duplicateTab(id: string): void {
 
 function reloadTab(id: string): void {
   const view = views.get(id)
-  if (view) return view.webContents.reload()
+  if (view) return reload(view.webContents)
   // A sleeping tab wakes behind, and asks the server again.
   if (!ensureView(id, true)) return
   lastActive.set(id, Date.now())

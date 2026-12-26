@@ -3256,6 +3256,25 @@ describe('a page that does not respond', () => {
     expect([page.crashes, state().problem]).toEqual([1, null])
   })
 
+  it('reloads with a new process from Reload in the tab menu', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('tab-menu', 'a')
+    fake.menus.at(-1).find((item: any) => item.label === 'Reload').click()
+    expect([page.crashes, page.reloads, state().problem]).toEqual([1, 0, null])
+    killed(page)
+    await settle()
+    expect(page.reloads).toBe(1)
+  })
+
+  it('keeps the name and password of an address out of the question', async () => {
+    const { page } = await shown()
+    page.emit('did-navigate', {}, 'https://me:secret@a.com/', 200)
+    page.getURL = () => 'https://me:secret@a.com/'
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ hung: true, url: 'https://a.com/' })
+  })
+
   it('reloads a page that answers as before', async () => {
     const { page } = await shown()
     page.emit('unresponsive')
