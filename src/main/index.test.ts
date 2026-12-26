@@ -659,6 +659,20 @@ describe('a tab made behind', () => {
     expect(made.focused).toBe(before + 1)
   })
 
+  it('gets the keyboard from a page picked in the hold menu of Back', async () => {
+    const page = await opener()
+    cmdClick(page, C)
+    const made = viewOn(C).webContents
+    const id = state().tabs[1]!.id
+    ipc('activate', id)
+    made.navigationHistory.getAllEntries = () => [{ url: A, title: 'a' }, { url: C, title: 'c' }]
+    made.navigationHistory.getActiveIndex = () => 1
+    ipc('history-menu', id, true)
+    const before = made.focused
+    fake.menus.at(-1)[0].click()
+    expect(made.focused).toBe(before + 1)
+  })
+
   it('is a new tab also when the address is open already', async () => {
     const page = await opener()
     cmdClick(page, B)

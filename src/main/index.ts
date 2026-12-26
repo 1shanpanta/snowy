@@ -436,7 +436,17 @@ function historyMenu(id: string, back: boolean): void {
   if (!past) return
   const items = historyChoices(past.entries, past.index, back)
   if (items.length === 0) return
-  Menu.buildFromTemplate(items.map(({ index, label }) => ({ label, click: () => goToEntry(id, index) }))).popup({ window: win })
+  const pick = (index: number) => {
+    goToEntry(id, index)
+    focusFront(id)
+  }
+  Menu.buildFromTemplate(items.map(({ index, label }) => ({ label, click: () => pick(index) }))).popup({ window: win })
+}
+
+/** A tab made behind takes no focus on a navigation, so a toolbar control gives its page the keyboard. */
+function focusFront(id: string): void {
+  const wc = views.get(id)?.webContents
+  if (wc && wc === frontPage()) wc.focus()
 }
 
 /** The page on screen, or null when there is none or it did not load. */
@@ -1940,13 +1950,11 @@ function wireIpc(): void {
     showActive()
   })
   const page = (id: unknown) => (isStr(id) ? views.get(id)?.webContents : undefined)
-  /** A tab made behind takes no focus on a navigation, so a toolbar button gives its page the keyboard. */
   const onPageButton = (channel: string, act: (id: string) => void) =>
     onChrome(channel, (id) => {
       if (!isStr(id)) return
       act(id)
-      const wc = page(id)
-      if (wc && wc === frontPage()) wc.focus()
+      focusFront(id)
     })
   onPageButton('back', (id) => step(id, -1))
   onPageButton('forward', (id) => step(id, 1))
