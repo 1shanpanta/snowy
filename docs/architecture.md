@@ -75,7 +75,9 @@ A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
 
 A page that calls `getDisplayMedia` gets the question "record your screen", and then the picker of macOS 15. An agent tab, and a tab that an agent can use now, get neither: `permissions.ts` refuses the `display-capture` request before the picker.
 
-A yes is not kept. An old `getUserMedia` call for the screen asks for the same permission and then captures with no picker.
+A yes is not kept. An old `getUserMedia` call for the screen asks for the same permission and then captures with no picker. One yes answers one request: while the question is open, snowy refuses the next one.
+
+A share that runs already goes on when the user shares the tab with an agent.
 
 ## Spare start page
 
