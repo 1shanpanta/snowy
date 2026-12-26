@@ -6,7 +6,7 @@ import { mainGroups } from './spaces'
 
 export const CLOSED_LIMIT = 5
 
-type Closed = ClosedTab & { agent: boolean }
+type Closed = ClosedTab & { agent: boolean; pinned: boolean }
 
 /** The tab to show when the one in front goes, the user's before an agent's. Never a pinned one, so no pin wakes unasked. */
 const fallback = (tabs: Tab[]): Tab | undefined =>
@@ -192,6 +192,7 @@ export class TabStore {
     const taken = stack.splice(0, count).reverse()
     const created = taken.flatMap((entry) => {
       const tab = this.create(entry.url, profileId, entry.groupId, entry.title)
+      if (tab) tab.pinned = entry.pinned
       return tab ? [tab] : []
     })
     const last = created.at(-1)
@@ -300,7 +301,7 @@ export class TabStore {
   private remember(tab: Tab): void {
     if (!canLoadAgain(tab.url)) return
     const stack = this.closed.get(tab.profileId) ?? []
-    stack.unshift({ url: tab.url, title: tab.title, groupId: tab.groupId, agent: tab.owner !== null })
+    stack.unshift({ url: tab.url, title: tab.title, groupId: tab.groupId, agent: tab.owner !== null, pinned: tab.pinned })
     if (stack.length > CLOSED_LIMIT) {
       // A tab of an agent goes first, so agents never push out what the user closed.
       const oldestAgent = stack.findLastIndex((entry) => entry.agent)

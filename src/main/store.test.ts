@@ -362,6 +362,12 @@ describe('pin', () => {
     expect(store.activeId).toBeNull()
   })
 
+  it('comes back pinned from Reopen', () => {
+    const a = open('a')
+    store.pin(a, true)
+    store.close(a)
+    expect(store.reopen('work', 1)).toMatchObject([{ url: 'https://a.com/', pinned: true }])
+  })
 
   it('goes to an unpinned neighbor when the tab in front closes', () => {
     const [a, b, c] = [open('a'), open('b'), open('c')]
