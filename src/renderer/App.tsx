@@ -208,14 +208,20 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
                 </div>
               )}
               {!closed &&
-                groups.map((group) => (
-                  <div key={group.id} className="group">
-                    <div className="group-name" onContextMenu={() => window.snowy.groupMenu(group.id)}>
-                      {group.name}
+                groups.map((group) => {
+                  const all = state.tabs.filter((t) => t.groupId === group.id)
+                  const rows = all.filter((t) => !t.pinned)
+                  // A heading over nothing: every tab of the group is in the pinned row. Main always shows.
+                  if (group.id !== `${profile.id}-main` && all.length > 0 && rows.length === 0) return null
+                  return (
+                    <div key={group.id} className="group">
+                      <div className="group-name" onContextMenu={() => window.snowy.groupMenu(group.id)}>
+                        {group.name}
+                      </div>
+                      <TabList tabs={rows} activeId={state.activeTabId} />
                     </div>
-                    <TabList tabs={state.tabs.filter((t) => t.groupId === group.id && !t.pinned)} activeId={state.activeTabId} />
-                  </div>
-                ))}
+                  )
+                })}
             </section>
           )
         })}

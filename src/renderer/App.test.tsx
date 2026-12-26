@@ -213,6 +213,13 @@ describe('pinned tabs', () => {
     expect(order.map((node) => node.getAttribute('class'))).toEqual(['pins', 'group'])
   })
 
+  it('leave no heading over a group that holds only them, but Main keeps its own', async () => {
+    const groups = ['main', 'done', 'new'].map((id) => ({ id: `personal-${id}`, profileId: 'personal', name: id }))
+    const tabs = ['personal-main', 'personal-done'].map((groupId) => tab({ id: groupId, groupId, pinned: true }))
+    const page = await openApp(appState({ groups, tabs }))
+    expect(byClass(page.container, 'group-name').map((node) => node.textContent)).toEqual(['main', 'new'])
+  })
+
   it('keep the icon of a sleeping tab, and fall back to the globe when it does not load', async () => {
     const page = await open()
     const images = () => findAll(buttons(page.container)[0]!, (n) => n.nodeName === 'IMG')
