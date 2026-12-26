@@ -104,16 +104,21 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
   session.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (FREE.has(permission)) return callback(true)
     // macOS 15 shows its picker without the display media handler, so the refusal must be here.
-    if (deps.refused(wc) || (permission === 'display-capture' && deps.agentCanUse(wc))) return callback(false)
+    const barred = () => deps.refused(wc) || (permission === 'display-capture' && deps.agentCanUse(wc))
+    if (barred()) return callback(false)
     const media = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
     const external = 'externalURL' in details ? details.externalURL : undefined
     const names = namesOf(permission, media, external)
     // An `open ... links` name is already a phrase.
     if (!names.every((name) => Object.hasOwn(PHRASES, name) || name.startsWith('open '))) return callback(false)
-    decide(siteOf(details.requestingUrl), names).then(callback, (error: unknown) => {
-      console.error('snowy: permission question', error)
-      callback(false)
-    })
+    // Asked again after the answer: the user can share the tab while the question is open.
+    decide(siteOf(details.requestingUrl), names).then(
+      (yes) => callback(yes && !barred()),
+      (error: unknown) => {
+        console.error('snowy: permission question', error)
+        callback(false)
+      }
+    )
   })
 
   // `wc` is null for some checks, such as notifications. Then only a site the user allowed passes.

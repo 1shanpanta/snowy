@@ -1387,6 +1387,14 @@ describe('web page permissions', () => {
     expect(fake.boxes).toHaveLength(2)
   })
 
+  it('refuses when an agent gets the tab while the question is open', async () => {
+    const page = await userPage()
+    const answer = request(page, 'display-capture')
+    server.shared.set('a', ['bot'])
+    expect(await answer).toBe(false)
+    expect(fake.boxes).toHaveLength(1)
+  })
+
   it('leaves the pick to macOS, and refuses with a reason where macOS has no picker', async () => {
     const page = await userPage()
     expect(page.session.displayOptions).toEqual({ useSystemPicker: true })
