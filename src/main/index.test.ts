@@ -1692,7 +1692,8 @@ describe('the address of a link under the mouse', () => {
     ['the page goes to another address', (page) => page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })],
     ['the window moves', () => main().emit('move')],
     ['the window goes to full screen', () => main().emit('enter-full-screen')],
-    ['the window hides', () => main().hide()]
+    ['the window hides', () => main().hide()],
+    ['the process of the page ends', (page) => page.emit('render-process-gone', {}, { reason: 'crashed' })]
   ])('takes it away at once when %s', async (_name, change) => {
     const page = await pointing()
     change(page)

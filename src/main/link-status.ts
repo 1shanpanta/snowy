@@ -41,6 +41,10 @@ export class LinkStatus {
     wc.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
       if (isMainFrame && !isSameDocument && this.wc === wc) this.clear()
     })
+    // A page whose process ended sends no empty address.
+    wc.on('render-process-gone', () => {
+      if (this.wc === wc) this.clear()
+    })
   }
 
   /** Hides the box when its page is no longer in front, or has moved. */
