@@ -128,7 +128,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .tab .sound { width: 22px; height: 22px; color: var(--ice); }
 
 /* The pinned row: five to a line, lined up with the tab rows under it. */
-.pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 4px; margin: 4px 0 0 10px; }
+.pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 4px; margin: 4px 0 4px 10px; }
 .pin-slot { position: relative; }
 .pin-slot.dragged { opacity: 0.4; }
 .pin-slot:is(.above, .below)::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--ice); pointer-events: none; }
@@ -136,10 +136,11 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .pin-slot.below::after { right: -3px; }
 .pin { display: grid; place-items: center; width: 100%; height: 34px; padding: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.06); cursor: default; }
 .pin:hover { background: rgba(255, 255, 255, 0.12); }
-.pin.active { background: var(--soft); box-shadow: inset 0 0 0 1px var(--ice); }
+/* A fill and no ring: the ring is the keyboard's. */
+.pin.active { background: color-mix(in srgb, var(--ice) 36%, transparent); }
 .pin:focus-visible { outline: 2px solid var(--ice); outline-offset: -2px; }
 .pin > img { border-radius: 3px; }
-.pin.sleeping > * { opacity: 0.45; }
+.pin.sleeping > * { opacity: 0.7; }
 /* Two classes, so the size and colors of .icon below do not win. */
 .icon.pin-sound { position: absolute; top: -3px; right: -3px; width: 17px; height: 17px; border-radius: 50%; color: var(--ice); background: var(--solid); box-shadow: 0 0 0 1px var(--line); }
 .icon.pin-sound:hover { color: var(--text); background: var(--solid); }
