@@ -1750,6 +1750,14 @@ describe('page zoom', () => {
     expect(page.getZoomFactor()).toBe(1)
   })
 
+  it('gives the keyboard to the page after a reset, because the button goes away', async () => {
+    const page = await shown()
+    press('Zoom In')
+    const before = page.focused
+    ipc('zoom-reset')
+    expect(page.focused).toBe(before + 1)
+  })
+
   it('tells the window after a load that changed only the zoom', async () => {
     const page = await shown()
     page.emit('did-navigate', {}, A, 200)

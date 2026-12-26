@@ -1468,7 +1468,11 @@ function wireIpc(): void {
   // Hiding the sidebar takes its focused field away, so the keyboard goes to the page.
   onChrome('focus-page', () => frontPage()?.focus())
   onChrome('resume-agents', () => setAgentsStopped(false))
-  onChrome('zoom-reset', () => zoomPage(null))
+  // The button goes away with the zoom, so the keyboard goes to the page.
+  onChrome('zoom-reset', () => {
+    zoomPage(null)
+    frontPage()?.focus()
+  })
   onChrome('home', (open) => {
     if (typeof open !== 'boolean') return
     homeOpen = open
