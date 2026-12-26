@@ -49,7 +49,7 @@ describe('a page that answers no command', () => {
     let hung = true
     page.debugger.sendCommand = (method, params) => (hung ? new Promise(() => undefined) : send(method, params))
     const detach = vi.spyOn(page.debugger, 'detach')
-    const first = expect(readOutline(page.wc)).rejects.toThrow('does not respond')
+    const first = expect(readOutline(page.wc)).rejects.toThrow('does not answer')
     const next = readOutline(page.wc)
     await vi.advanceTimersByTimeAsync(29_000)
     expect(detach).not.toHaveBeenCalled()
@@ -58,6 +58,41 @@ describe('a page that answers no command', () => {
     await first
     expect((await next).entries).toHaveLength(1)
     expect(detach).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
+  })
+})
+
+describe('input that opens a box in the page', () => {
+  /** The release of a click answers only after `ms`, as when its handler shows confirm(). */
+  function boxFor(ms: number) {
+    const page = new FakePage()
+    const send = page.debugger.sendCommand
+    page.debugger.sendCommand = async (method, params) => {
+      const out = await send(method, params)
+      if (params?.['type'] === 'mouseReleased') await new Promise((resolve) => setTimeout(resolve, ms))
+      return out
+    }
+    return page
+  }
+  const click = (page: FakePage) =>
+    clickRef(page.wc, 7, 'bot', async () => undefined).then(
+      () => 'clicked',
+      (error: Error) => error.message
+    )
+
+  it('waits for a user who answers late', async () => {
+    vi.useFakeTimers()
+    const done = click(boxFor(4 * 60_000))
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(await done).toBe('clicked')
+    vi.useRealTimers()
+  })
+
+  it('gives up after a long while, and says to read the page before a second try', async () => {
+    vi.useFakeTimers()
+    const done = click(boxFor(60 * 60_000))
+    await vi.advanceTimersByTimeAsync(6 * 60_000)
+    expect(await done).toMatch(/may already have happened.*Read the page/)
     vi.useRealTimers()
   })
 })
