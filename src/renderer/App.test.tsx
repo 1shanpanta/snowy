@@ -4,6 +4,7 @@ import type { PaletteMatches } from '../shared/palette'
 import type { SuggestionEvent, SuggestionRow } from '../shared/suggestions'
 import type { AppState } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
+import type { DownloadEntry } from '../shared/downloads'
 
 const navigate = vi.fn()
 const setSidebar = vi.fn()
@@ -20,6 +21,11 @@ const hideSuggestions = vi.fn()
 const suggest = vi.fn<() => Promise<PaletteMatches>>()
 let fromList: (event: SuggestionEvent) => void
 const siteMenu = vi.fn()
+const setDevices = vi.fn()
+const download = vi.fn()
+const clearDownloads = vi.fn()
+let showDownloads: () => void
+let publishDownloads: (list: DownloadEntry[]) => void
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -31,7 +37,10 @@ async function openApp(state: AppState) {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
       commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab, close,
       open, activate, suggest, showSuggestions, hideSuggestions, siteMenu,
-      onSuggestion: (cb: typeof fromList) => ((fromList = cb), () => undefined)
+      onSuggestion: (cb: typeof fromList) => ((fromList = cb), () => undefined),
+      setDevices, download, clearDownloads, downloads: async () => [],
+      onDownloads: (cb: typeof publishDownloads) => ((publishDownloads = cb), () => undefined),
+      onShowDownloads: (cb: typeof showDownloads) => ((showDownloads = cb), () => undefined)
     },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
@@ -269,6 +278,24 @@ describe('the list under the address field', () => {
     await page.act(() => propsOf(field()).onBlur(event()))
     expect(rows()).toEqual([])
   })
+})
+
+it('shows the downloads button only when there is a download, and the menu opens the list', async () => {
+  const page = await openApp(appState({}))
+  expect(byClass(page.container, 'downloads-button')).toEqual([])
+  const entry = { id: 1, name: 'a.zip', state: 'running' as const, received: 1, total: 4, by: null, canRetry: false }
+  await page.act(() => publishDownloads([entry]))
+  expect(byClass(page.container, 'downloads-button')).toHaveLength(1)
+  expect(byClass(page.container, 'downloads')).toEqual([])
+  await page.act(() => showDownloads())
+  expect(byClass(page.container, 'download')).toHaveLength(1)
+  // Closing Devices when it is not open would take the keyboard back to the page.
+  expect(setDevices).not.toHaveBeenCalled()
+  await page.act(() => propsOf(byClass(page.container, 'downloads-button')[0]!).onClick())
+  expect(byClass(page.container, 'downloads')).toEqual([])
+  await page.act(() => publish(appState({ devices: true })))
+  await page.act(() => showDownloads())
+  expect(setDevices).toHaveBeenCalledWith(false)
 })
 
 it('keeps a half-typed answer while the user looks at a tab', async () => {
