@@ -136,7 +136,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .toolbar > *, .sidebar button { -webkit-app-region: no-drag; }
 .address { display: flex; align-items: center; flex: 1; min-width: 0; height: 28px; margin: 0 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.07); border: 1px solid transparent; -webkit-app-region: no-drag; }
 .address:has(input:focus) { border-color: var(--ice); }
-.address input { flex: 1; min-width: 0; height: 100%; padding: 0 12px; color: var(--text); background: none; border: 0; font: inherit; outline: none; }
+.address input { flex: 1; min-width: 0; height: 100%; padding: 0 12px; color: var(--text); background: none; border: 0; font: inherit; text-overflow: ellipsis; outline: none; }
 .zoom { flex: none; height: 20px; margin-right: 3px; padding: 0 7px; border-radius: 6px; background: rgba(255, 255, 255, 0.09); color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 .zoom:hover { background: var(--soft); color: var(--text); }
 .zoom:focus-visible { outline: 1px solid var(--ice); }
