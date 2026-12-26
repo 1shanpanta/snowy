@@ -18,7 +18,8 @@ const close = vi.fn()
 const snowy = {
   getState: async () => state, onState: () => () => undefined, onNotice: () => () => undefined,
   addSpace: vi.fn(), toggleInspect: vi.fn(), navigate: vi.fn(), open: vi.fn(),
-  bookmarksList: async () => [bookmark], onBookmarks: () => () => undefined
+  bookmarksList: async () => [bookmark], onBookmarks: () => () => undefined,
+  suggest: async () => ({ bookmarks: [], history: [] }), showSuggestions: vi.fn(), hideSuggestions: vi.fn(), onSuggestion: () => () => undefined
 }
 
 beforeEach(() => {
@@ -56,6 +57,17 @@ describe('keys while an input method is composing', () => {
     await page.act(() => propsOf(input).onChange(event({ target: { value: 'にほん' } })))
     await page.act(() => propsOf(input).onKeyDown(composing('Enter', { shiftKey: true })))
     expect(snowy.open).not.toHaveBeenCalled()
+  })
+
+  it('the arrows and Escape leave the list under the address field alone', async () => {
+    const page = await mount(<App />)
+    const input = findAll(byClass(page.container, 'address')[0]!, (n) => n.nodeName === 'INPUT')[0]!
+    await page.act(() => propsOf(input).onChange(event({ target: { value: 'にほん' } })))
+    const drawn = snowy.showSuggestions.mock.calls.length
+    await page.act(() => propsOf(input).onKeyDown(composing('ArrowDown')))
+    await page.act(() => propsOf(input).onKeyDown(composing('Escape')))
+    expect(snowy.showSuggestions.mock.calls.length).toBe(drawn)
+    expect(snowy.hideSuggestions.mock.invocationCallOrder.at(-1) ?? 0).toBeLessThan(snowy.showSuggestions.mock.invocationCallOrder.at(-1)!)
   })
 
   it('Escape does not drop a bookmark edit', async () => {

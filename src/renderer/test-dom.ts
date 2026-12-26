@@ -97,6 +97,9 @@ export class FakeElement extends FakeNode {
     this.attributes.delete(name)
   }
   select() {}
+  getBoundingClientRect() {
+    return { left: 100, bottom: 40, width: 500 }
+  }
   focus() {
     this.ownerDocument.activeElement = this
   }
@@ -128,6 +131,11 @@ g.IS_REACT_ACT_ENVIRONMENT = true
 g.document = makeDocument()
 g.window = { document: g.document, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {}, getSelection: () => null }
 g.document.defaultView = g.window
+// Nothing has a size here, so nothing ever changes it.
+g.ResizeObserver = class {
+  observe() {}
+  disconnect() {}
+}
 
 export function findAll(root: FakeNode, match: (node: FakeElement) => boolean): FakeElement[] {
   return root.childNodes.flatMap((child) => [

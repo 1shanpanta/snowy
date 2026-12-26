@@ -23,6 +23,7 @@ export default function Home({ state, drafts, onDrafts }: { state: AppState; dra
       <HomeTop
         profileId={state.activeProfileId}
         groupId={state.groups.find((group) => group.profileId === state.activeProfileId)?.id ?? ''}
+        tabs={state.tabs}
       />
       {state.questions.length > 0 && (
         <section>
