@@ -226,6 +226,8 @@ export class TabStore {
   saveState(): SavedState {
     const tabs: SavedTab[] = this.tabs
       .filter((tab) => tab.owner === null && canLoadAgain(tab.url))
+      // Pins first: a file over its limit of tabs loses the last ones.
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned))
       .map(({ id, profileId, groupId, url, title, favicon, pinned }) => ({
         id, profileId, groupId, url, title, favicon, ...(pinned && { pinned })
       }))

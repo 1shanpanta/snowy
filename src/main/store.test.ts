@@ -321,15 +321,16 @@ describe('pin', () => {
     expect(store.get(agent)?.pinned).toBe(false)
   })
 
-  it('is saved and restored', () => {
-    const a = open('a')
-    open('b')
+  it('is saved first, so a file cut at its limit keeps the pins, and is restored', () => {
+    const [a, , c] = [open('a'), open('b'), open('c')]
+    store.pin(c, true)
     store.pin(a, true)
     const fresh = new TabStore(profiles)
     fresh.restore(store.saveState())
     expect(fresh.snapshot().tabs.map((tab) => [tab.url, tab.pinned])).toEqual([
-      ['https://b.com/', false],
-      ['https://a.com/', true]
+      ['https://c.com/', true],
+      ['https://a.com/', true],
+      ['https://b.com/', false]
     ])
   })
 
