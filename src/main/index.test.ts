@@ -1530,6 +1530,16 @@ describe('closing a tab with unsaved work', () => {
     for (const url of unsaved) page(url).unsaved = true
   }
 
+  /** The reply to the question that comes after the page at `url` was asked to close. */
+  function answerAfterProbe(url: string, reply: number) {
+    const asked = page(url)
+    const close = asked.close
+    asked.close = (options?: object) => {
+      fake.response = reply
+      close(options)
+    }
+  }
+
   it.each([
     ['Stay', STAY, ['a', 'b'], 0],
     ['Leave', LEAVE, ['a'], 1]
@@ -1638,14 +1648,86 @@ describe('closing a tab with unsaved work', () => {
       expect(state().closedCount['personal']).toBe(2)
     })
 
-    it('says so in the question before a space is deleted', async () => {
+    it('asks about unsaved work second, before a space is deleted', async () => {
       await open(B)
+      fake.response = 1
+      answerAfterProbe(A, 0)
+      ipc('space-delete', 'personal')
+      await settle()
+      expect(fake.boxes).toHaveLength(2)
+      expect(fake.boxes[1].detail).toBe('1 tab has unsaved changes. This cannot be undone.')
+      expect(tabIds()).toEqual(['a', 'b'])
+      expect(state().activeTabId).toBe('b')
+      expect(page(B)).toBeDefined()
+    })
+
+    it('touches no page when the space is kept', async () => {
+      await open(B)
+      const pages = [page(A), page(B)]
       fake.response = 0
       ipc('space-delete', 'personal')
       await settle()
-      expect(fake.boxes.at(-1).detail).toContain('1 tab has unsaved changes.')
-      expect(tabIds()).toEqual(['a', 'b'])
+      expect(pages.map((one) => one.destroyed)).toEqual([false, false])
+    })
+
+    it('touches no page on Cancel at the question about many tabs', async () => {
+      await open(B)
+      for (let n = 0; n < 4; n++) ipc('open', `${C}?n=${n}`, 'personal', 'personal-main', false)
+      const pages = fake.views.map((view) => view.webContents).filter(Boolean)
+      fake.response = 1
+      await closeGroup()
+      expect(fake.boxes).toHaveLength(1)
+      expect(pages.filter((one) => one.destroyed)).toEqual([])
+    })
+
+    it('asks about many tabs first, then about unsaved work', async () => {
+      await open(B)
+      for (let n = 0; n < 4; n++) ipc('open', `${C}?n=${n}`, 'personal', 'personal-main', false)
+      fake.response = 0
+      answerAfterProbe(A, 1)
+      await closeGroup()
+      expect(fake.boxes.map((box) => box.detail)).toEqual([
+        'Reopen can bring back only 5 of its 6 tabs.',
+        '1 tab has unsaved changes.'
+      ])
+      expect(tabIds()).toHaveLength(6)
       expect(state().activeTabId).toBe('b')
+    })
+  })
+
+  describe('a page in use', () => {
+    const quit = async () => {
+      menuItem('snowy', 'Quit snowy').click()
+      await settle()
+    }
+
+    it.each([
+      ['has sound', () => void (page(A).isCurrentlyAudible = () => true)],
+      [
+        'has an agent that waits',
+        () => {
+          server.shared.set('a', ['bot'])
+          server.agents = [agent({ waiting: true })]
+        }
+      ]
+    ])('is not closed by the check when it %s', async (_name, use) => {
+      await open(B)
+      use()
+      const used = page(A)
+      fake.response = 0
+      await quit()
+      expect(used.destroyed).toBe(false)
+    })
+
+    it('is not closed by the check while it records', async () => {
+      await open(B)
+      const { Recorder } = await import('./recorder')
+      const spy = vi.spyOn(Recorder.prototype, 'state').mockReturnValue({ tabId: 'a', seconds: 1 })
+      const used = page(A)
+      fake.response = 0
+      await quit()
+      spy.mockRestore()
+      expect(used.destroyed).toBe(false)
     })
   })
 
@@ -1666,17 +1748,27 @@ describe('closing a tab with unsaved work', () => {
       expect(fake.quits).toBe(1)
     })
 
-    it('puts both reasons in one question when an agent works too', async () => {
+    it('asks about a working agent first, and touches no page on Keep Working', async () => {
       await open(B)
       server.agents = [agent({ profiles: [], step: 'click' })]
+      const pages = [page(A), page(B)]
       fake.response = 0
       await quit()
-      expect(fake.boxes).toMatchObject([
-        {
-          message: 'bot may still be working. Quit anyway?',
-          detail: '1 tab has unsaved changes.\nQuitting closes the tabs that agents opened and stops their work in snowy.'
-        }
+      expect(fake.boxes.map((box) => box.message)).toEqual(['bot may still be working. Quit anyway?'])
+      expect(pages.map((one) => one.destroyed)).toEqual([false, false])
+    })
+
+    it('asks about unsaved work after a yes to the agent question', async () => {
+      await open(B)
+      server.agents = [agent({ profiles: [], step: 'click' })]
+      fake.response = 1
+      answerAfterProbe(A, 0)
+      await quit()
+      expect(fake.boxes.map((box) => box.message)).toEqual([
+        'bot may still be working. Quit anyway?',
+        'Quit with unsaved changes?'
       ])
+      expect(fake.quits).toBe(0)
     })
 
     it('quits with no question when no tab of the user objects, and loads no page again', async () => {
