@@ -98,6 +98,8 @@ export type AppState = TabState & {
   inspect: InspectState
   /** Null while the find bar is closed. */
   find: FindState | null
+  /** The zoom of the page on screen, in percent. 100 when no page is on screen. */
+  zoom: number
   /** Why the tab in front shows no page, or null. */
   problem: Problem | null
   /** Goes up on each Cmd+L, which puts the keyboard in the address field. */
@@ -232,6 +234,8 @@ export type SnowyApi = {
   find(text: string): void
   findStep(forward: boolean): void
   closeFind(): void
+  /** Sets the page on screen to its actual size. */
+  resetZoom(): void
   /** Short confirmations from main, such as "Sent to claude-code". */
   onNotice(cb: (text: string) => void): () => void
 }

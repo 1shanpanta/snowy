@@ -442,6 +442,17 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
               go(googleSearch(draft))
             }}
           />
+          {state.zoom !== 100 && (
+            <button
+              type="button"
+              className="zoom"
+              aria-label={`Zoom ${state.zoom}%, set to 100%`}
+              title="Actual size (Cmd+0)"
+              onClick={() => window.snowy.resetZoom()}
+            >
+              {state.zoom}%
+            </button>
+          )}
         </form>
       ) : (
         <InspectBar inspect={state.inspect} />

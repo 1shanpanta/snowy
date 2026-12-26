@@ -125,7 +125,11 @@ export function fakeElectron(fake: FakeElectron) {
     }
     getURL = () => this.loaded.at(-1) ?? ''
     getTitle = () => 'page'
-    getZoomFactor = () => 1
+    zoomFactor = 1
+    getZoomFactor = () => this.zoomFactor
+    setZoomFactor = (factor: number) => void (this.zoomFactor = factor)
+    getZoomLevel = () => Math.log(this.zoomFactor) / Math.log(1.2)
+    setZoomLevel = (level: number) => void (this.zoomFactor = 1.2 ** level)
     isDestroyed = () => this.destroyed
     isCurrentlyAudible = () => false
     setAudioMuted = () => undefined

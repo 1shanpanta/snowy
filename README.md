@@ -38,6 +38,7 @@ flowchart LR
 | **Wallpaper and colors** | Pick one of six wallpapers or your own picture. The colors come from the picture, or from Nord, Catppuccin, Tokyo Night, Gruvbox, Rosé Pine, Everforest or Dracula. |
 | **Command bar** | Cmd+K to search, open a tab, go back to a page you visited in this space, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. Go, Clear History removes the visited pages. |
 | **Find in page** | Cmd+F searches the page. Enter or Cmd+G goes to the next match, and Shift goes back. |
+| **Zoom** | Cmd+Plus and Cmd+- zoom a page from 25% to 500%, and each site keeps its level. Away from 100%, the address field shows the level. Click it or press Cmd+0 for the actual size. |
 | **Default browser** | snowy, Set as Default Browser. Links and HTML files from other apps then open in the space in front. Only the packaged app can do it. |
 | **Print** | Cmd+P prints the page. To get a PDF, choose Save as PDF in the print window. |
 | **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |

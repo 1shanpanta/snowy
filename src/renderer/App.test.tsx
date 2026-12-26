@@ -9,6 +9,7 @@ const focusPage = vi.fn()
 const findStep = vi.fn()
 const closeFind = vi.fn()
 const moveTab = vi.fn()
+const resetZoom = vi.fn()
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -18,7 +19,7 @@ async function openApp(state: AppState) {
   Object.assign(window, {
     snowy: {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
-      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab, resetZoom
     },
     snowyDevices: {
       list: async () => ({ devices: [], problems: [] }), watch: async () => null, onFrame: none, onFailure: none
@@ -68,6 +69,16 @@ describe('address bar', () => {
     await page.act(() => publish(appState({})))
     await page.act(() => publish(appState({ tabs: [tab({ url: 'https://example.com/next' })] })))
     expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/next')
+  })
+
+  it('shows the zoom only away from 100%, on a button that resets it and submits nothing', async () => {
+    const page = await openApp(appState({}))
+    expect(byClass(page.container, 'zoom')).toEqual([])
+    await page.act(() => publish(appState({ zoom: 125 })))
+    const button = byClass(addressForm(page.container), 'zoom')[0]!
+    expect([button.textContent, propsOf(button).type]).toEqual(['125%', 'button'])
+    await page.act(() => propsOf(button).onClick(event()))
+    expect(resetZoom).toHaveBeenCalledTimes(1)
   })
 
   it('Enter on the shown address of a local file loads that file again', async () => {

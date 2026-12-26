@@ -57,6 +57,8 @@ flowchart LR
 
 A page view covers the window UI below it. When the user hides the sidebar, main moves the page views and the pointer overlay to the left edge. The toolbar then shows the notices, the count of open questions and the Resume button.
 
+Chromium keeps one zoom for each host in a space, for agent tabs too, and Electron saves it in the space's session, so snowy saves none.
+
 ## Wallpaper and colors
 
 The window draws one picture, and the sidebar and the toolbar are see-through tiles on it. A page view is a tile too: main places it with the same gaps as `styles.css` and gives it round corners while it is on screen.

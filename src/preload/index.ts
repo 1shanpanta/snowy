@@ -73,6 +73,7 @@ const api: SnowyApi = {
   find: (text) => ipcRenderer.send('find', text),
   findStep: (forward) => ipcRenderer.send('find-step', forward),
   closeFind: () => ipcRenderer.send('find-close'),
+  resetZoom: () => ipcRenderer.send('zoom-reset'),
   onNotice(cb) {
     const remove = listen<string>('notice', cb)
     ipcRenderer.off('notice', keepEarly)

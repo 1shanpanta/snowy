@@ -63,6 +63,7 @@ import { sendToAgent } from './send'
 import { DEFAULT_SPACES, parseSpaces } from './spaces'
 import { SpareTab } from './spare-tab'
 import { CLOSED_LIMIT, TabStore } from './store'
+import { zoomPercent, zoomStep } from './zoom'
 
 /** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
 const GAP = 8
@@ -304,6 +305,7 @@ const appState = (): AppState => ({
   activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
   find: finder.state(),
+  zoom: zoomPercent(frontPage()),
   addressFocus,
   problem: problems.get(store.activeId ?? '') ?? null,
   devices: devicesOpen,
@@ -429,9 +431,14 @@ const frontPage = (): WebContents | undefined =>
   covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
 
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
-function zoomPage(by: number | null): void {
-  const wc = frontPage() ?? win.webContents
-  wc.setZoomLevel(by === null ? 0 : wc.getZoomLevel() + by)
+function zoomPage(by: 1 | -1 | null): void {
+  const page = frontPage()
+  if (page) {
+    zoomStep(page, by)
+    return emit()
+  }
+  const ui = win.webContents
+  ui.setZoomLevel(by === null ? 0 : ui.getZoomLevel() + by / 2)
 }
 
 function pageArea(): Rectangle {
@@ -1461,6 +1468,7 @@ function wireIpc(): void {
   // Hiding the sidebar takes its focused field away, so the keyboard goes to the page.
   onChrome('focus-page', () => frontPage()?.focus())
   onChrome('resume-agents', () => setAgentsStopped(false))
+  onChrome('zoom-reset', () => zoomPage(null))
   onChrome('home', (open) => {
     if (typeof open !== 'boolean') return
     homeOpen = open
@@ -1694,8 +1702,8 @@ function buildMenu(): void {
           { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', click: () => stepFind(false) },
           { type: 'separator' },
           { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoomPage(null) },
-          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomPage(0.5) },
-          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomPage(-0.5) },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomPage(1) },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomPage(-1) },
           { type: 'separator' },
           { role: 'togglefullscreen' }
         ]
