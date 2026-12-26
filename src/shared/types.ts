@@ -90,8 +90,11 @@ export type DownloadToast = {
 /** Inspect mode: picking an element, then the user's note about the one picked. */
 export type InspectState = { phase: 'off' } | { phase: 'picking' } | { phase: 'note'; target: string }
 
-/** Why a tab shows no page. `id` differs for each failure, so a second one of the same kind counts as new. */
-export type Problem = { id: number; code: string; url: string; crashed: boolean }
+/**
+ * Why a tab shows no page. `id` differs for each failure, so a second one of the same kind counts as new.
+ * A `hung` page is there but does not answer, and the user can wait for it.
+ */
+export type Problem = { id: number; code: string; url: string; crashed: boolean; hung?: boolean }
 
 /** Find in page: match `at` of `of`. `of` is null before a search. `opened` goes up on each Cmd+F. */
 export type FindState = { at: number; of: number | null; opened: number }
@@ -163,6 +166,8 @@ export type SnowyApi = {
   historyMenu(tabId: string, back: boolean): void
   /** Opens the menu of the site on screen, at this point of the window UI. */
   siteMenu(x: number, y: number): void
+  /** Gives a page that does not answer more time. */
+  waitForPage(tabId: string): void
   /** Puts a tab before another one of its group, or last when `beforeId` is null. */
   moveTab(tabId: string, beforeId: string | null): void
   setTabMuted(tabId: string, muted: boolean): void

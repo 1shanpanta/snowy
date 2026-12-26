@@ -52,6 +52,7 @@ import { Palette } from './palette'
 import { FileActions } from './file-actions'
 import { wireFileDrag } from './file-drag'
 import { Finder } from './find'
+import { FrozenPages } from './frozen'
 import { wireFileMenu } from './file-menu'
 import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
 import { historyChoices, watchNavigation } from './navigation'
@@ -341,6 +342,7 @@ const pageStar = new PageBookmark({
   page: () => (problems.has(store.activeId ?? '') || !frontPage() ? undefined : activeTab()),
   notify
 })
+const frozen = new FrozenPages()
 
 let menuRecording = false
 let addressFocus = 0
@@ -600,6 +602,13 @@ function fillsScreen(wc: WebContents): boolean {
   return !agentServer?.sharedWith(id).some((client) => busy.has(client))
 }
 
+/** A page that does not answer ignores a reload, so it gets a new process. */
+function reload(wc: WebContents | undefined, ignoringCache = false): void {
+  if (!wc || frozen.end(wc)) return
+  if (ignoringCache) wc.reloadIgnoringCache()
+  else wc.reload()
+}
+
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
 function zoomPage(by: 1 | -1 | null): void {
   const page = frontPage()
@@ -846,6 +855,7 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     if (id === store.activeId && !covered()) suggestions.dismiss()
   })
   const failed = (code: string, url: string, crashed: boolean) => {
+    frozen.forget(wc)
     problems.set(id, { id: ++lastProblem, code, url: withoutLogin(url), crashed })
     layout()
     emit()
@@ -868,7 +878,18 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     store.update(id, { url, title: '', favicon: null, ...source })
     failed(name, url, false)
   })
+  // The question covers the page like a failed load, so it waits on a tab that is not in front.
+  frozen.watch(wc, (on) => {
+    if (on) {
+      // A tab that closed has nothing to ask, and a failed load has its own screen.
+      if (views.get(id) !== view || problems.has(id)) return
+      problems.set(id, { id: ++lastProblem, code: '', url: wc.getURL(), crashed: false, hung: true })
+    } else if (!problems.get(id)?.hung || !problems.delete(id)) return
+    layout()
+    emit()
+  })
   wc.on('render-process-gone', (_e, { reason }) => {
+    if (frozen.gone(wc)) return
     // The process of a page that closes ends too.
     if (reason !== 'clean-exit' && views.get(id) === view && !fallingAsleep.has(id)) failed(reason, wc.getURL(), true)
   })
@@ -877,6 +898,7 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     const url = wc.getURL() === `view-source:${address}` ? wc.getURL() : address
     loaded.add(wc)
     siteInfo.arrived(wc, url)
+    frozen.forget(wc)
     if (problems.delete(id)) {
       layout()
       emit()
@@ -2079,11 +2101,18 @@ function wireIpc(): void {
     })
   onPageButton('back', (id) => step(id, -1))
   onPageButton('forward', (id) => step(id, 1))
-  onPageButton('reload', (id) => page(id)?.reload())
+  onPageButton('reload', (id) => reload(page(id)))
   onChrome('history-menu', (id, back) => {
     if (isStr(id) && typeof back === 'boolean') historyMenu(id, back)
   })
   onChrome('stop', (id) => page(id)?.stop())
+  onChrome('page-wait', (id) => {
+    const wc = page(id)
+    if (!wc) return
+    frozen.wait(wc)
+    // The button took the keyboard from the page.
+    wc.focus()
+  })
 }
 
 /** An agent thinks or runs other tools between two calls, so a recent call counts as work. */
@@ -2198,8 +2227,8 @@ function buildMenu(): void {
           { label: 'Downloads', accelerator: 'Alt+CmdOrCtrl+L', click: showDownloads },
           { type: 'separator' },
           // Not the roles for these: a role acts on snowy's own window when the keyboard is in the toolbar.
-          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
-          { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
+          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => reload(frontPage()) },
+          { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => reload(frontPage(), true) },
           { label: 'Stop', accelerator: 'CmdOrCtrl+.', click: () => frontPage()?.stop() },
           { role: 'toggleDevTools' },
           { label: 'View Source', accelerator: 'Alt+CmdOrCtrl+U', click: () => fileActions.viewSource() },
