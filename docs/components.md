@@ -20,6 +20,7 @@
 | `permissions.ts` | Asks the user before a site gets the camera, the location and similar. Refuses agent tabs and the spare start page. |
 | `spare-tab.ts` | Keeps one start page loaded for the next new tab. |
 | `certificates.ts` | Opens local hosts that have a self-signed certificate. Asks the user first when the host is not this machine. |
+| `site-info.ts` | Says how the page on screen connected, and opens its site menu: permission answers, and delete of cookies and data. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
@@ -101,6 +102,7 @@
 | `ErrorPage.tsx` | Says why a page did not load or crashed, with Try again. |
 | `FindBar.tsx` | The find bar, in the place of the address field. |
 | `HistoryButton.tsx` | Back and Forward, with the history menu on a right-click or a long press. |
+| `SiteButton.tsx` | The lock or warning at the left end of the address field. |
 | `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |

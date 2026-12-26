@@ -21,6 +21,7 @@ const api: SnowyApi = {
   reload: (tabId) => ipcRenderer.send('reload', tabId),
   stop: (tabId) => ipcRenderer.send('stop', tabId),
   historyMenu: (tabId, back) => ipcRenderer.send('history-menu', tabId, back),
+  siteMenu: (x, y) => ipcRenderer.send('site-menu', x, y),
   copyQuestion: (id, block) => ipcRenderer.invoke('question-copy', id, block),
   openUpdate: () => ipcRenderer.send('update-open'),
   commandState: () => ipcRenderer.invoke('command-state'),
