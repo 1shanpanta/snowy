@@ -43,6 +43,7 @@ import { isInside, listDir, searchFiles } from './files'
 import type { Mention } from '../shared/mentions'
 import { availableCommands, COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
 import { Inspector } from './inspect'
+import { LinkStatus } from './link-status'
 import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
@@ -255,6 +256,7 @@ const pageLogs = new PageLogs()
 
 const inspector = new Inspector(onInspectChange, notify)
 const finder = new Finder(emit)
+const linkStatus = new LinkStatus({ window: () => win, area: pageArea, colors: () => paletteOf(look.get()) })
 
 let menuRecording = false
 let addressFocus = 0
@@ -459,6 +461,7 @@ function layout(): void {
     // Only on screen, so a screenshot of an agent tab behind keeps its corners.
     view.setBorderRadius(front ? PAGE_RADIUS : 0)
   }
+  linkStatus.keep(frontPage(), shown)
   placeOverlay()
 }
 
@@ -622,6 +625,8 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   }
   wc.on('page-title-updated', (_e, title, explicitSet) => named(title, explicitSet))
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
+  // An agent's own tab never shows its links, also while the user watches it.
+  linkStatus.watch(wc, () => store.get(id)?.owner === null && wc === frontPage())
   const failed = (code: string, url: string, crashed: boolean) => {
     problems.set(id, { id: ++lastProblem, code, url, crashed })
     layout()

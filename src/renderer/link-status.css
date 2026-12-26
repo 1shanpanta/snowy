@@ -1,0 +1,28 @@
+:root {
+  font: 12px/1.4 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; user-select: none; }
+
+/* The corner on the page's edge is as round as the page view. */
+.status {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 10px;
+  white-space: nowrap;
+  background: var(--solid);
+  border: 1px solid var(--line);
+  border-radius: 0 8px 0 12px;
+}
+.status.right { left: auto; right: 0; border-radius: 8px 0 12px 0; }
+.status[hidden] { display: none; }
+.status span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The path gives way first, then the end of the address, and the host last. */
+.site { flex: none; max-width: 100%; direction: rtl; }
+.path { flex: 0 1000 auto; color: var(--dim); }
+.tail { flex: 0 1 auto; direction: rtl; color: var(--dim); }

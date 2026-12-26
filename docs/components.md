@@ -12,6 +12,7 @@
 | `src/main/prompt.ts` | Shows a card and waits for the answer. |
 | `src/main/palette.ts` | The Cmd+K window. |
 | `src/main/overlay.ts` | The agent pointer window. |
+| `src/main/link-status.ts` | The window that shows the address of the link under the mouse. |
 | `window-page.ts` | The web preferences and the page load that snowy's small windows share. |
 | `persist.ts` | Saves and restores the user's tabs. Saves a file after a quiet period. Sets a damaged file aside. |
 | `look.ts` | Saves the wallpaper and the colors. Copies the user's picture. |
@@ -71,6 +72,7 @@
 | `history.ts` | Which visited pages are kept, and the search in them. |
 | `image.ts` | Splits the image off a tool result. |
 | `url.ts` | Turns typed text into a URL or a search. |
+| `link-status.ts` | Cuts a link address into parts that a narrow box can show. |
 | `blocks.ts` | Finds the code blocks and tables in an agent's text, and builds their clipboard content. |
 
 ## Window UI (`src/renderer`)
@@ -97,6 +99,7 @@
 | `ConnectCard.tsx`, `WriteCard.tsx`, `AttachCard.tsx`, `SecretCard.tsx` | The approval cards. |
 | `Palette.tsx` | The command bar. |
 | `overlay-main.ts` | Draws the agent cursor, ripple and glow. |
+| `link-status-main.ts` | Draws the address of the link under the mouse. |
 | `state.ts` | Holds the latest `AppState` for React. |
 
 ## Tools

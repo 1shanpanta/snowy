@@ -1627,6 +1627,135 @@ describe('taking over a tab', () => {
   })
 })
 
+describe('the address of a link under the mouse', () => {
+  const LINK = 'https://c.com/one'
+  const box = () => fake.windows.find((window) => window.file.endsWith('link-status.html'))
+  const drawn = () => box().webContents.sent.at(-1)[1]
+  const hover = (page: any, url = LINK) => page.emit('update-target-url', {}, url)
+
+  async function onPage() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A)!.webContents
+  }
+
+  async function pointing() {
+    const page = await onPage()
+    hover(page)
+    vi.advanceTimersByTime(150)
+    box().webContents.emit('did-finish-load')
+    return page
+  }
+
+  it('shows it at the bottom left of the page, after a short delay', async () => {
+    const page = await onPage()
+    hover(page)
+    vi.advanceTimersByTime(149)
+    expect(box()).toBeUndefined()
+    vi.advanceTimersByTime(1)
+    box().webContents.emit('did-finish-load')
+    expect(box().isVisible()).toBe(true)
+    expect(box().options.focusable).toBe(false)
+    expect(box().bounds).toEqual({ x: 248, y: 766, width: 512, height: 26 })
+    expect(drawn()).toMatchObject({ site: 'https://c.com', path: '/one', right: false })
+  })
+
+  it('shows nothing when the mouse only passes over a link', async () => {
+    const page = await onPage()
+    hover(page)
+    hover(page, '')
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('stays from one link to the next, and hides soon after the last', async () => {
+    const page = await pointing()
+    hover(page, '')
+    vi.advanceTimersByTime(100)
+    hover(page, 'https://c.com/two')
+    vi.advanceTimersByTime(1000)
+    expect(box().isVisible()).toBe(true)
+    expect(drawn().path).toBe('/two')
+    hover(page, '')
+    vi.advanceTimersByTime(249)
+    expect(box().isVisible()).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(box().isVisible()).toBe(false)
+  })
+
+  it.each<[string, (page: any) => void]>([
+    ['another tab comes to the front', () => ipc('activate', 'b')],
+    ['Home opens', () => ipc('home', true)],
+    ['Devices opens', () => ipc('devices-open', true)],
+    ['the sidebar hides and the page moves', () => ipc('sidebar', false)],
+    ['the page goes to another address', (page) => page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })],
+    ['the window moves', () => main().emit('move')],
+    ['the window goes to full screen', () => main().emit('enter-full-screen')],
+    ['the window hides', () => main().hide()]
+  ])('takes it away at once when %s', async (_name, change) => {
+    const page = await pointing()
+    change(page)
+    expect(box().isVisible()).toBe(false)
+  })
+
+  it('keeps it when only a frame of the page loads', async () => {
+    const page = await pointing()
+    page.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false })
+    expect(box().isVisible()).toBe(true)
+  })
+
+  it('never shows for the tab of an agent, also while the user watches it', async () => {
+    await onPage()
+    ipc('activate', host().newTab('personal', LINK, 'bot'))
+    hover(viewOn(LINK)!.webContents)
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('never shows for a page behind, or under Home', async () => {
+    const page = await onPage()
+    ipc('activate', 'b')
+    hover(page)
+    ipc('home', true)
+    hover(viewOn(B)!.webContents)
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('does not show over a window that is hidden', async () => {
+    const page = await onPage()
+    main().hide()
+    hover(page)
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('stands at the right while the pointer is at the bottom left', async () => {
+    const page = await onPage()
+    fake.cursor = { x: 300, y: 780 }
+    hover(page)
+    vi.advanceTimersByTime(150)
+    box().webContents.emit('did-finish-load')
+    expect(box().bounds.x).toBe(760)
+    expect(drawn().right).toBe(true)
+    page.emit('before-mouse-event', {}, { type: 'mouseMove', x: 500, y: 300 })
+    expect(box().bounds.x).toBe(248)
+    page.emit('before-mouse-event', {}, { type: 'mouseMove', x: 40, y: 720 })
+    expect(box().bounds.x).toBe(760)
+  })
+
+  it('stops watching the mouse when the box is gone, and uses one window for every tab', async () => {
+    const page = await pointing()
+    ipc('activate', 'b')
+    expect(page.listenerCount('before-mouse-event')).toBe(0)
+    hover(viewOn(B)!.webContents)
+    vi.advanceTimersByTime(150)
+    expect(fake.windows.filter((window) => window.file.endsWith('link-status.html'))).toHaveLength(1)
+    expect(box().isVisible()).toBe(true)
+  })
+})
+
 describe('find in page', () => {
   const press = (label: string) => menuItem('View', label).click()
   const count = (page: any, requestId: number, at: number, of: number, finalUpdate = true) =>

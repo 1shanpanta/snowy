@@ -30,6 +30,8 @@ export type FakeElectron = {
   /** True once a quit was not prevented. */
   quitting: boolean
   appHides: number
+  /** Where the mouse pointer is on the screen. */
+  cursor: { x: number; y: number }
 }
 
 /** Call before each start of the app. */
@@ -51,7 +53,8 @@ export function resetFake(fake: FakeElectron, dir: string): void {
     clearStorage: async () => undefined,
     quits: 0,
     quitting: false,
-    appHides: 0
+    appHides: 0,
+    cursor: { x: 600, y: 300 }
   })
 }
 
@@ -278,6 +281,7 @@ export function fakeElectron(fake: FakeElectron) {
       handle: (channel: string, fn: any) => void fake.ipc.set(channel, fn)
     }),
     session: { fromPartition: sessionOf },
+    screen: { getCursorScreenPoint: () => fake.cursor },
     dialog: {
       showMessageBoxSync: (_parent: unknown, options: unknown) => {
         fake.boxes.push(options)
