@@ -46,7 +46,7 @@ describe('Home', () => {
     expect(open).not.toHaveBeenCalled()
     await page.act(() => propsOf(field).onChange(event({ target: { value: 'example.com' } })))
     await page.act(() => propsOf(form).onSubmit(event()))
-    expect(open).toHaveBeenCalledWith('example.com', 'personal', 'g', false)
+    expect(open).toHaveBeenCalledWith('example.com', 'personal', 'g', false, false)
   })
   it('keeps the agent kind the user picked when that agent connects', async () => {
     const page = await mount(<Home {...props([])} />)

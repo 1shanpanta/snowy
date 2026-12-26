@@ -29,15 +29,16 @@ export default function HomeTop({ profileId, groupId, tabs }: { profileId: strin
   const [text, setText] = useState('')
   const [listed, setListed] = useState(false)
   const list = useSuggestions(listed ? text : '', tabs.filter((tab) => tab.profileId === profileId))
-  const open = (input: string) => window.snowy.open(input, profileId, groupId, false)
+  const open = (input: string, behind = false) => window.snowy.open(input, profileId, groupId, false, behind)
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim()) open(text)
   }
-  const take = (id: string) => {
+  /** A click with Cmd leaves the new tab behind Home. */
+  const take = (id: string, behind = false) => {
     const action = list.items[list.indexOf(id)]?.action
     if (action?.type === 'activate') window.snowy.activate(action.tabId)
-    else if (action?.type === 'open') open(action.input)
+    else if (action?.type === 'open') open(action.input, behind)
   }
   return (
     <>

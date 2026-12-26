@@ -175,8 +175,17 @@ describe('the list under the address field', () => {
     expect(propsOf(addressInput(page.container)).value).toBe('https://docs.example/guide')
     await type(page, 'docs')
     await page.act(() => fromList({ type: 'pick', id: idOf('Docs changelog'), newTab: true }))
-    expect(open).toHaveBeenCalledWith('https://docs.example/changes', 'personal', 'personal-main', false)
+    expect(open).toHaveBeenCalledWith('https://docs.example/changes', 'personal', 'personal-main', false, true)
     expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens a marked line in a new tab in front on Cmd+Enter', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    await key(page, 'ArrowUp')
+    await key(page, 'Enter', { metaKey: true })
+    expect(open).toHaveBeenCalledWith('https://docs.example/changes', 'personal', 'personal-main', false, false)
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it('takes the mark of the pointer, and Shift+Enter still searches Google for the typed text', async () => {
@@ -275,7 +284,9 @@ describe('the list under the address field', () => {
     const rows = () => findAll(byClass(page.container, 'home-search')[0]!, (n) => n.nodeName === 'LI')
     expect(rows().map((row) => row.textContent)).toEqual(['Search for "docs"Search', 'Docs guideBookmark'])
     await page.act(() => propsOf(rows()[1]!).onClick(event({ metaKey: false })))
-    expect(open).toHaveBeenCalledWith('https://docs.example/guide', 'personal', 'personal-main', false)
+    expect(open).toHaveBeenCalledWith('https://docs.example/guide', 'personal', 'personal-main', false, false)
+    await page.act(() => propsOf(rows()[1]!).onClick(event({ metaKey: true })))
+    expect(open).toHaveBeenLastCalledWith('https://docs.example/guide', 'personal', 'personal-main', false, true)
     await page.act(() => propsOf(field()).onBlur(event()))
     expect(rows()).toEqual([])
   })

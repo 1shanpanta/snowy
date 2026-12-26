@@ -468,7 +468,8 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
     e.preventDefault()
     go(entered())
   }
-  const take = (id: string, newTab: boolean) => {
+  /** A click with Cmd opens the line behind the page, and Cmd+Enter in front of it. */
+  const take = (id: string, newTab: boolean, behind = false) => {
     const index = list.indexOf(id)
     const action = list.items[index]?.action
     if (!action || action.type === 'command') return
@@ -478,14 +479,14 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       return window.snowy.activate(action.tabId)
     }
     const input = index === 0 ? entered() : action.input
-    if (newTab) return window.snowy.open(input, profileId, groupId, false)
+    if (newTab) return window.snowy.open(input, profileId, groupId, false, behind)
     if (index > 0) setDraft(input)
     go(input)
   }
   useEffect(() =>
     window.snowy.onSuggestion((event) => {
       if (event.type === 'hover') list.select(event.id)
-      else if (event.type === 'pick') take(event.id, event.newTab)
+      else if (event.type === 'pick') take(event.id, event.newTab, true)
       else setDismissed(true)
     })
   )
