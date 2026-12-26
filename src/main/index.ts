@@ -44,6 +44,7 @@ import { isInside, listDir, searchFiles } from './files'
 import type { Mention } from '../shared/mentions'
 import { availableCommands, COMMANDS, type CommandName, type PaletteAction, type PaletteMatches } from '../shared/palette'
 import { Inspector } from './inspect'
+import { LinkStatus } from './link-status'
 import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
@@ -343,6 +344,7 @@ const pageStar = new PageBookmark({
   notify
 })
 const frozen = new FrozenPages()
+const linkStatus = new LinkStatus({ window: () => win, area: pageArea, colors: () => paletteOf(look.get()) })
 
 let menuRecording = false
 let addressFocus = 0
@@ -651,6 +653,7 @@ function layout(): void {
     // Only on screen, so a screenshot of an agent tab behind keeps its corners.
     view.setBorderRadius(front && !full ? PAGE_RADIUS : 0)
   }
+  linkStatus.keep(frontPage(), shown)
   placeOverlay()
   signIn.check()
 }
@@ -854,6 +857,8 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
   wc.on('focus', () => {
     if (id === store.activeId && !covered()) suggestions.dismiss()
   })
+  // An agent's own tab never shows its links, also while the user watches it.
+  linkStatus.watch(wc, () => store.get(id)?.owner === null && wc === frontPage())
   const failed = (code: string, url: string, crashed: boolean) => {
     frozen.forget(wc)
     problems.set(id, { id: ++lastProblem, code, url: withoutLogin(url), crashed })
