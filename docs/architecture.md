@@ -90,6 +90,12 @@ The button in the address field gets its state from main (`site-info.ts`), from 
 
 A click opens a native menu, because a panel of the window would be behind the page. A change that takes back the camera, the microphone or the location reloads the pages of the site, because a running stream goes on until then. Delete cookies and data covers one space: the storage of the page's origin, and each cookie that its host receives, those of a parent domain too.
 
+## HTTP sign-in
+
+A site or a proxy that asks with HTTP 401 or 407 gets a card over the window (`sign-in.ts`). Only the page on screen of the user asks, and only for its own site. An agent tab, a background tab, a tab an agent can use and an image or frame of another site get no card, and the page shows the answer of the server. To sign in on a shared tab, take it over and reload.
+
+The answer goes to Chromium only, which keeps it for the session of the space until quit. So an agent tab of that space is then signed in too, as with a cookie.
+
 ## Spare start page
 
 Main loads one start page before the user asks for a new tab (`spare-tab.ts`). The next new tab in the space in front takes that page, so it does not wait for the site.
