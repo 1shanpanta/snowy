@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BookmarkIcon, ChevronDown, ChevronRight, Download, Globe, Pencil, Search, Trash2 } from 'lucide-react'
+import { BookmarkIcon, ChevronDown, ChevronRight, Download, Globe, HistoryIcon, Pencil, Search, Trash2 } from 'lucide-react'
 import { keyOf, searchBookmarks, type Bookmark } from '../shared/bookmarks'
 import './bookmarks.css'
 import { composing } from './ime'
@@ -33,7 +33,7 @@ type RowActions = {
   edit: (key: string | null) => void
 }
 
-export default function BookmarksPanel({ where }: { where: Where }) {
+export default function BookmarksPanel({ where, onHistory }: { where: Where; onHistory: () => void }) {
   const [list, setList] = useState<Bookmark[]>([])
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [query, setQuery] = useState('')
@@ -62,6 +62,9 @@ export default function BookmarksPanel({ where }: { where: Where }) {
         </label>
         <button className="icon" aria-label="Import bookmarks" title="Import bookmarks" onClick={() => window.snowy.bookmarksImportMenu()}>
           <Download size={14} />
+        </button>
+        <button className="icon" aria-label="History" title="History (Cmd+Y)" onClick={onHistory}>
+          <HistoryIcon size={14} />
         </button>
       </div>
       <div className="panel-list">
