@@ -24,6 +24,8 @@ export class TabStore {
   private closed = new Map<string, Closed[]>()
   /** The full address of a tab that was opened with a name and password. Only its load gets it. */
   private logins = new Map<string, string>()
+  /** For each tab left behind, the ids of its opener and of the openers before that one. */
+  private openers = new WeakMap<Tab, string[]>()
 
   private profiles: Profile[]
   private groups: Group[]
@@ -90,13 +92,13 @@ export class TabStore {
     return active?.profileId ?? last?.id ?? this.profiles[0]?.id ?? ''
   }
 
-  /** An agent opens with `activate: false` so it never takes focus from the user. */
+  /** An agent opens with `activate: false` so it never takes focus from the user. A new tab with an `opener` goes next to it. */
   open(
     url: string,
     profileId: string,
     groupId: string,
     reuse: boolean,
-    opts: { activate?: boolean; owner?: string } = {}
+    opts: { activate?: boolean; owner?: string; opener?: string } = {}
   ): Tab | null {
     const activate = opts.activate ?? true
     if (reuse) {
@@ -115,7 +117,18 @@ export class TabStore {
     }
     const tab = this.create(url, profileId, groupId, '', opts.owner ?? null)
     if (tab && activate) this.activeTabId = tab.id
+    if (tab && opts.opener) this.placeAfter(tab, opts.opener)
     return tab
+  }
+
+  /** Moves the newest tab behind its opener, and behind all that came from the opener before, so they keep their order. */
+  private placeAfter(tab: Tab, opener: string): void {
+    const from = this.tabs.findIndex((other) => other.id === opener)
+    this.openers.set(tab, [opener, ...(this.openers.get(this.tabs[from]!) ?? [])])
+    this.tabs.pop()
+    let at = from + 1
+    while (at < this.tabs.length && this.openers.get(this.tabs[at]!)?.includes(opener)) at++
+    this.tabs.splice(at, 0, tab)
   }
 
   /** Finds a group by name inside a profile, or adds it. */

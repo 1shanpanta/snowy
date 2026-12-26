@@ -30,6 +30,7 @@ import type { AppState, Tab } from '../shared/types'
 import { localLabel, localPort } from '../shared/local'
 import { paletteOf } from '../shared/look'
 import { googleSearch, NEW_TAB_URL } from '../shared/url'
+import { behindClicks } from './behind'
 import BookmarksPanel from './BookmarksPanel'
 import { colorVars } from './colors'
 import DeviceScreen from './DeviceScreen'
@@ -237,7 +238,7 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
                 <button
                   className="icon"
                   aria-label={`New tab in ${profile.name}`}
-                  onClick={() => window.snowy.open(NEW_TAB_URL, profile.id, groups[0]?.id ?? '', false)}
+                  {...behindClicks((behind) => window.snowy.open(NEW_TAB_URL, profile.id, groups[0]?.id ?? '', false, behind))}
                 >
                   <Plus size={14} />
                 </button>
@@ -454,10 +455,11 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
     state.tabs.filter((tab) => tab.profileId === profileId && (covered || tab.id !== state.activeTabId))
   )
 
-  const groupId = state.groups.find((g) => g.profileId === profileId)?.id ?? ''
-  const go = (text: string) => {
+  // A new tab goes to the group of the tab in front.
+  const groupId = active?.groupId ?? state.groups.find((g) => g.profileId === profileId)?.id ?? ''
+  const go = (text: string, newTab = false) => {
     setTyping(false)
-    if (active) window.snowy.navigate(active.id, text)
+    if (active && !newTab) window.snowy.navigate(active.id, text)
     else window.snowy.open(text, profileId, groupId, false)
   }
   // The shown address of a file tab is its plain path, so an unchanged one loads the tab's own URL.
@@ -466,7 +468,8 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
     e.preventDefault()
     go(entered())
   }
-  const take = (id: string, newTab: boolean) => {
+  /** A click with Cmd opens the line behind the page, and Cmd+Enter in front of it. */
+  const take = (id: string, newTab: boolean, behind = false) => {
     const index = list.indexOf(id)
     const action = list.items[index]?.action
     if (!action || action.type === 'command') return
@@ -476,14 +479,14 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       return window.snowy.activate(action.tabId)
     }
     const input = index === 0 ? entered() : action.input
-    if (newTab) return window.snowy.open(input, profileId, groupId, false)
+    if (newTab) return window.snowy.open(input, profileId, groupId, false, behind)
     if (index > 0) setDraft(input)
     go(input)
   }
   useEffect(() =>
     window.snowy.onSuggestion((event) => {
       if (event.type === 'hover') list.select(event.id)
-      else if (event.type === 'pick') take(event.id, event.newTab)
+      else if (event.type === 'pick') take(event.id, event.newTab, true)
       else setDismissed(true)
     })
   )
@@ -547,9 +550,11 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
             onKeyDown={(e) => {
               if (composing(e)) return
               const open = list.items.length > 0
-              // Enter searches Perplexity. Shift+Enter searches Google. On the first line the form submits.
-              if (e.key === 'Enter' && e.shiftKey) go(googleSearch(draft))
+              // Enter searches Perplexity. Shift+Enter searches Google. With Cmd, either one opens in a new tab.
+              // A plain Enter on the first line submits the form.
+              if (e.key === 'Enter' && e.shiftKey) go(googleSearch(draft), e.metaKey)
               else if (e.key === 'Enter' && list.pick > 0) take(list.items[list.pick]!.id, e.metaKey)
+              else if (e.key === 'Enter' && e.metaKey) go(entered(), true)
               else if (open && e.key === 'ArrowDown') list.step(1)
               else if (open && e.key === 'ArrowUp') list.step(-1)
               else if (open && e.key === 'Escape') setDismissed(true)

@@ -175,8 +175,17 @@ describe('the list under the address field', () => {
     expect(propsOf(addressInput(page.container)).value).toBe('https://docs.example/guide')
     await type(page, 'docs')
     await page.act(() => fromList({ type: 'pick', id: idOf('Docs changelog'), newTab: true }))
-    expect(open).toHaveBeenCalledWith('https://docs.example/changes', 'personal', 'personal-main', false)
+    expect(open).toHaveBeenCalledWith('https://docs.example/changes', 'personal', 'personal-main', false, true)
     expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens a marked line in a new tab in front on Cmd+Enter', async () => {
+    const page = await openWithMatches()
+    await type(page, 'docs')
+    await key(page, 'ArrowUp')
+    await key(page, 'Enter', { metaKey: true })
+    expect(open).toHaveBeenCalledWith('https://docs.example/changes', 'personal', 'personal-main', false, false)
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it('takes the mark of the pointer, and Shift+Enter still searches Google for the typed text', async () => {
@@ -275,7 +284,9 @@ describe('the list under the address field', () => {
     const rows = () => findAll(byClass(page.container, 'home-search')[0]!, (n) => n.nodeName === 'LI')
     expect(rows().map((row) => row.textContent)).toEqual(['Search for "docs"Search', 'Docs guideBookmark'])
     await page.act(() => propsOf(rows()[1]!).onClick(event({ metaKey: false })))
-    expect(open).toHaveBeenCalledWith('https://docs.example/guide', 'personal', 'personal-main', false)
+    expect(open).toHaveBeenCalledWith('https://docs.example/guide', 'personal', 'personal-main', false, false)
+    await page.act(() => propsOf(rows()[1]!).onClick(event({ metaKey: true })))
+    expect(open).toHaveBeenLastCalledWith('https://docs.example/guide', 'personal', 'personal-main', false, true)
     await page.act(() => propsOf(field()).onBlur(event()))
     expect(rows()).toEqual([])
   })
@@ -297,6 +308,50 @@ it('shows the downloads button only when there is a download, and the menu opens
   await page.act(() => publish(appState({ devices: true })))
   await page.act(() => showDownloads())
   expect(setDevices).toHaveBeenCalledWith(false)
+})
+
+describe('opening in a new tab', () => {
+  const site = appState({ tabs: [tab({ groupId: 'g2' })] })
+  const labelled = (root: FakeNode, label: string) => findAll(root, (n) => n.getAttribute('aria-label') === label)[0]!
+  /** A real click says for each key whether it is held. */
+  const pointer = (held: object) => event({ metaKey: false, shiftKey: false, ...held })
+
+  it.each([
+    ['Cmd+Enter', false, 'tide tables'],
+    ['Cmd+Shift+Enter', true, 'https://www.google.com/search?q=tide%20tables']
+  ])('%s in the address field leaves the tab on its page', async (_keys, shiftKey, input) => {
+    const open = vi.fn()
+    const page = await openApp(site)
+    Object.assign(window.snowy, { open })
+    await page.act(() => propsOf(addressInput(page.container)).onChange(event({ target: { value: 'tide tables' } })))
+    await page.act(() => propsOf(addressInput(page.container)).onKeyDown(event({ key: 'Enter', metaKey: true, shiftKey })))
+    expect(open.mock.calls).toEqual([[input, 'personal', 'g2', false]])
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a click', 'onClick', {}, [false]],
+    ['Cmd+click', 'onClick', { metaKey: true }, [true]],
+    ['Cmd+Shift+click', 'onClick', { metaKey: true, shiftKey: true }, [false]],
+    ['a middle click', 'onAuxClick', { button: 1 }, [true]],
+    ['a right click', 'onAuxClick', { button: 2 }, []]
+  ])('on the new tab button, %s asks for the tab behind or not', async (_how, handler, init, behind) => {
+    const open = vi.fn()
+    const page = await openApp(appState({}))
+    Object.assign(window.snowy, { open })
+    await page.act(() => propsOf(labelled(page.container, 'New tab in Personal'))[handler](pointer(init)))
+    expect(open.mock.calls.map((call) => call[4])).toEqual(behind)
+  })
+
+  it('Cmd+click on a bookmark asks for the tab behind', async () => {
+    const open = vi.fn()
+    const page = await openApp(appState({}))
+    const bookmarks = [{ title: 'Docs', url: 'https://docs.example/', folder: [] }]
+    Object.assign(window.snowy, { open, bookmarksList: async () => bookmarks, onBookmarks: () => () => undefined })
+    await page.act(() => propsOf(labelled(page.container, 'Bookmarks')).onClick(event()))
+    await page.act(() => propsOf(byText(page.container, 'button', 'Docs')).onClick(pointer({ metaKey: true })))
+    expect(open.mock.calls).toEqual([['https://docs.example/', 'personal', 'personal-main', false, true]])
+  })
 })
 
 it('keeps a half-typed answer while the user looks at a tab', async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BookmarkIcon, ChevronDown, ChevronRight, Download, Globe, HistoryIcon, Pencil, Search, Trash2 } from 'lucide-react'
 import { keyOf, searchBookmarks, type Bookmark } from '../shared/bookmarks'
+import { behindClicks } from './behind'
 import './bookmarks.css'
 import { composing } from './ime'
 
@@ -28,7 +29,7 @@ type Where = { profileId: string; groupId: string }
 
 /** What a row needs from the panel. `editing` is the key of the bookmark whose form is open. */
 type RowActions = {
-  open: (bookmark: Bookmark) => void
+  open: (bookmark: Bookmark, behind: boolean) => void
   editing: string | null
   edit: (key: string | null) => void
 }
@@ -48,7 +49,7 @@ export default function BookmarksPanel({ where, onHistory }: { where: Where; onH
   }, [])
 
   const actions: RowActions = {
-    open: (bookmark) => window.snowy.open(bookmark.url, where.profileId, where.groupId, false),
+    open: (bookmark, behind) => window.snowy.open(bookmark.url, where.profileId, where.groupId, false, behind),
     editing,
     edit: setEditing
   }
@@ -141,7 +142,7 @@ function Row({ bookmark, actions, depth }: { bookmark: Bookmark; actions: RowAct
   if (actions.editing === key) return <EditForm bookmark={bookmark} onDone={() => actions.edit(null)} />
   return (
     <div className="bookmark-row">
-      <button className="bookmark" style={{ paddingLeft: 6 + depth * 12 }} title={bookmark.url} onClick={() => actions.open(bookmark)}>
+      <button className="bookmark" style={{ paddingLeft: 6 + depth * 12 }} title={bookmark.url} {...behindClicks((behind) => actions.open(bookmark, behind))}>
         <Globe size={14} />
         <span className="title">{bookmark.title}</span>
       </button>

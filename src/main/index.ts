@@ -436,7 +436,17 @@ function historyMenu(id: string, back: boolean): void {
   if (!past) return
   const items = historyChoices(past.entries, past.index, back)
   if (items.length === 0) return
-  Menu.buildFromTemplate(items.map(({ index, label }) => ({ label, click: () => goToEntry(id, index) }))).popup({ window: win })
+  const pick = (index: number) => {
+    goToEntry(id, index)
+    focusFront(id)
+  }
+  Menu.buildFromTemplate(items.map(({ index, label }) => ({ label, click: () => pick(index) }))).popup({ window: win })
+}
+
+/** A tab made behind takes no focus on a navigation, so a toolbar control gives its page the keyboard. */
+function focusFront(id: string): void {
+  const wc = views.get(id)?.webContents
+  if (wc && wc === frontPage()) wc.focus()
 }
 
 /** The page on screen, or null when there is none or it did not load. */
@@ -752,12 +762,13 @@ function recordInPage(id: string, wc: WebContents, raw: string): void {
  * An agent tab keeps running in the background, so its throttling is off. It also takes no focus
  * on a navigation and opens no dialog over the window.
  */
-const pagePreferences = ({ profileId, owner }: Pick<Tab, 'profileId' | 'owner'>): WebPreferences => ({
+const pagePreferences = ({ profileId, owner }: Pick<Tab, 'profileId' | 'owner'>, behind = false): WebPreferences => ({
   partition: `persist:${profileId}`,
   sandbox: true,
   contextIsolation: true,
   backgroundThrottling: owner === null,
-  focusOnNavigation: owner === null,
+  // A tab made behind must not take the keyboard when its page arrives.
+  focusOnNavigation: owner === null && !behind,
   disableDialogs: owner !== null,
   // Electron would take the window to full screen itself. See PageFullScreen.
   disableHtmlFullscreenWindowResize: true,
@@ -771,18 +782,19 @@ const formLoad = ({ contentType, boundary, data }: PostBody): LoadURLOptions => 
   extraHeaders: `content-type: ${contentType}${boundary ? `; boundary=${boundary}` : ''}`
 })
 
-/** `fresh` asks the server again when the tab wakes from sleep. `popup` is for a tab that a page opened. */
-function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView | undefined {
+/** `fresh` asks the server again when the tab wakes from sleep. `popup` is for a tab that a page opened, `behind` for one made behind. */
+function ensureView(id: string, fresh = false, popup?: Popup, behind = false): WebContentsView | undefined {
   const existing = views.get(id)
   if (existing) return existing
   const tab = store.get(id)
   if (!tab) return undefined
   const again = tab.sleeping ? historyUrl(tab.url) : null
   if (again !== null) reloading.set(id, again)
-  const startPage = tab.owner === null && !popup && !asleep.has(id) && sameUrl(tab.url, NEW_TAB_URL)
+  // The spare was made to take the keyboard, so a tab made behind loads its own.
+  const startPage = tab.owner === null && !popup && !behind && !asleep.has(id) && sameUrl(tab.url, NEW_TAB_URL)
   const ready = startPage ? spare.take(tab.profileId) : null
   const view =
-    ready?.view ?? new WebContentsView(popup?.page ? { webContents: popup.page } : { webPreferences: pagePreferences(tab) })
+    ready?.view ?? new WebContentsView(popup?.page ? { webContents: popup.page } : { webPreferences: pagePreferences(tab, behind) })
   const wc = view.webContents
   wc.setAudioMuted(tab.muted)
   wc.on('audio-state-changed', ({ audible }) => {
@@ -902,12 +914,15 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   wc.on('page-favicon-updated', (_e, icons) => {
     if (store.update(id, { favicon: icons[0] ?? null })) emit()
   })
-  wc.setWindowOpenHandler(({ url, postBody, referrer }) => {
+  wc.setWindowOpenHandler(({ url, postBody, referrer, disposition }) => {
     const current = store.get(id)
     // A popup from an agent tab is dropped, so an agent never opens a tab in front of the user.
     if (!current || current.owner !== null) return { action: 'deny' }
     // Only an agent can click in a shared tab that is not on screen, so its popup stays behind.
-    const front = id === store.activeId && !covered()
+    const watched = id === store.activeId && !covered()
+    // Cmd+click and a middle click ask for a new tab, and to stay on this page.
+    const behind = disposition === 'background-tab'
+    const front = watched && !behind
     // The opener fills these pages itself, or sends a form to them, so the tab must get the real page.
     // An address that Chromium refuses comes as about:blank#blocked.
     if (/^(about:blank$|blob:)/i.test(url) || (canLoadAgain(url) && postBody)) {
@@ -915,12 +930,12 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
       return {
         action: 'allow',
         outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences: pagePreferences(current) },
+        overrideBrowserWindowOptions: { webPreferences: pagePreferences(current, !front) },
         createWindow: (options) =>
           openPopup(current, url, front, { page: (options as { webContents?: WebContents }).webContents, load })
       }
     }
-    if (front && /^(mailto|tel|sms|facetime):/i.test(url)) {
+    if (watched && /^(mailto|tel|sms|facetime):/i.test(url)) {
       permissions
         .get(wc.session)
         ?.mayOpenApp(wc.getURL(), url)
@@ -930,14 +945,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     const target = canLoadAgain(url) ? toUrl(url) : null
     if (!target) return { action: 'deny' }
     if (front) openTab(target, current.profileId, current.groupId, true)
-    else {
-      const tab = store.open(target, current.profileId, current.groupId, true, { activate: false })
-      if (tab) {
-        ensureView(tab.id)
-        lastActive.set(tab.id, Date.now())
-        emit()
-      }
-    }
+    else openBehind(target, current.profileId, current.groupId, { reuse: !behind, opener: id })
     return { action: 'deny' }
   })
   // window.close() in the page destroys it and leaves a dead view, so the tab closes like any other.
@@ -978,8 +986,8 @@ type Popup = { page: WebContents | undefined; load: LoadURLOptions }
 
 /** Opens a pop-up as a tab next to its opener. With `front` false it stays behind the page the user reads. */
 function openPopup(opener: Tab, url: string, front: boolean, popup: Popup): WebContents {
-  const tab = store.open(url, opener.profileId, opener.groupId, false, { activate: front })
-  const view = tab && ensureView(tab.id, false, popup)
+  const tab = store.open(url, opener.profileId, opener.groupId, false, { activate: front, opener: front ? undefined : opener.id })
+  const view = tab && ensureView(tab.id, false, popup, !front)
   if (!view) throw new Error('No space for the pop-up')
   lastActive.set(tab.id, Date.now())
   if (front) showActive()
@@ -1057,6 +1065,15 @@ function refresh(focus = true): void {
 
 function openTab(url: string, profileId: string, groupId: string, reuse: boolean): void {
   if (store.open(url, profileId, groupId, reuse)) showActive()
+}
+
+/** Loads a tab and leaves the user where they are. A new one goes next to `opener`, or last. */
+function openBehind(url: string, profileId: string, groupId: string, { reuse = false, opener }: { reuse?: boolean; opener?: string } = {}): void {
+  const tab = store.open(url, profileId, groupId, reuse, { activate: false, opener })
+  if (!tab) return
+  ensureView(tab.id, false, undefined, true)
+  lastActive.set(tab.id, Date.now())
+  emit()
 }
 
 function closeTab(id: string, keep = true, focus = true): void {
@@ -1273,20 +1290,21 @@ async function loadRoots(): Promise<void> {
 
 const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
 
-/** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front. */
-function openMention(mention: Mention): void {
+/** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front, unless all stay `behind`. */
+function openMention(mention: Mention, behind: boolean): void {
   const group = `${mention.profile}-main`
   const urls = [mention.url, ...mention.links.map((link) => link.url)]
   const tabs = urls.flatMap((url, index) => {
-    const tab = store.open(url, mention.profile, group, true, { activate: index === 0 })
+    const tab = store.open(url, mention.profile, group, !behind, { activate: !behind && index === 0 })
     return tab ? [tab] : []
   })
   // Load every tab now, so the sidebar shows titles. The sleep timer counts from here.
   for (const tab of tabs) {
-    ensureView(tab.id)
+    ensureView(tab.id, false, undefined, behind)
     lastActive.set(tab.id, Date.now())
   }
-  showActive()
+  if (behind) emit()
+  else showActive()
 }
 
 const openFileTab = (path: string): void => openUrlTab(pathToFileURL(path).href)
@@ -1350,7 +1368,7 @@ function runPaletteAction(action: PaletteAction): void {
   else if (action.name === 'reopen-tab') reopen(store.activeProfileId(), 1)
   else if (action.name === 'open-last') {
     const [last] = openableMentions()
-    if (last) openMention(last)
+    if (last) openMention(last, false)
   } else if (action.name === 'home') {
     homeOpen = true
     devicesOpen = false
@@ -1870,9 +1888,9 @@ function wireIpc(): void {
     finder.end()
     frontPage()?.focus()
   })
-  onChrome('mention-open', (id) => {
+  onChrome('mention-open', (id, behind) => {
     const mention = openableMentions().find((m) => m.id === id)
-    if (mention) openMention(mention)
+    if (mention) openMention(mention, behind === true)
   })
   ipcMain.handle('activity', (e) => (fromChrome(e) ? (agentServer?.activity(50) ?? []) : []))
   onChrome('activity-save', saveActivity)
@@ -1890,10 +1908,12 @@ function wireIpc(): void {
   onChrome('agent-add-space', (client, profileId) => {
     if (isStr(client) && isStr(profileId)) agentServer?.addProfile(client, profileId)
   })
-  onChrome('open', (input, profileId, groupId, reuse) => {
+  onChrome('open', (input, profileId, groupId, reuse, behind) => {
     if (!isStr(input) || !isStr(profileId) || !isStr(groupId)) return
     const url = toUrl(input)
-    if (url) openTab(url, profileId, groupId, reuse === true)
+    if (!url) return
+    if (behind === true) openBehind(url, profileId, groupId)
+    else openTab(url, profileId, groupId, reuse === true)
   })
   onChrome('activate', (id) => {
     if (isStr(id) && store.activate(id)) showActive()
@@ -1930,16 +1950,18 @@ function wireIpc(): void {
     showActive()
   })
   const page = (id: unknown) => (isStr(id) ? views.get(id)?.webContents : undefined)
-  onChrome('back', (id) => {
-    if (isStr(id)) step(id, -1)
-  })
-  onChrome('forward', (id) => {
-    if (isStr(id)) step(id, 1)
-  })
+  const onPageButton = (channel: string, act: (id: string) => void) =>
+    onChrome(channel, (id) => {
+      if (!isStr(id)) return
+      act(id)
+      focusFront(id)
+    })
+  onPageButton('back', (id) => step(id, -1))
+  onPageButton('forward', (id) => step(id, 1))
+  onPageButton('reload', (id) => page(id)?.reload())
   onChrome('history-menu', (id, back) => {
     if (isStr(id) && typeof back === 'boolean') historyMenu(id, back)
   })
-  onChrome('reload', (id) => page(id)?.reload())
   onChrome('stop', (id) => page(id)?.stop())
 }
 

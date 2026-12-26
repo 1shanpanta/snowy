@@ -51,10 +51,20 @@ describe('HistoryPanel', () => {
   it('opens a page in the group in front, and removes one from its space', async () => {
     visits = [visit(1)]
     const page = await panel()
-    await page.act(() => propsOf(rows(page.container)[0]!).onClick(event()))
-    expect(open).toHaveBeenCalledWith('https://www.a.com/1', 'personal', 'personal-main', false)
+    await page.act(() => propsOf(rows(page.container)[0]!).onClick(event({ metaKey: false, shiftKey: false })))
+    expect(open).toHaveBeenCalledWith('https://www.a.com/1', 'personal', 'personal-main', false, false)
     await page.act(() => propsOf(byClass(page.container, 'delete')[0]!).onClick(event()))
     expect(historyRemove).toHaveBeenCalledWith('personal', 'https://www.a.com/1')
+  })
+
+  it.each([
+    ['Cmd+click', 'onClick', { metaKey: true }],
+    ['a middle click', 'onAuxClick', { button: 1 }]
+  ])('opens a page behind on %s', async (_how, handler, init) => {
+    visits = [visit(1)]
+    const page = await panel()
+    await page.act(() => propsOf(rows(page.container)[0]!)[handler](event(init)))
+    expect(open.mock.calls).toEqual([['https://www.a.com/1', 'personal', 'personal-main', false, true]])
   })
 
   it('reads again when the history changes', async () => {

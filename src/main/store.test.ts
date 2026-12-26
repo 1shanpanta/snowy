@@ -28,6 +28,28 @@ describe('open', () => {
     store.open('https://a.com', 'work', 'work-main', false)
     expect(store.snapshot().tabs).toHaveLength(2)
   })
+  it('puts a tab behind its opener and the ones it opened before, not at the end', () => {
+    const open = (url: string, opener?: string) => store.open(url, 'work', 'work-main', false, { activate: false, opener })!
+    const first = open('https://a.com')
+    open('https://b.com')
+    open('https://c.com', first.id)
+    open('https://d.com', first.id)
+    expect(store.snapshot().tabs.map((tab) => tab.url)).toEqual(['https://a.com', 'https://c.com', 'https://d.com', 'https://b.com'])
+  })
+  it('keeps what an opened tab opened with it, also after that tab closes', () => {
+    const open = (url: string, opener?: string) => store.open(url, 'work', 'work-main', false, { activate: false, opener })!
+    const order = () => store.snapshot().tabs.map((tab) => tab.url.at(-5)).join('')
+    const a = open('https://a.com')
+    open('https://z.com')
+    const c = open('https://c.com', a.id)
+    open('https://d.com', a.id)
+    open('https://e.com', c.id)
+    open('https://f.com', a.id)
+    expect(order()).toBe('acedfz')
+    store.close(c.id)
+    open('https://g.com', a.id)
+    expect(order()).toBe('aedfgz')
+  })
   it('falls back to the first group of the profile for an unknown group', () => {
     const tab = store.open('https://a.com', 'work', 'missing', false)
     expect(tab?.groupId).toBe('work-main')

@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type MouseEvent, type RefObject, type UIEvent } from 'react'
 import { Globe, Search, Trash2, X } from 'lucide-react'
 import type { HistoryPage, Visit } from '../shared/history'
+import { behindClicks } from './behind'
 import './history.css'
 
 /** How many rows one scroll to the end adds. */
@@ -142,7 +143,11 @@ function HistoryRow({ visit, groupId, search }: { visit: Visit; groupId: string;
   }
   return (
     <div className="history-row">
-      <button className="history-page" title={`${name}\n${visit.url}`} onClick={() => window.snowy.open(visit.url, visit.profileId, groupId, false)}>
+      <button
+        className="history-page"
+        title={`${name}\n${visit.url}`}
+        {...behindClicks((behind) => window.snowy.open(visit.url, visit.profileId, groupId, false, behind))}
+      >
         <Globe size={14} />
         <span className="title">{name}</span>
         <span className="site">{siteOf(visit.url)}</span>
