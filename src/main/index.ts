@@ -653,7 +653,8 @@ function layout(): void {
     // Only on screen, so a screenshot of an agent tab behind keeps its corners.
     view.setBorderRadius(front && !full ? PAGE_RADIUS : 0)
   }
-  linkStatus.keep(frontPage(), shown)
+  const front = frontPage()
+  linkStatus.keep(pageFullScreen.holds(front) ? undefined : front, shown)
   placeOverlay()
   signIn.check()
 }
@@ -857,8 +858,8 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
   wc.on('focus', () => {
     if (id === store.activeId && !covered()) suggestions.dismiss()
   })
-  // An agent's own tab never shows its links, also while the user watches it.
-  linkStatus.watch(wc, () => store.get(id)?.owner === null && wc === frontPage())
+  // An agent's own tab never shows its links, also while the user watches it. A video alone on the screen shows none.
+  linkStatus.watch(wc, () => store.get(id)?.owner === null && wc === frontPage() && !pageFullScreen.holds(wc))
   const failed = (code: string, url: string, crashed: boolean) => {
     frozen.forget(wc)
     problems.set(id, { id: ++lastProblem, code, url: withoutLogin(url), crashed })

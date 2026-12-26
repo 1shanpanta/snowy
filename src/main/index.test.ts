@@ -2853,6 +2853,17 @@ describe('the address of a link under the mouse', () => {
     expect(box()).toBeUndefined()
   })
 
+  it('goes when a video fills the screen, and stays away, also in a window already in full screen', async () => {
+    const page = await pointing()
+    // The window raises no event then, so nothing else hides the box.
+    main().fullScreen = true
+    page.emit('enter-html-full-screen')
+    expect(box().isVisible()).toBe(false)
+    hover(page)
+    vi.advanceTimersByTime(1000)
+    expect(box().isVisible()).toBe(false)
+  })
+
   it('stays from one link to the next, and hides soon after the last', async () => {
     const page = await pointing()
     hover(page, '')
