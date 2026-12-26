@@ -1874,6 +1874,40 @@ describe('a page that does not respond', () => {
     expect(page.reloads).toBe(0)
   })
 
+  describe.each([
+    ['another page', (page: any) => page.emit('did-navigate', {}, 'https://c.com/', 200)],
+    ['a failed load', (page: any) => page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://c.com/', true)]
+  ])('after a move to %s', (_name, move) => {
+    async function moved() {
+      const { page } = await shown()
+      page.emit('unresponsive')
+      ipc('page-wait', 'a')
+      move(page)
+      return page
+    }
+
+    it('asks nothing about the old page', async () => {
+      await moved()
+      await later(30_000)
+      expect(state().problem?.hung).toBeUndefined()
+    })
+
+    it('reloads without ending the process', async () => {
+      const page = await moved()
+      ipc('reload', 'a')
+      expect([page.crashes, page.reloads]).toEqual([0, 1])
+    })
+  })
+
+  it('asks when the next page hangs', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('page-wait', 'a')
+    page.emit('did-navigate', {}, 'https://c.com/', 200)
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ hung: true })
+  })
+
   it('keeps the screen of a failed load', async () => {
     const { page } = await shown()
     page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)

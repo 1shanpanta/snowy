@@ -632,7 +632,8 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   wc.on('page-title-updated', (_e, title, explicitSet) => named(title, explicitSet))
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
   const failed = (code: string, url: string, crashed: boolean) => {
-    problems.set(id, { id: ++lastProblem, code, url, crashed })
+    frozen.forget(wc)
+    problems.set(id,{ id: ++lastProblem, code, url, crashed })
     layout()
     emit()
   }
@@ -661,6 +662,7 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   })
   const arrived = (url: string, httpResponseCode: number) => {
     loaded.add(wc)
+    frozen.forget(wc)
     if (problems.delete(id)) {
       layout()
       emit()

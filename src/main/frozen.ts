@@ -54,7 +54,8 @@ export class FrozenPages {
     return true
   }
 
-  private forget(wc: WebContents): Frozen | undefined {
+  /** For a tab that moved on: what was known about the page before, and its timer, no longer count. */
+  forget(wc: WebContents): Frozen | undefined {
     const page = this.frozen.get(wc)
     clearTimeout(page?.again)
     this.frozen.delete(wc)
