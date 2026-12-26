@@ -35,6 +35,7 @@
 | `history-view.ts` | Gives the History view its pages, and removes one page or a time range. |
 | `unsaved.ts` | Asks a page before its tab closes, with a limit for one that hangs. |
 | `zoom.ts` | The zoom steps of a page, and its level in percent. |
+| `frozen.ts` | The pages that do not respond: the question, Wait, and a reload with a new process. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
@@ -105,7 +106,7 @@
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
 | `VideoViewer.tsx` | The video review page. |
-| `ErrorPage.tsx` | Says why a page did not load or crashed, with Try again. |
+| `ErrorPage.tsx` | Says why a page did not load or crashed, with Try again. For a page that does not respond it has Wait, Reload and Close Tab. |
 | `FindBar.tsx` | The find bar, in the place of the address field. |
 | `HistoryButton.tsx` | Back and Forward, with the history menu on a right-click or a long press. |
 | `SiteButton.tsx` | The lock or warning at the left end of the address field. |
