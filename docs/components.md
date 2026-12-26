@@ -33,6 +33,7 @@
 | `page-fullscreen.ts` | A page in full screen: takes the window with it, and puts the window back. |
 | `page-bookmark.ts` | The star in the address field and Cmd+D. A removed bookmark goes back to its folder on the next press. |
 | `history-view.ts` | Gives the History view its pages, and removes one page or a time range. |
+| `unsaved.ts` | Asks a page before its tab closes, with a limit for one that hangs. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
