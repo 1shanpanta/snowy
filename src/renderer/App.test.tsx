@@ -632,6 +632,73 @@ describe('the site button', () => {
   })
 })
 
+describe('pinned tabs', () => {
+  const pins = [
+    tab({ id: 'p1', title: 'Mail', pinned: true, favicon: 'https://mail.example/i.png', sleeping: true }),
+    tab({ id: 'p2', title: '', url: 'https://docs.example/', pinned: true, audible: true })
+  ]
+  const open = () => openApp(appState({ tabs: [...pins, tab({ id: 't1', title: 'Loose' })] }))
+  const buttons = (root: FakeNode) => byClass(root, 'pin')
+
+  it('stand as named icons above the groups, and not in the list', async () => {
+    const page = await open()
+    expect(buttons(page.container).map((node) => [node.getAttribute('aria-label'), node.getAttribute('title')])).toEqual([
+      ['Mail', 'Mail'],
+      ['https://docs.example/', 'https://docs.example/']
+    ])
+    expect(byClass(page.container, 'tab').map((node) => node.textContent)).toEqual(['Loose'])
+    const tree = byClass(page.container, 'tree')[0]!
+    const order = findAll(tree, (n) => ['pins', 'group'].includes(n.getAttribute('class') ?? ''))
+    expect(order.map((node) => node.getAttribute('class'))).toEqual(['pins', 'group'])
+  })
+
+  it('leave no heading over a group that holds only them, but Main keeps its own', async () => {
+    const groups = ['main', 'done', 'new'].map((id) => ({ id: `personal-${id}`, profileId: 'personal', name: id }))
+    const tabs = ['personal-main', 'personal-done'].map((groupId) => tab({ id: groupId, groupId, pinned: true }))
+    const page = await openApp(appState({ groups, tabs }))
+    expect(byClass(page.container, 'group-name').map((node) => node.textContent)).toEqual(['main', 'new'])
+  })
+
+  it('keep the icon of a sleeping tab, and fall back to the globe when it does not load', async () => {
+    const page = await open()
+    const images = () => findAll(buttons(page.container)[0]!, (n) => n.nodeName === 'IMG')
+    expect(images()).toHaveLength(1)
+    await page.act(() => propsOf(images()[0]!).onError(event()))
+    expect(images()).toHaveLength(0)
+    expect(findAll(buttons(page.container)[0]!, (n) => n.nodeName === 'SVG')).toHaveLength(1)
+  })
+
+  it('activate on click, open the tab menu on right-click, and mute from the corner', async () => {
+    const page = await open()
+    const [activate, tabMenu, setTabMuted] = [vi.fn(), vi.fn(), vi.fn()]
+    Object.assign(window.snowy, { activate, tabMenu, setTabMuted })
+    await page.act(() => propsOf(buttons(page.container)[0]!).onClick(event()))
+    await page.act(() => propsOf(buttons(page.container)[1]!).onContextMenu(event()))
+    await page.act(() => propsOf(byClass(page.container, 'pin-sound')[0]!).onClick(event()))
+    expect([activate.mock.calls, tabMenu.mock.calls, setTabMuted.mock.calls]).toEqual([[['p1']], [['p2']], [['p2', true]]])
+  })
+
+  it('drag left or right of another icon', async () => {
+    const page = await open()
+    const slot = (n: number) => byClass(page.container, 'pin-slot')[n]!
+    const drag = (x: number) =>
+      event({
+        clientX: x,
+        currentTarget: { getBoundingClientRect: () => ({ left: 100, width: 40, top: 0, height: 34 }) },
+        dataTransfer: { setData: vi.fn() }
+      })
+    await page.act(() => propsOf(slot(1)).onDragStart(drag(0)))
+    await page.act(() => propsOf(slot(0)).onDragOver(drag(105)))
+    expect(propsOf(slot(0)).className).toBe('pin-slot above')
+    await page.act(() => propsOf(slot(0)).onDrop(drag(105)))
+    expect(moveTab).toHaveBeenLastCalledWith('p2', 'p1')
+    await page.act(() => propsOf(slot(0)).onDragStart(drag(0)))
+    await page.act(() => propsOf(slot(1)).onDragOver(drag(135)))
+    await page.act(() => propsOf(slot(1)).onDrop(drag(135)))
+    expect(moveTab).toHaveBeenLastCalledWith('p1', null)
+  })
+})
+
 describe('dragging a tab', () => {
   const groups = [
     { id: 'personal-main', profileId: 'personal', name: 'Main' },

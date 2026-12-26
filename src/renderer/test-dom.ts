@@ -8,7 +8,7 @@ import type { AppState, Tab } from '../shared/types'
 
 export const tab = (patch: Partial<Tab> = {}): Tab => ({
   id: 't1', profileId: 'personal', groupId: 'personal-main', url: 'https://example.com/', title: 'Tab', favicon: null,
-  sleeping: false, loading: false, owner: null, audible: false, muted: false, source: null, ...patch
+  sleeping: false, loading: false, pinned: false, owner: null, audible: false, muted: false, source: null, ...patch
 })
 
 /** One space with one tab in front, and nothing else going on. */

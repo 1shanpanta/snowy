@@ -25,6 +25,8 @@ export type Tab = {
   sleeping: boolean
   /** The page of the tab loads now. Never saved. */
   loading: boolean
+  /** The tab stands in the icon row of its space. Never true for an agent's tab. */
+  pinned: boolean
   /** Name of the agent that opened the tab, or null for a tab the user opened. */
   owner: string | null
   /** The page makes sound now. Set by main from the page's audio state. */
@@ -169,7 +171,7 @@ export type SnowyApi = {
   siteMenu(x: number, y: number): void
   /** Gives a page that does not answer more time. */
   waitForPage(tabId: string): void
-  /** Puts a tab before another one of its group, or last when `beforeId` is null. */
+  /** Puts a tab before another one of its group (a pinned tab: of its row), or last when `beforeId` is null. */
   moveTab(tabId: string, beforeId: string | null): void
   setTabMuted(tabId: string, muted: boolean): void
   /** Lets agents connect again after the user stopped them. */
