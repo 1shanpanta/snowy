@@ -1836,6 +1836,28 @@ describe('closing a tab with unsaved work', () => {
       expect(silent.destroyed).toBe(false)
     })
   })
+
+  describe('by the red window button', () => {
+    it('asks, and Cancel keeps the window', async () => {
+      await open(B)
+      fake.response = 0
+      main().close()
+      await settle()
+      expect(fake.boxes).toMatchObject([{ message: 'Quit with unsaved changes?' }])
+      expect(main().destroyed).toBe(false)
+      fake.response = 1
+      main().close()
+      await settle()
+      expect(main().destroyed).toBe(true)
+    })
+
+    it('asks nothing at a logout', async () => {
+      await open(B)
+      fake.app.quit()
+      expect(fake.boxes).toEqual([])
+      expect(main().destroyed).toBe(true)
+    })
+  })
 })
 
 describe('the activity log', () => {

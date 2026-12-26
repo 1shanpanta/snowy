@@ -1687,7 +1687,7 @@ const workingAgents = (): string[] =>
 
 let askingToQuit = false
 
-/** Cmd+Q. Only the menu asks, so a logout or a kill signal never waits for an answer. */
+/** Cmd+Q and the red window button. Only they ask, so a logout or a kill signal never waits for an answer. */
 async function quitFromMenu(): Promise<void> {
   if (askingToQuit) return
   askingToQuit = true
@@ -1942,9 +1942,12 @@ function createWindow(): void {
   })
   win.contentView.on('bounds-changed', layout)
   win.on('close', (event) => {
-    if (quitting || !agentInUse()) return
+    // A quit, a logout and a kill signal go through before-quit first, so they never wait here.
+    if (quitting) return
     event.preventDefault()
-    hideWindow()
+    if (agentInUse()) return hideWindow()
+    // The window is all of snowy, so closing it asks what Cmd+Q asks.
+    void quitFromMenu()
   })
   // An open card or the hidden recording window would keep snowy running after its window is gone.
   // before-quit saves a recording first.
