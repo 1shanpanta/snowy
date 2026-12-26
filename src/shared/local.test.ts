@@ -11,6 +11,7 @@ const tab = (groupId: string, url: string, source: Tab['source'] = shop): Tab =>
   title: '',
   favicon: null,
   sleeping: false,
+  pinned: false,
   owner: null,
   audible: false,
   muted: false,
@@ -24,6 +25,12 @@ describe('groupServers', () => {
       { port: 3000, source: shop },
       { port: 4000, source: shop }
     ])
+  })
+
+  it('counts no port of a pinned tab, and none that a pinned tab shows', () => {
+    const pinned = { ...tab('a', 'http://localhost:3000/'), pinned: true }
+    const tabs = [pinned, tab('a', 'http://localhost:3000/cart'), tab('a', 'http://localhost:4000/')]
+    expect(groupServers(tabs, 'a')).toEqual([{ port: 4000, source: shop }])
   })
 
   it('leaves out a port that a tab of another group shows, under any loopback name', () => {

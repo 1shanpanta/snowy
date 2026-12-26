@@ -2,7 +2,7 @@ import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import type { Group, Tab } from '../shared/types'
 
 /** The part of a tab that survives a restart. Agent tabs are never saved. */
-export type SavedTab = Pick<Tab, 'id' | 'profileId' | 'groupId' | 'url' | 'title' | 'favicon'>
+export type SavedTab = Pick<Tab, 'id' | 'profileId' | 'groupId' | 'url' | 'title' | 'favicon'> & { pinned?: true }
 
 export type SavedState = { groups: Group[]; tabs: SavedTab[]; activeTabId: string | null }
 
@@ -50,7 +50,8 @@ export function parseTabs(root: Record<string, unknown>): SavedState {
     tabIds.add(t['id'])
     const title = typeof t['title'] === 'string' ? t['title'].slice(0, MAX_TITLE) : ''
     const favicon = typeof t['favicon'] === 'string' && /^https?:\/\//i.test(t['favicon']) ? t['favicon'] : null
-    tabs.push({ id: t['id'], profileId: t['profileId'], groupId: t['groupId'], url: t['url'], title, favicon })
+    const pinned = t['pinned'] === true && { pinned: true as const }
+    tabs.push({ id: t['id'], profileId: t['profileId'], groupId: t['groupId'], url: t['url'], title, favicon, ...pinned })
   }
 
   const active = root['activeTabId']

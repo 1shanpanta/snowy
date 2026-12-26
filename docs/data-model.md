@@ -25,6 +25,7 @@ erDiagram
     string url
     string title
     bool sleeping
+    bool pinned
     string owner
   }
 ```
@@ -33,12 +34,15 @@ erDiagram
 | --- | --- |
 | `Profile` (a space) | `id`, `name` |
 | `Group` | `id`, `profileId`, `name` |
-| `Tab` | `id`, `profileId`, `groupId`, `url`, `title`, `favicon`, `sleeping`, `owner`, `audible`, `muted`, `source` |
+| `Tab` | `id`, `profileId`, `groupId`, `url`, `title`, `favicon`, `sleeping`, `pinned`, `owner`, `audible`, `muted`, `source` |
 
 - `owner` is the name of the agent that opened the tab. It is `null` for a tab the user opened.
 - `audible`, `muted` and `source` are not saved. An agent tab starts muted. `source` is the repo and branch of a localhost server, when snowy can find them.
 - Every space has a group named `Main`. Its id is `<space id>-main`. An agent tab goes in a group named `Agent: <client>`.
 - The user can drag a tab to another place in its group. `tabs.json` keeps the order. A tab cannot move to another group or space.
+- The user can pin a tab of their own, never an agent tab. The pinned tabs of a space stand as icons above its groups, and `tabs.json` keeps the pin. A pinned tab keeps its group, so Unpin puts it back at the top of that group.
+- Cmd+W does not close a pinned tab. It shows the unpinned tab of the user that was used last, or Home, and the pinned page stays loaded. To close a pinned tab, unpin it first. A page can still close itself with `window.close()`.
+- Close Group does not close pinned tabs. They move to `Main` when their group goes.
 - Close Group closes the tabs of a group. A group other than `Main` is removed with them. A tab reopened from it goes to `Main`. snowy asks first when the group has more than 5 tabs, because Reopen keeps only 5.
 - A space id is made from its name: lower case letters, digits and hyphens, at most 30 characters. A repeated name gets `-2`, `-3`.
 - A space name is one line and at most 40 characters.

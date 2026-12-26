@@ -78,6 +78,7 @@
 | File | Job |
 | --- | --- |
 | `App.tsx` | Sidebar, spaces, tabs, toolbar. |
+| `PinnedTab.tsx` | The icon button of a pinned tab, and the favicon that tab rows use too. |
 | `Home.tsx` | Agents, questions, the Review queue and recipe progress. |
 | `HomeTop.tsx` | The clock and the search field of Home. |
 | `Wallpaper.tsx`, `LookPanel.tsx` | The picture behind the window, and the sidebar view that picks it and the colors. |
@@ -124,8 +125,8 @@
 | Cmd+L | Go to the address field |
 | Cmd+[, Cmd+] | Back, forward |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next tab, previous tab of the space |
-| Cmd+1 to Cmd+8 | That tab of the space, from the top. Cmd+9 is the last one. |
-| Cmd+W | Close tab |
+| Cmd+1 to Cmd+8 | That tab of the space, pinned tabs first, then from the top. Cmd+9 is the last one. |
+| Cmd+W | Close tab. A pinned tab stays, and another tab shows. |
 | Cmd+Shift+T | Reopen closed tab |
 | Cmd+Shift+S | Send tab to agent |
 | Cmd+Shift+I | Point at an element and send it |

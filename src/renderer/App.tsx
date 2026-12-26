@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Folder,
   FolderSearch,
-  Globe,
   Hand,
   House,
   Layers,
@@ -41,6 +40,7 @@ import Home, { type Drafts } from './Home'
 import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
 import LookPanel from './LookPanel'
+import PinnedTab, { Favicon } from './PinnedTab'
 import RecordButton from './RecordButton'
 import { getSnapshot, subscribe } from './state'
 import Toast from './Toast'
@@ -160,6 +160,7 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
         {state.profiles.map((profile) => {
           const groups = state.groups.filter((g) => g.profileId === profile.id)
           const count = state.tabs.filter((t) => t.profileId === profile.id).length
+          const pins = state.tabs.filter((t) => t.profileId === profile.id && t.pinned)
           const closed = collapsed[profile.id] === true
           const Chevron = closed ? ChevronRight : ChevronDown
           return (
@@ -201,13 +202,18 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
                   <Plus size={14} />
                 </button>
               </div>
+              {!closed && pins.length > 0 && (
+                <div className="pins">
+                  <TabList pinned tabs={pins} activeId={state.activeTabId} />
+                </div>
+              )}
               {!closed &&
                 groups.map((group) => (
                   <div key={group.id} className="group">
                     <div className="group-name" onContextMenu={() => window.snowy.groupMenu(group.id)}>
                       {group.name}
                     </div>
-                    <TabList tabs={state.tabs.filter((t) => t.groupId === group.id)} activeId={state.activeTabId} />
+                    <TabList tabs={state.tabs.filter((t) => t.groupId === group.id && !t.pinned)} activeId={state.activeTabId} />
                   </div>
                 ))}
             </section>
@@ -267,8 +273,11 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
   )
 }
 
-/** The tabs of one group. Each list knows only its own drag, so a tab cannot land in another group or space. */
-function TabList({ tabs, activeId }: { tabs: Tab[]; activeId: string | null }) {
+/**
+ * The tabs of one group, or the pinned row of a space. Each list knows only its own drag, so a tab
+ * cannot land in another group or space. In the row, `below` means right of the icon.
+ */
+function TabList({ tabs, activeId, pinned = false }: { tabs: Tab[]; activeId: string | null; pinned?: boolean }) {
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ id: string; below: boolean } | null>(null)
   const end = () => {
@@ -278,7 +287,7 @@ function TabList({ tabs, activeId }: { tabs: Tab[]; activeId: string | null }) {
   return tabs.map((tab, index) => (
     <div
       key={tab.id}
-      className={`tab-slot${tab.id === dragged ? ' dragged' : ''}${drop?.id === tab.id ? (drop.below ? ' below' : ' above') : ''}`}
+      className={`${pinned ? 'pin-slot' : 'tab-slot'}${tab.id === dragged ? ' dragged' : ''}${drop?.id === tab.id ? (drop.below ? ' below' : ' above') : ''}`}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = 'move'
@@ -289,8 +298,8 @@ function TabList({ tabs, activeId }: { tabs: Tab[]; activeId: string | null }) {
       onDragOver={(e) => {
         if (!dragged) return
         e.preventDefault()
-        const { top, height } = e.currentTarget.getBoundingClientRect()
-        const below = e.clientY > top + height / 2
+        const { left, top, width, height } = e.currentTarget.getBoundingClientRect()
+        const below = pinned ? e.clientX > left + width / 2 : e.clientY > top + height / 2
         if (drop?.id !== tab.id || drop.below !== below) setDrop({ id: tab.id, below })
       }}
       onDragLeave={() => setDrop(null)}
@@ -301,13 +310,12 @@ function TabList({ tabs, activeId }: { tabs: Tab[]; activeId: string | null }) {
       }}
       onDragEnd={end}
     >
-      <TabRow tab={tab} active={tab.id === activeId} />
+      {pinned ? <PinnedTab tab={tab} active={tab.id === activeId} /> : <TabRow tab={tab} active={tab.id === activeId} />}
     </div>
   ))
 }
 
 function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
-  const [brokenIcon, setBrokenIcon] = useState<string | null>(null)
   const port = localPort(tab.url)
   const where = port === null ? null : localLabel(port, tab.source)
   return (
@@ -316,13 +324,7 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
       onClick={() => window.snowy.activate(tab.id)}
       onContextMenu={() => window.snowy.tabMenu(tab.id)}
     >
-      {tab.sleeping ? (
-        <Snowflake size={14} />
-      ) : tab.favicon && tab.favicon !== brokenIcon ? (
-        <img src={tab.favicon} alt="" width={14} height={14} draggable={false} onError={() => setBrokenIcon(tab.favicon)} />
-      ) : (
-        <Globe size={14} />
-      )}
+      {tab.sleeping ? <Snowflake size={14} /> : <Favicon tab={tab} size={14} />}
       <span className="title">{tab.title || tab.url}</span>
       {where && (
         <span className="where" title={where}>

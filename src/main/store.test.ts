@@ -299,6 +299,67 @@ describe('closeGroup', () => {
   })
 })
 
+describe('pin', () => {
+  const urls = () => store.snapshot().tabs.map((tab) => tab.url)
+  const open = (name: string, groupId = 'work-main', profileId = 'work') =>
+    store.open(`https://${name}.com/`, profileId, groupId, false)!.id
+
+  it('adds a tab at the end of the row, and puts an unpinned one first in its group', () => {
+    const [a, b] = [open('a'), open('b'), open('c')]
+    expect(store.pin(b, true)).toBe(true)
+    expect(store.pin(a, true)).toBe(true)
+    expect(store.snapshot().tabs.filter((tab) => tab.pinned).map((tab) => tab.id)).toEqual([b, a])
+    expect(store.pin(a, false)).toBe(true)
+    expect(urls()).toEqual(['https://a.com/', 'https://c.com/', 'https://b.com/'])
+  })
+
+  it('pins no agent tab and no tab that is gone, and changes nothing twice', () => {
+    const agent = store.open('https://x.com/', 'work', 'work-main', false, { owner: 'bot' })!.id
+    const mine = open('a')
+    store.pin(mine, true)
+    for (const [id, pinned] of [[agent, true], ['gone', true], [mine, true]] as const) expect(store.pin(id, pinned)).toBe(false)
+    expect(store.get(agent)?.pinned).toBe(false)
+  })
+
+  it('is saved and restored', () => {
+    const a = open('a')
+    open('b')
+    store.pin(a, true)
+    const fresh = new TabStore(profiles)
+    fresh.restore(store.saveState())
+    expect(fresh.snapshot().tabs.map((tab) => [tab.url, tab.pinned])).toEqual([
+      ['https://b.com/', false],
+      ['https://a.com/', true]
+    ])
+  })
+
+  it('goes to an unpinned neighbor when the tab in front closes', () => {
+    const [a, b, c] = [open('a'), open('b'), open('c')]
+    store.pin(c, true)
+    store.activate(b)
+    store.close(b)
+    expect(store.activeId).toBe(a)
+  })
+
+  it('stays through Close Group, and moves to Main when its group goes', () => {
+    const task = store.ensureGroup('work', 'Task')!
+    const [kept, gone] = [open('a', task.id), open('b', task.id)]
+    store.pin(kept, true)
+    expect(store.closeGroup(task.id)).toEqual([gone])
+    expect(store.get(kept)).toMatchObject({ groupId: 'work-main', pinned: true })
+  })
+
+  it('moves inside the row of its space, also across groups, and never into the list', () => {
+    const task = store.ensureGroup('work', 'Task')!
+    const [a, b, loose] = [open('a'), open('b', task.id), open('c')]
+    const other = open('d', 'personal-main', 'personal')
+    for (const id of [a, b, other]) store.pin(id, true)
+    expect(store.move(b, a)).toBe(true)
+    expect(urls().slice(-3)).toEqual(['https://b.com/', 'https://a.com/', 'https://d.com/'])
+    for (const [id, target] of [[a, loose], [loose, a], [a, other]] as const) expect(store.move(id, target)).toBe(false)
+  })
+})
+
 describe('move', () => {
   const urls = () => store.snapshot().tabs.map((tab) => tab.url)
   const open = (name: string, profileId = 'work', groupId = `${profileId}-main`) =>

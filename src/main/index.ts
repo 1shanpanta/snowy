@@ -884,7 +884,7 @@ async function closeGroup(id: string): Promise<void> {
   const servers = await stoppableServers(id)
   const { groups, tabs } = store.snapshot()
   const name = groups.find((group) => group.id === id)?.name
-  const count = tabs.filter((tab) => tab.groupId === id).length
+  const count = tabs.filter((tab) => tab.groupId === id && !tab.pinned).length
   const losesTabs = count > CLOSED_LIMIT
   let stop = false
   if (servers.length || losesTabs) {
@@ -960,7 +960,32 @@ function setDefaultBrowser(): void {
 function spaceTabs(): Tab[] {
   const { groups, tabs } = store.snapshot()
   const profileId = store.activeProfileId()
-  return groups.filter((group) => group.profileId === profileId).flatMap((group) => tabs.filter((tab) => tab.groupId === group.id))
+  return [
+    ...tabs.filter((tab) => tab.profileId === profileId && tab.pinned),
+    ...groups
+      .filter((group) => group.profileId === profileId)
+      .flatMap((group) => tabs.filter((tab) => tab.groupId === group.id && !tab.pinned))
+  ]
+}
+
+/**
+ * Cmd+W. A pinned tab does not close. The user goes to the unpinned tab of theirs that they used last,
+ * or to Home when the space has none. The pinned page stays loaded.
+ */
+function closeFromKeyboard(): void {
+  const tab = activeTab()
+  if (!tab) return
+  if (!tab.pinned) return closeTab(tab.id)
+  // Under Home or Devices the tab is not on screen, so there is nothing to leave.
+  if (covered()) return
+  const used = (other: Tab) => lastActive.get(other.id) ?? 0
+  const [next] = spaceTabs()
+    .filter((other) => !other.pinned && other.owner === null)
+    .sort((a, b) => used(b) - used(a))
+  if (next) return showTab(next)
+  homeOpen = true
+  refresh()
+  win.webContents.focus()
 }
 
 function showTab(tab: Tab | undefined): void {
@@ -1381,7 +1406,7 @@ function wireSpacesIpc(): void {
   })
 }
 
-/** Right-click on a tab: share it with an agent that has access to its profile, or take it back. */
+/** Right-click on a tab: pin it, share it with an agent that has access to its profile, or take it back. */
 function wireTabMenu(): void {
   onChrome('tab-menu', (id) => {
     const tab = isStr(id) ? store.get(id) : undefined
@@ -1396,6 +1421,13 @@ function wireTabMenu(): void {
         return { label: `${on ? 'Stop sharing' : 'Share'} with ${client}`, click: () => server.setShared(client, tab.id, !on) }
       })
     if (items.length === 0) items.push({ label: 'No agent has access to this profile', enabled: false })
+    if (tab.owner === null) {
+      const pin = !tab.pinned
+      items.unshift(
+        { label: pin ? 'Pin Tab' : 'Unpin Tab', click: () => void (store.pin(tab.id, pin) && emit()) },
+        { type: 'separator' }
+      )
+    }
     Menu.buildFromTemplate(items).popup({ window: win })
   })
 }
@@ -1652,11 +1684,7 @@ function buildMenu(): void {
           { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
           { label: 'Command Bar', accelerator: 'CmdOrCtrl+K', click: togglePalette },
           { label: 'Open Address', accelerator: 'CmdOrCtrl+L', click: focusAddress },
-          {
-            label: 'Close Tab',
-            accelerator: 'CmdOrCtrl+W',
-            click: () => store.activeId && closeTab(store.activeId)
-          },
+          { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: closeFromKeyboard },
           {
             label: 'Reopen Closed Tab',
             accelerator: 'CmdOrCtrl+Shift+T',
