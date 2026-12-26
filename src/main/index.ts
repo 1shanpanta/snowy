@@ -304,7 +304,7 @@ function onDownload(source: WebContents, url: string): void {
     return
   }
   // After this event, so the download still finds the tab that started it.
-  setImmediate(() => closeTab(id, false))
+  if (!tab.pinned) setImmediate(() => closeTab(id, false))
 }
 
 const downloads = new Downloads({
@@ -1161,8 +1161,12 @@ function closeTab(id: string, keep = true, focus = true): void {
   else emit()
 }
 
-/** A close by the user. A page with unsaved work can refuse it, see will-prevent-unload. An agent's tab cannot. */
+/**
+ * A close by the user. A page with unsaved work can refuse it, see will-prevent-unload. An agent's tab cannot.
+ * A pinned tab does not close.
+ */
 function closeByUser(id: string): void {
+  if (store.get(id)?.pinned) return leavePinned(id)
   if (closing.has(id)) return
   const wc = views.get(id)?.webContents
   // A sleeping, crashed or failed page has nothing to lose.
@@ -1267,7 +1271,7 @@ async function closeGroup(id: string): Promise<void> {
     if (response === cancelId) return
     stop = servers.length > 0 && response === 0
   }
-  const unsaved = await unsavedAmong(store.snapshot().tabs.filter((tab) => tab.groupId === id).map((tab) => tab.id))
+  const unsaved = await unsavedAmong(store.snapshot().tabs.filter((tab) => tab.groupId === id && !tab.pinned).map((tab) => tab.id))
   if (unsaved.length) {
     showTab(store.get(unsaved[0]!))
     const { response } = await dialog.showMessageBox(win, {
@@ -1344,15 +1348,12 @@ function spaceTabs(): Tab[] {
 }
 
 /**
- * Cmd+W. A pinned tab does not close. The user goes to the unpinned tab of theirs that they used last,
+ * A close of the pinned tab in front. The user goes to the unpinned tab of theirs that they used last,
  * or to Home when the space has none. The pinned page stays loaded.
  */
-function closeFromKeyboard(): void {
-  const tab = activeTab()
-  if (!tab) return
-  if (!tab.pinned) return closeByUser(tab.id)
-  // Under Home or Devices the tab is not on screen, so there is nothing to leave.
-  if (covered()) return
+function leavePinned(id: string): void {
+  // Behind another tab, Home or Devices it is not on screen, so there is nothing to leave.
+  if (id !== store.activeId || covered()) return
   const used = (other: Tab) => lastActive.get(other.id) ?? 0
   const [next] = spaceTabs()
     .filter((other) => !other.pinned && other.owner === null)
@@ -2255,7 +2256,11 @@ function buildMenu(): void {
           { label: 'Open File...', accelerator: 'CmdOrCtrl+O', click: () => void fileActions.openFiles() },
           { label: 'Command Bar', accelerator: 'CmdOrCtrl+K', click: togglePalette },
           { label: 'Open Address', accelerator: 'CmdOrCtrl+L', click: focusAddress },
-          { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: closeFromKeyboard },
+          {
+            label: 'Close Tab',
+            accelerator: 'CmdOrCtrl+W',
+            click: () => store.activeId && closeByUser(store.activeId)
+          },
           {
             label: 'Reopen Closed Tab',
             accelerator: 'CmdOrCtrl+Shift+T',

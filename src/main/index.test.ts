@@ -1510,6 +1510,58 @@ describe('pinned tabs', () => {
     expect([press('Tab 1'), press('Next Tab'), press('Next Tab'), press('Next Tab')]).toEqual(['c', 'a', 'b', 'c'])
   })
 
+  it.each([
+    ['Close in its menu', (id: string) => tabMenu(id).find((item: any) => item.label === 'Close').click()],
+    ['a close from the window', (id: string) => ipc('close', id)]
+  ])('leaves a pinned tab on %s, as Cmd+W does', async (_name, close) => {
+    await openTabs()
+    pin('a')
+    close('a')
+    expect(state().tabs).toHaveLength(3)
+    expect(state().activeTabId).not.toBe('a')
+  })
+
+  it.each([
+    ['Duplicate', A],
+    ['New Tab Below', NEW_TAB_URL]
+  ])('puts an unpinned tab first in the group on %s of a pinned tab', async (label, url) => {
+    await openTabs()
+    pin('b')
+    tabMenu('b').find((item: any) => item.label === label).click()
+    const rows = state().tabs.filter((tab) => !tab.pinned)
+    expect(rows.map((tab) => tab.url)).toEqual([label === 'Duplicate' ? B : url, A, C])
+  })
+
+  it('asks on quit about unsaved work in a pinned tab', async () => {
+    await openTabs()
+    pin('a')
+    viewOn(A)!.webContents.unsaved = true
+    menuItem('snowy', 'Quit snowy').click()
+    await settle()
+    expect(fake.boxes).toMatchObject([{ message: 'Quit with unsaved changes?' }])
+  })
+
+  it('keeps a pinned tab whose first load after sleep is a download', async () => {
+    putTabs(saved('a', A), { ...saved('b', B), pinned: true } as ReturnType<typeof saved>)
+    await start()
+    ipc('activate', 'b')
+    const page = viewOn(B)!.webContents
+    page.session.emit('will-download', {}, new FakeDownload(B, 'big.zip'), page)
+    await settle()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a', 'b'])
+  })
+
+  it('asks about no pinned tab on Close Group', async () => {
+    await openTabs()
+    pin('a')
+    viewOn(A)!.webContents.unsaved = true
+    ipc('group-menu', 'personal-main')
+    fake.menus.at(-1)[0].click()
+    await settle()
+    expect(fake.boxes).toEqual([])
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a'])
+  })
+
   it('keeps a pinned tab through Close Group', async () => {
     await openTabs()
     pin('b')
