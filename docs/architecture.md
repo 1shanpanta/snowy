@@ -60,6 +60,8 @@ A page view covers the window UI below it. When the user hides the sidebar, main
 
 A tab loads from the start of a new document in its main frame until the page stops loading (`navigation.ts`). A move inside a page, or a frame that loads late, starts no spinner. The history menu of Back and Forward is a native menu, because a page view would hide one that the window draws.
 
+Chromium keeps one zoom for each host in a space, for agent tabs too, and Electron saves it in the space's session, so snowy saves none.
+
 ## Wallpaper and colors
 
 The window draws one picture, and the sidebar and the toolbar are see-through tiles on it. A page view is a tile too: main places it with the same gaps as `styles.css` and gives it round corners while it is on screen.

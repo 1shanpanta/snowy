@@ -9,12 +9,14 @@ export function InspectButton({ inspect, disabled }: { inspect: InspectState; di
   return (
     <button
       className={`reopen${on ? ' on' : ''}`}
+      aria-label="Point"
+      title="Point at Element (Cmd+Shift+I)"
       aria-pressed={on}
       disabled={disabled && !on}
       onClick={() => window.snowy.toggleInspect()}
     >
       <Crosshair size={14} />
-      Point
+      <span className="label">Point</span>
     </button>
   )
 }

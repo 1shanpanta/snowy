@@ -73,6 +73,7 @@ import { Suggestions } from './suggestions'
 import { CLOSED_LIMIT, TabStore } from './store'
 import { tabMenu, tabsBelow } from './tab-menu'
 import { Closing, refusesToClose, unsavedLine } from './unsaved'
+import { zoomPercent, zoomStep } from './zoom'
 
 /** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
 const GAP = 8
@@ -391,6 +392,7 @@ const appState = (): AppState => ({
   inspect: inspector.state(),
   find: finder.state(),
   bookmarked: pageStar.state(),
+  zoom: zoomPercent(problems.has(store.activeId ?? '') ? undefined : frontPage()),
   addressFocus,
   historyAsked,
   problem: problems.get(store.activeId ?? '') ?? null,
@@ -599,9 +601,16 @@ function fillsScreen(wc: WebContents): boolean {
 }
 
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
-function zoomPage(by: number | null): void {
-  const wc = frontPage() ?? win.webContents
-  wc.setZoomLevel(by === null ? 0 : wc.getZoomLevel() + by)
+function zoomPage(by: 1 | -1 | null): void {
+  const page = frontPage()
+  if (!page) {
+    const ui = win.webContents
+    return ui.setZoomLevel(by === null ? 0 : ui.getZoomLevel() + by / 2)
+  }
+  // The error page covers this one, so a change would not show.
+  if (problems.has(store.activeId!)) return
+  zoomStep(page, by)
+  emit()
 }
 
 function pageArea(): Rectangle {
@@ -1923,6 +1932,11 @@ function wireIpc(): void {
   // Hiding the sidebar takes its focused field away, so the keyboard goes to the page.
   onChrome('focus-page', () => frontPage()?.focus())
   onChrome('resume-agents', () => setAgentsStopped(false))
+  // The button goes away with the zoom, so the keyboard goes to the page.
+  onChrome('zoom-reset', () => {
+    zoomPage(null)
+    frontPage()?.focus()
+  })
   onChrome('home', (open) => {
     if (typeof open !== 'boolean') return
     homeOpen = open
@@ -2195,8 +2209,8 @@ function buildMenu(): void {
           { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', click: () => stepFind(false) },
           { type: 'separator' },
           { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoomPage(null) },
-          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomPage(0.5) },
-          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomPage(-0.5) },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomPage(1) },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomPage(-1) },
           { type: 'separator' },
           { role: 'togglefullscreen' }
         ]

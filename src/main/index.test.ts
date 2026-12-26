@@ -3005,6 +3005,94 @@ describe('the list under the address field', () => {
   })
 })
 
+describe('page zoom', () => {
+  const press = (label: string) => menuItem('View', label).click()
+
+  async function shown() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A)!.webContents
+  }
+
+  it.each([
+    ['Zoom In', [110, 125, 150, 175, 200, 250, 300, 400, 500, 500]],
+    ['Zoom Out', [90, 80, 75, 67, 50, 33, 25, 25]]
+  ])('%s goes through the steps of Chrome and stops at the limit', async (label, steps) => {
+    await shown()
+    const seen = steps.map(() => {
+      press(label)
+      return state().zoom
+    })
+    expect(seen).toEqual(steps)
+    press('Actual Size')
+    expect(state().zoom).toBe(100)
+  })
+
+  // Half a zoom level, which an earlier snowy saved for a site, shows as 110%.
+  it.each([
+    ['Zoom In', 125],
+    ['Zoom Out', 100]
+  ])('%s from a saved level next to a step changes what the user sees', async (label, percent) => {
+    const page = await shown()
+    page.setZoomLevel(0.5)
+    press(label)
+    expect(state().zoom).toBe(percent)
+  })
+
+  it('shows the zoom of the tab in front, and 100 over Home, which zooms by itself', async () => {
+    const page = await shown()
+    press('Zoom In')
+    ipc('activate', 'b')
+    expect(state().zoom).toBe(100)
+    ipc('activate', 'a')
+    expect(state().zoom).toBe(110)
+    ipc('home', true)
+    expect(state().zoom).toBe(100)
+    press('Zoom In')
+    expect([main().webContents.getZoomLevel(), page.getZoomFactor()]).toEqual([expect.closeTo(0.5), 1.1])
+  })
+
+  it('sets the page to its actual size for the window only', async () => {
+    const page = await shown()
+    press('Zoom In')
+    fake.ipc.get('zoom-reset')!({ sender: page })
+    expect(page.getZoomFactor()).toBe(1.1)
+    ipc('zoom-reset')
+    expect(page.getZoomFactor()).toBe(1)
+  })
+
+  it('gives the keyboard to the page after a reset, because the button goes away', async () => {
+    const page = await shown()
+    press('Zoom In')
+    const before = page.focused
+    ipc('zoom-reset')
+    expect(page.focused).toBe(before + 1)
+  })
+
+  it('leaves the page behind the error page alone, and the window too', async () => {
+    const page = await shown()
+    press('Zoom In')
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)
+    expect(state().zoom).toBe(100)
+    press('Zoom In')
+    press('Actual Size')
+    expect([page.getZoomFactor(), main().webContents.getZoomLevel()]).toEqual([1.1, 0])
+  })
+
+  it('tells the window after a load that changed only the zoom', async () => {
+    const page = await shown()
+    page.emit('did-navigate', {}, A, 200)
+    vi.advanceTimersByTime(100)
+    // Chromium takes the zoom of the host at the load, with no event of its own.
+    page.zoomFactor = 1.5
+    page.emit('did-navigate', {}, A, 200)
+    vi.advanceTimersByTime(100)
+    const states = main().webContents.sent.filter(([channel]: [string]) => channel === 'state')
+    expect(states.at(-1)[1].zoom).toBe(150)
+  })
+})
+
 describe('tab and address shortcuts', () => {
   const press = (label: string) => menuItem('Go', label).click()
 
