@@ -1377,6 +1377,16 @@ describe('web page permissions', () => {
     expect(await request(page, 'display-capture')).toBe(true)
   })
 
+  it('lets one yes answer one screen request, and queues no other', async () => {
+    const page = await userPage()
+    const both = [request(page, 'display-capture'), request(page, 'display-capture')]
+    expect(await Promise.all(both)).toEqual([true, false])
+    expect(fake.boxes).toHaveLength(1)
+    const sites = [request(page, 'display-capture'), request(page, 'display-capture', { requestingUrl: B })]
+    expect(await Promise.all(sites)).toEqual([true, false])
+    expect(fake.boxes).toHaveLength(2)
+  })
+
   it('leaves the pick to macOS, and refuses with a reason where macOS has no picker', async () => {
     const page = await userPage()
     expect(page.session.displayOptions).toEqual({ useSystemPicker: true })

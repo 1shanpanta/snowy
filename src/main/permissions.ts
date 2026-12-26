@@ -29,6 +29,8 @@ const PHRASES: Record<string, string> = {
   openExternal: 'open a link in another app'
 }
 const MEDIA: Record<string, string> = { video: 'camera', audio: 'microphone' }
+/** A question about the screen is open, in any space. */
+let askingScreen = false
 
 export type PermissionDeps = {
   window(): BrowserWindow
@@ -67,6 +69,9 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
     if (names.some((name) => answers.get(`${site} ${name}`) === false)) return Promise.resolve(false)
     const open = names.filter((name) => !answers.has(`${site} ${name}`))
     if (open.length === 0) return Promise.resolve(true)
+    // One yes is one capture: a second request for the screen neither joins the question nor waits for it.
+    const screen = open.includes('display-capture')
+    if (screen && askingScreen) return Promise.resolve(false)
     const id = `${site} ${open.join()}`
     let running = asking.get(id)
     if (!running) {
@@ -86,8 +91,12 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
           }
           return response === 1
         })
-        .finally(() => asking.delete(id))
+        .finally(() => {
+          asking.delete(id)
+          if (screen) askingScreen = false
+        })
       asking.set(id, running)
+      if (screen) askingScreen = true
     }
     return running
   }
