@@ -1658,7 +1658,7 @@ describe('the address of a link under the mouse', () => {
     expect(box().isVisible()).toBe(true)
     expect(box().options.focusable).toBe(false)
     expect(box().bounds).toEqual({ x: 248, y: 766, width: 512, height: 26 })
-    expect(drawn()).toMatchObject({ site: 'https://c.com', path: '/one', right: false })
+    expect(drawn()).toMatchObject({ site: 'https://c.com', rest: '/one', right: false })
   })
 
   it('shows nothing when the mouse only passes over a link', async () => {
@@ -1676,7 +1676,7 @@ describe('the address of a link under the mouse', () => {
     hover(page, 'https://c.com/two')
     vi.advanceTimersByTime(1000)
     expect(box().isVisible()).toBe(true)
-    expect(drawn().path).toBe('/two')
+    expect(drawn().rest).toBe('/two')
     hover(page, '')
     vi.advanceTimersByTime(249)
     expect(box().isVisible()).toBe(true)
