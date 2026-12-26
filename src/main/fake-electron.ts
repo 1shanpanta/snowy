@@ -132,6 +132,9 @@ export function fakeElectron(fake: FakeElectron) {
     setWindowOpenHandler = (fn: any) => void (this.openHandler = fn)
     focus = () => void this.focused++
     reload = () => void this.reloads++
+    /** The end of the process arrives later, as render-process-gone, which a test emits. */
+    crashes = 0
+    forcefullyCrashRenderer = () => void this.crashes++
     print = () => void this.prints++
     capturePage = async () => ({ isEmpty: () => true })
     send = (channel: string, value: unknown) => void this.sent.push([channel, value])

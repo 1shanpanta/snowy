@@ -1748,6 +1748,142 @@ describe('tab and address shortcuts', () => {
   })
 })
 
+describe('a page that does not respond', () => {
+  const onScreen = (view: any) => view.bounds.x >= 0
+  const killed = (page: any) => page.emit('render-process-gone', {}, { reason: 'killed' })
+  const later = async (ms: number) => {
+    vi.advanceTimersByTime(ms)
+    await settle()
+  }
+
+  async function shown() {
+    putTabs(saved('b', B), saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    const view = viewOn(A)!
+    return { view, page: view.webContents }
+  }
+
+  it('asks in the place of the page, with no box, and takes the question back when it answers', async () => {
+    const { view, page } = await shown()
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ hung: true, crashed: false })
+    expect(onScreen(view)).toBe(false)
+    expect(fake.boxes).toEqual([])
+    page.emit('responsive')
+    expect([state().problem, onScreen(view)]).toEqual([null, true])
+  })
+
+  it('asks about a tab behind only when the user is on it', async () => {
+    const { view, page } = await shown()
+    ipc('activate', 'b')
+    page.emit('unresponsive')
+    expect(state().problem).toBeNull()
+    expect(onScreen(viewOn(B))).toBe(true)
+    ipc('activate', 'a')
+    expect(state().problem).toMatchObject({ hung: true })
+    expect(onScreen(view)).toBe(false)
+  })
+
+  it('leaves the tab of the user alone while an agent tab hangs', async () => {
+    const { view } = await shown()
+    host().newTab('personal', 'https://c.com/', 'bot')
+    const page = viewOn('https://c.com/').webContents
+    page.emit('unresponsive')
+    expect(state().problem).toBeNull()
+    expect(onScreen(view)).toBe(true)
+    expect(page.focused).toBe(0)
+  })
+
+  it('shows the page on Wait, and asks again only after a good while', async () => {
+    const { view, page } = await shown()
+    page.emit('unresponsive')
+    const before = page.focused
+    ipc('page-wait', 'a')
+    expect([state().problem, onScreen(view), page.focused]).toEqual([null, true, before + 1])
+    // More input on a page that still hangs.
+    page.emit('unresponsive')
+    await later(29_000)
+    expect(state().problem).toBeNull()
+    await later(1_000)
+    expect(state().problem).toMatchObject({ hung: true })
+    expect(onScreen(view)).toBe(false)
+  })
+
+  it('asks no more when the page answers during the wait, and at once when it hangs again', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('page-wait', 'a')
+    page.emit('responsive')
+    await later(60_000)
+    expect(state().problem).toBeNull()
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ hung: true })
+  })
+
+  it('asks nothing after a wait when the tab is closed', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('page-wait', 'a')
+    ipc('close', 'a')
+    await later(60_000)
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['b'])
+    expect(state().problem).toBeNull()
+  })
+
+  it.each([
+    ['the button', () => ipc('reload', 'a')],
+    ['Cmd+R', () => menuItem('View', 'Reload').click()],
+    ['Force Reload', () => menuItem('View', 'Force Reload').click()]
+  ])('reloads with a new process from %s, with no crash screen', async (_name, press) => {
+    const { view, page } = await shown()
+    page.emit('unresponsive')
+    press()
+    expect([page.crashes, page.reloads, state().problem, onScreen(view)]).toEqual([1, 0, null, true])
+    killed(page)
+    expect(state().problem).toBeNull()
+    await settle()
+    expect(page.reloads).toBe(1)
+  })
+
+  it('ends the process for a reload during the wait, and asks nothing after it', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('page-wait', 'a')
+    ipc('reload', 'a')
+    killed(page)
+    await later(60_000)
+    expect([page.crashes, state().problem]).toEqual([1, null])
+  })
+
+  it('reloads a page that answers as before', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    page.emit('responsive')
+    ipc('reload', 'a')
+    expect([page.crashes, page.reloads]).toEqual([0, 1])
+  })
+
+  it('says that a page crashed when snowy did not end it', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    killed(page)
+    expect(state().problem).toMatchObject({ code: 'killed', crashed: true })
+    expect(state().problem!.hung).toBeUndefined()
+    await settle()
+    expect(page.reloads).toBe(0)
+  })
+
+  it('keeps the screen of a failed load', async () => {
+    const { page } = await shown()
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ code: 'ERR_NAME_NOT_RESOLVED' })
+    page.emit('responsive')
+    expect(state().problem).toMatchObject({ code: 'ERR_NAME_NOT_RESOLVED' })
+  })
+})
+
 describe('a page that did not load', () => {
   const X = 'https://down.example/x'
   const fail = (page: any, url: string, name = 'ERR_NAME_NOT_RESOLVED', isMainFrame = true) =>

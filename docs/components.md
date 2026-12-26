@@ -23,6 +23,7 @@
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |
 | `find.ts` | Find in page. |
+| `frozen.ts` | The pages that do not respond: the question, Wait, and a reload with a new process. |
 | `file-menu.ts`, `file-drag.ts`, `folder-actions.ts`, `video.ts` | Files panel menu, drag-out, Open in Cursor and GitHub, video viewer. |
 | `pull-request.ts` | Adds a picture or a video to the comment box of a GitHub pull request. |
 | `recorder.ts`, `recording-plan.ts`, `mp4.ts` | Tab recording to MP4. |
@@ -90,7 +91,7 @@
 | `FilesPanel.tsx` | Folder tree, search, Show in Finder. |
 | `DevicesPanel.tsx`, `DeviceScreen.tsx` | The Devices list and the live screen. |
 | `VideoViewer.tsx` | The video review page. |
-| `ErrorPage.tsx` | Says why a page did not load or crashed, with Try again. |
+| `ErrorPage.tsx` | Says why a page did not load or crashed, with Try again. For a page that does not respond it has Wait, Reload and Close Tab. |
 | `FindBar.tsx` | The find bar, in the place of the address field. |
 | `Inspect.tsx`, `RecordButton.tsx` | The Point and Record buttons. |
 | `Toast.tsx`, `DownloadToast.tsx` | Short notices and the download toast. |

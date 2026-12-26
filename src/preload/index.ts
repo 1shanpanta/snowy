@@ -18,6 +18,7 @@ const api: SnowyApi = {
   back: (tabId) => ipcRenderer.send('back', tabId),
   forward: (tabId) => ipcRenderer.send('forward', tabId),
   reload: (tabId) => ipcRenderer.send('reload', tabId),
+  waitForPage: (tabId) => ipcRenderer.send('page-wait', tabId),
   copyQuestion: (id, block) => ipcRenderer.invoke('question-copy', id, block),
   openUpdate: () => ipcRenderer.send('update-open'),
   commandState: () => ipcRenderer.invoke('command-state'),

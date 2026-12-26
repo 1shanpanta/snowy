@@ -49,6 +49,7 @@ import { Overlay } from './overlay'
 import { Palette } from './palette'
 import { wireFileDrag } from './file-drag'
 import { Finder } from './find'
+import { FrozenPages } from './frozen'
 import { wireFileMenu } from './file-menu'
 import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
 import { perFrame } from './per-frame'
@@ -255,6 +256,7 @@ const pageLogs = new PageLogs()
 
 const inspector = new Inspector(onInspectChange, notify)
 const finder = new Finder(emit)
+const frozen = new FrozenPages()
 
 let menuRecording = false
 let addressFocus = 0
@@ -427,6 +429,13 @@ const covered = (): boolean => homeOpen || devicesOpen
 /** The page the user looks at. */
 const frontPage = (): WebContents | undefined =>
   covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
+
+/** A page that does not answer ignores a reload, so it gets a new process. */
+function reload(wc: WebContents | undefined, ignoringCache = false): void {
+  if (!wc || frozen.end(wc)) return
+  if (ignoringCache) wc.reloadIgnoringCache()
+  else wc.reload()
+}
 
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
 function zoomPage(by: number | null): void {
@@ -635,7 +644,18 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     store.update(id, { url, title: '', favicon: null, ...source })
     failed(name, url, false)
   })
+  // The question covers the page like a failed load, so it waits on a tab that is not in front.
+  frozen.watch(wc, (on) => {
+    if (on) {
+      // A tab that closed has nothing to ask, and a failed load has its own screen.
+      if (views.get(id) !== view || problems.has(id)) return
+      problems.set(id, { id: ++lastProblem, code: '', url: wc.getURL(), crashed: false, hung: true })
+    } else if (!problems.get(id)?.hung || !problems.delete(id)) return
+    layout()
+    emit()
+  })
   wc.on('render-process-gone', (_e, { reason }) => {
+    if (frozen.gone(wc)) return
     // The process of a page that closes ends too.
     if (reason !== 'clean-exit' && views.get(id) === view && !fallingAsleep.has(id)) failed(reason, wc.getURL(), true)
   })
@@ -1596,7 +1616,14 @@ function wireIpc(): void {
   const page = (id: unknown) => (isStr(id) ? views.get(id)?.webContents : undefined)
   onChrome('back', (id) => page(id)?.navigationHistory.goBack())
   onChrome('forward', (id) => page(id)?.navigationHistory.goForward())
-  onChrome('reload', (id) => page(id)?.reload())
+  onChrome('reload', (id) => reload(page(id)))
+  onChrome('page-wait', (id) => {
+    const wc = page(id)
+    if (!wc) return
+    frozen.wait(wc)
+    // The button took the keyboard from the page.
+    wc.focus()
+  })
 }
 
 /** An agent thinks or runs other tools between two calls, so a recent call counts as work. */
@@ -1685,8 +1712,8 @@ function buildMenu(): void {
           },
           { type: 'separator' },
           // Not the roles for these: a role acts on snowy's own window when the keyboard is in the toolbar.
-          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
-          { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
+          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => reload(frontPage()) },
+          { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => reload(frontPage(), true) },
           { role: 'toggleDevTools' },
           { type: 'separator' },
           { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: startFind },
