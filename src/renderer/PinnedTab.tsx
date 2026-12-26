@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Globe, Volume2, VolumeX } from 'lucide-react'
+import { Globe, LoaderCircle, Volume2, VolumeX } from 'lucide-react'
 import type { Tab } from '../shared/types'
 
 /** The icon of a page, or a globe when it has none or its picture does not load. */
@@ -25,7 +25,7 @@ export default function PinnedTab({ tab, active }: { tab: Tab; active: boolean }
         onClick={() => window.snowy.activate(tab.id)}
         onContextMenu={() => window.snowy.tabMenu(tab.id)}
       >
-        <Favicon tab={tab} size={16} />
+        {tab.loading ? <LoaderCircle size={16} className="spin" aria-label="Loading" /> : <Favicon tab={tab} size={16} />}
       </button>
       {tab.audible && (
         <button

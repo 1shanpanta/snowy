@@ -668,6 +668,11 @@ describe('pinned tabs', () => {
     expect(findAll(buttons(page.container)[0]!, (n) => n.nodeName === 'SVG')).toHaveLength(1)
   })
 
+  it('show a spinner while the page of a pinned tab loads', async () => {
+    const page = await openApp(appState({ tabs: [tab({ pinned: true, loading: true })] }))
+    expect(byClass(buttons(page.container)[0]!, 'spin')).toHaveLength(1)
+  })
+
   it('activate on click, open the tab menu on right-click, and mute from the corner', async () => {
     const page = await open()
     const [activate, tabMenu, setTabMuted] = [vi.fn(), vi.fn(), vi.fn()]
