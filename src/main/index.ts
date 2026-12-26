@@ -57,6 +57,7 @@ import { perFrame } from './per-frame'
 import { guardCertificates } from './certificates'
 import { guardPermissions } from './permissions'
 import { createSaver, createTabSaver, readSaved, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
+import { PageBookmark } from './page-bookmark'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
@@ -259,6 +260,12 @@ const pageLogs = new PageLogs()
 const inspector = new Inspector(onInspectChange, notify)
 const finder = new Finder(emit)
 const pageFullScreen = new PageFullScreen(() => win)
+const pageStar = new PageBookmark({
+  list: () => bookmarks,
+  save: setBookmarks,
+  page: () => (problems.has(store.activeId ?? '') || !frontPage() ? undefined : activeTab()),
+  notify
+})
 
 let menuRecording = false
 let addressFocus = 0
@@ -308,6 +315,7 @@ const appState = (): AppState => ({
   activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
   find: finder.state(),
+  bookmarked: pageStar.state(),
   addressFocus,
   problem: problems.get(store.activeId ?? '') ?? null,
   devices: devicesOpen,
@@ -1383,6 +1391,7 @@ function importBookmarks(path: string, from: string): void {
     const { all, added } = importInto(bookmarksFile(), bookmarks, readBookmarksFile(path))
     bookmarks = all
     win.webContents.send('bookmarks:changed')
+    emit()
     notify(added > 0 ? `Imported ${added} bookmark${added === 1 ? '' : 's'} from ${from}` : `No new bookmarks in ${from}`)
   } catch (error) {
     notify(`Could not import from ${from}: ${(error as Error).message}`)
@@ -1399,6 +1408,7 @@ function setBookmarks(next: Bookmark[]): boolean {
   }
   bookmarks = next
   win.webContents.send('bookmarks:changed')
+  emit()
   return true
 }
 
@@ -1413,6 +1423,7 @@ async function removeBookmarkFolder(folder: string[]): Promise<void> {
 
 function wireBookmarksIpc(): void {
   ipcMain.handle('bookmarks:list', (e) => (fromChrome(e) ? bookmarks : []))
+  onChrome('bookmarks:toggle-page', () => pageStar.toggle())
   onChrome('bookmarks:remove', (key) => {
     if (isStr(key)) setBookmarks(removeBookmark(bookmarks, key))
   })
@@ -1880,6 +1891,8 @@ function buildMenu(): void {
         submenu: [
           { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => frontPage()?.navigationHistory.goBack() },
           { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => frontPage()?.navigationHistory.goForward() },
+          { type: 'separator' },
+          { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => pageStar.toggle() },
           { type: 'separator' },
           { label: 'Next Tab', accelerator: 'Ctrl+Tab', click: () => stepTab(1) },
           { label: 'Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: () => stepTab(-1) },
