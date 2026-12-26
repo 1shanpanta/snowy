@@ -59,6 +59,7 @@ import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
 import { recordingsDir } from './recording-plan'
+import { wireScreenShare } from './screen-share'
 import { sendToAgent } from './send'
 import { DEFAULT_SPACES, parseSpaces } from './spaces'
 import { SpareTab } from './spare-tab'
@@ -206,7 +207,9 @@ const mayOpenApp = new WeakMap<Session, (page: string, link: string) => Promise<
 app.on('session-created', (created) => {
   // The user does not see the spare page, so it must not ask for anything either.
   const refused = (wc: WebContents) => spare.holds(wc) || ownerOf(wc) !== null
-  mayOpenApp.set(created, guardPermissions(created, { window: () => win, refused }))
+  const agentCanUse = (wc: WebContents) => (agentServer?.activeClients(tabOf(wc)?.id ?? '') ?? []).length > 0
+  mayOpenApp.set(created, guardPermissions(created, { window: () => win, refused, agentCanUse }))
+  wireScreenShare(created, notify)
   created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
 })
 

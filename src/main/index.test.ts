@@ -1350,6 +1350,41 @@ describe('web page permissions', () => {
     expect(page.session.check(page, 'notifications', B, {})).toBe(false)
     expect(fake.boxes).toEqual([])
   })
+
+  it('asks for each screen share, and keeps only a no', async () => {
+    const page = await userPage()
+    expect(await request(page, 'display-capture', { mediaTypes: ['video'] })).toBe(true)
+    expect(page.session.check(page, 'display-capture', A, {})).toBe(false)
+    fake.response = 0
+    expect(await request(page, 'display-capture', { mediaTypes: ['video'] })).toBe(false)
+    expect(await request(page, 'display-capture', { mediaTypes: ['video'] })).toBe(false)
+    expect(fake.boxes.map((box) => box.message)).toEqual(Array(2).fill('Allow https://a.com to record your screen?'))
+  })
+
+  it('refuses a screen share from the tab of an agent', async () => {
+    await userPage()
+    host().newTab('personal', B, 'bot')
+    expect(await request(viewOn(B).webContents, 'display-capture')).toBe(false)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('refuses a screen share while an agent can use the tab, and not after the user takes it over', async () => {
+    const page = await userPage()
+    server.shared.set('a', ['bot'])
+    expect(await request(page, 'display-capture')).toBe(false)
+    expect(fake.boxes).toEqual([])
+    server.taken.add('a')
+    expect(await request(page, 'display-capture')).toBe(true)
+  })
+
+  it('leaves the pick to macOS, and refuses with a reason where macOS has no picker', async () => {
+    const page = await userPage()
+    expect(page.session.displayOptions).toEqual({ useSystemPicker: true })
+    const streams: unknown[] = []
+    page.session.display({}, (given: unknown) => streams.push(given))
+    expect(streams).toEqual([null])
+    expect(notices()).toEqual([['notice', 'Screen sharing needs macOS 15 or later']])
+  })
 })
 
 describe('a certificate that is not trusted', () => {

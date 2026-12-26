@@ -34,6 +34,8 @@ export type PermissionDeps = {
   window(): BrowserWindow
   /** True for a page that gets only the free permissions, with no question. */
   refused(wc: WebContents): boolean
+  /** True for a tab that an agent can use now. Such a page may not start a screen share. */
+  agentCanUse(wc: WebContents): boolean
 }
 
 const siteOf = (address: string): string => {
@@ -53,7 +55,8 @@ function namesOf(permission: string, media: readonly string[], external?: string
 
 /**
  * Electron grants every permission to a session with no handler. A tab of the user asks once per site
- * and keeps the answer until quit. A tab of an agent and the spare page get only the free ones.
+ * and keeps the answer until quit, but a yes to the screen holds for one request. A tab of an agent
+ * and the spare page get only the free ones.
  * Returns the question for a link that snowy itself hands to another app.
  */
 export function guardPermissions(session: Session, deps: PermissionDeps): (page: string, link: string) => Promise<boolean> {
@@ -76,7 +79,11 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
           cancelId: 0
         })
         .then(({ response }) => {
-          for (const name of open) answers.set(`${site} ${name}`, response === 1)
+          // An old getUserMedia call for the screen skips the macOS picker, so a kept yes would let
+          // the site record later with no word.
+          for (const name of open) {
+            if (response !== 1 || name !== 'display-capture') answers.set(`${site} ${name}`, response === 1)
+          }
           return response === 1
         })
         .finally(() => asking.delete(id))
@@ -87,7 +94,8 @@ export function guardPermissions(session: Session, deps: PermissionDeps): (page:
 
   session.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (FREE.has(permission)) return callback(true)
-    if (deps.refused(wc)) return callback(false)
+    // macOS 15 shows its picker without the display media handler, so the refusal must be here.
+    if (deps.refused(wc) || (permission === 'display-capture' && deps.agentCanUse(wc))) return callback(false)
     const media = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
     const external = 'externalURL' in details ? details.externalURL : undefined
     const names = namesOf(permission, media, external)

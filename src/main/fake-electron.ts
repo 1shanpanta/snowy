@@ -66,6 +66,12 @@ export function fakeElectron(fake: FakeElectron) {
         check: null as any,
         setPermissionRequestHandler: (fn: any) => (found.request = fn),
         setPermissionCheckHandler: (fn: any) => (found.check = fn),
+        display: null as any,
+        displayOptions: null as any,
+        setDisplayMediaRequestHandler: (fn: any, options: any) => {
+          found.display = fn
+          found.displayOptions = options
+        },
         clearStorageData: () => fake.clearStorage(),
         getStoragePath: () => `${fake.dir}/Partitions/${partition.replace('persist:', '')}`,
         flushStorageData: () => undefined,

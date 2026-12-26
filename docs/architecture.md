@@ -71,6 +71,12 @@ A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
 - An empty pop-up, a `blob:` page and a form with data keep the page Chromium made for them, so the opener can fill it and talk to it. Such a blank or `blob:` tab never sleeps and is not saved, because nothing can load it again.
 - A mail or phone link asks before another app opens.
 
+## Screen sharing
+
+A page that calls `getDisplayMedia` gets the question "record your screen", and then the picker of macOS 15. An agent tab, and a tab that an agent can use now, get neither: `permissions.ts` refuses the `display-capture` request before the picker.
+
+A yes is not kept. An old `getUserMedia` call for the screen asks for the same permission and then captures with no picker.
+
 ## Spare start page
 
 Main loads one start page before the user asks for a new tab (`spare-tab.ts`). The next new tab in the space in front takes that page, so it does not wait for the site.
