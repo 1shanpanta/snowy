@@ -91,6 +91,7 @@ const api: SnowyApi = {
   showSuggestions: (rows, selected, anchor) => ipcRenderer.send('suggestions:show', rows, selected, anchor),
   hideSuggestions: () => ipcRenderer.send('suggestions:hide'),
   onSuggestion: (cb) => listen<SuggestionEvent>('suggestions:event', cb),
+  resetZoom: () => ipcRenderer.send('zoom-reset'),
   onNotice(cb) {
     const remove = listen<string>('notice', cb)
     ipcRenderer.off('notice', keepEarly)

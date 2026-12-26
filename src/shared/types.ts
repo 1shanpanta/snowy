@@ -109,6 +109,8 @@ export type AppState = TabState & {
   find: FindState | null
   /** Whether the page on screen is bookmarked. Null when there is no page to bookmark. */
   bookmarked: boolean | null
+  /** The zoom of the page on screen, in percent. 100 when no page is on screen. */
+  zoom: number
   /** Why the tab in front shows no page, or null. */
   problem: Problem | null
   /** For the page on screen. Null with no page, on a blank one, and while it moves to another site. */
@@ -280,6 +282,8 @@ export type SnowyApi = {
   showSuggestions(rows: SuggestionRow[], selected: number, anchor: SuggestionAnchor): void
   hideSuggestions(): void
   onSuggestion(cb: (event: SuggestionEvent) => void): () => void
+  /** Sets the page on screen to its actual size. */
+  resetZoom(): void
   /** Short confirmations from main, such as "Sent to claude-code". */
   onNotice(cb: (text: string) => void): () => void
 }

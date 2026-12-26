@@ -26,6 +26,7 @@ const download = vi.fn()
 const clearDownloads = vi.fn()
 let showDownloads: () => void
 let publishDownloads: (list: DownloadEntry[]) => void
+const resetZoom = vi.fn()
 let publish: (state: AppState) => void
 
 /** `state.ts` keeps the last state in the module, so each test loads the app fresh. */
@@ -35,7 +36,7 @@ async function openApp(state: AppState) {
   Object.assign(window, {
     snowy: {
       getState: async () => state, onState: (cb: typeof publish) => ((publish = cb), () => undefined), onNotice: none, navigate,
-      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab, close,
+      commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab, close, resetZoom,
       open, activate, suggest, showSuggestions, hideSuggestions, siteMenu,
       onSuggestion: (cb: typeof fromList) => ((fromList = cb), () => undefined),
       setDevices, download, clearDownloads, downloads: async () => [],
@@ -93,6 +94,16 @@ describe('address bar', () => {
     await page.act(() => publish(appState({})))
     await page.act(() => publish(appState({ tabs: [tab({ url: 'https://example.com/next' })] })))
     expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/next')
+  })
+
+  it('shows the zoom only away from 100%, on a button that resets it and submits nothing', async () => {
+    const page = await openApp(appState({}))
+    expect(byClass(page.container, 'zoom')).toEqual([])
+    await page.act(() => publish(appState({ zoom: 125 })))
+    const button = byClass(addressForm(page.container), 'zoom')[0]!
+    expect([button.textContent, propsOf(button).type]).toEqual(['125%', 'button'])
+    await page.act(() => propsOf(button).onClick(event()))
+    expect(resetZoom).toHaveBeenCalledTimes(1)
   })
 
   it('Enter on the shown address of a local file loads that file again', async () => {
@@ -450,6 +461,18 @@ describe('toolbar buttons', () => {
   it('has no take over button with no agent on the tab', async () => {
     const page = await openApp(appState({}))
     expect(page.container.textContent).not.toContain('Take over')
+  })
+
+  // A narrow window hides `.label`, so the name and the tooltip must not come from it.
+  it('keeps the name and tooltip of each button whose words a narrow window hides', async () => {
+    const page = await openApp(appState({ control: 'user', closedCount: { personal: 3 } }))
+    const buttons = findAll(page.container, (n) => (n.getAttribute('class') ?? '').split(' ').includes('reopen'))
+    expect(buttons.map((b) => [byClass(b, 'label')[0]?.textContent, b.getAttribute('aria-label'), !!b.getAttribute('title')])).toEqual([
+      ['Point', 'Point', true],
+      ['Hand back', 'Hand back', true],
+      ['Record', 'Record tab', true],
+      ['Reopen', 'Reopen 3', true]
+    ])
   })
 
   it('Record is off for a sleeping tab, which has no page to record', async () => {
