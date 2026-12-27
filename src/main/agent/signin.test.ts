@@ -42,6 +42,9 @@ describe('withoutQuery', () => {
   it('drops the query and the fragment, which can hold a token', () => {
     expect(withoutQuery('https://example.com/cb?code=secret#token=abc')).toBe('https://example.com/cb')
   })
+  it('drops a name and password', () => {
+    expect(withoutQuery('https://ada:fake-pass@example.com/cb')).toBe('https://example.com/cb')
+  })
   it('gives nothing for a string that is no URL', () => {
     expect(withoutQuery('nope')).toBe('')
   })

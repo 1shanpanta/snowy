@@ -1,5 +1,6 @@
-import type { Bookmark } from './bookmarks'
+import { keyOf, type Bookmark } from './bookmarks'
 import type { Visit } from './history'
+import type { Palette } from './look'
 import { SEARCH, toUrl } from './url'
 
 export type PaletteTab = { id: string; title: string; url: string; profile: string }
@@ -32,7 +33,7 @@ export type PaletteAction =
 export type PaletteItem = { id: string; label: string; hint: string; action: PaletteAction }
 
 /** What the command bar window starts with. */
-export type PaletteData = { tabs: PaletteTab[]; available: CommandName[] }
+export type PaletteData = { tabs: PaletteTab[]; available: CommandName[]; colors: Palette }
 
 /** What main found for the typed text. */
 export type PaletteMatches = { bookmarks: Bookmark[]; history: Visit[] }
@@ -82,14 +83,15 @@ export function buildResults(
   tabs: PaletteTab[],
   available: CommandName[],
   bookmarks: Bookmark[] = [],
-  history: Visit[] = []
+  history: Visit[] = [],
+  bangs = true
 ): PaletteItem[] {
   // `bookmarks` and `history` are the matches main found for this query. An empty query lists none.
   const q = query.trim()
   const items: PaletteItem[] = []
 
   if (q) {
-    const bang = expandBang(q)
+    const bang = bangs ? expandBang(q) : null
     if (bang) {
       items.push({
         id: 'typed',
@@ -117,18 +119,19 @@ export function buildResults(
     items.push({ id: `tab:${tab.id}`, label: tab.title || tab.url, hint: tab.profile, action: { type: 'activate', tabId: tab.id } })
   }
 
-  bookmarks.slice(0, MAX_BOOKMARKS).forEach((bookmark, index) => {
+  // An id names what its line opens, not the place of the line, so a mark can follow it.
+  bookmarks.slice(0, MAX_BOOKMARKS).forEach((bookmark) => {
     items.push({
-      id: `bookmark:${index}:${bookmark.url}`,
+      id: `bookmark:${keyOf(bookmark)}`,
       label: bookmark.title,
       hint: bookmark.folder.at(-1) ?? 'Bookmark',
       action: { type: 'open', input: bookmark.url }
     })
   })
 
-  history.slice(0, MAX_HISTORY).forEach((visit, index) => {
+  history.slice(0, MAX_HISTORY).forEach((visit) => {
     items.push({
-      id: `history:${index}:${visit.url}`,
+      id: `history:${visit.url}`,
       label: visit.title || visit.url,
       hint: 'History',
       action: { type: 'open', input: visit.url }

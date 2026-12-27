@@ -3,18 +3,19 @@
  * no event dispatch: a test calls the handler that React attached to a node, inside `act`.
  */
 import type { ReactNode } from 'react'
+import { DEFAULT_LOOK } from '../shared/look'
 import type { AppState, Tab } from '../shared/types'
 
 export const tab = (patch: Partial<Tab> = {}): Tab => ({
   id: 't1', profileId: 'personal', groupId: 'personal-main', url: 'https://example.com/', title: 'Tab', favicon: null,
-  sleeping: false, owner: null, audible: false, muted: false, source: null, ...patch
+  sleeping: false, loading: false, pinned: false, owner: null, audible: false, muted: false, source: null, ...patch
 })
 
 /** One space with one tab in front, and nothing else going on. */
 export const appState = (patch: Partial<AppState> = {}): AppState => ({
   profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'personal-main', profileId: 'personal', name: 'Main' }],
-  tabs: [tab()], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' }, find: null, addressFocus: 0, problem: null,
-  devices: false, sidebar: true, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, control: null, ...patch
+  tabs: [tab()], activeTabId: 't1', closedCount: {}, agentsStopped: false, update: null, home: false, activeProfileId: 'personal', inspect: { phase: 'off' }, find: null, bookmarked: false, zoom: 100, addressFocus: 0, historyAsked: 0, problem: null, connection: null,
+  devices: false, sidebar: true, look: DEFAULT_LOOK, agents: [], questions: [], toast: null, mentions: [], recipeRuns: [], activity: 0, recording: null, control: null, history: { back: false, forward: false }, ...patch
 })
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -96,6 +97,9 @@ export class FakeElement extends FakeNode {
     this.attributes.delete(name)
   }
   select() {}
+  getBoundingClientRect() {
+    return { left: 100, bottom: 40, width: 500 }
+  }
   focus() {
     this.ownerDocument.activeElement = this
   }
@@ -127,6 +131,11 @@ g.IS_REACT_ACT_ENVIRONMENT = true
 g.document = makeDocument()
 g.window = { document: g.document, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {}, getSelection: () => null }
 g.document.defaultView = g.window
+// Nothing has a size here, so nothing ever changes it.
+g.ResizeObserver = class {
+  observe() {}
+  disconnect() {}
+}
 
 export function findAll(root: FakeNode, match: (node: FakeElement) => boolean): FakeElement[] {
   return root.childNodes.flatMap((child) => [

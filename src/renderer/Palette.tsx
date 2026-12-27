@@ -2,6 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from 'react'
 import { Command, Globe, History, Search } from 'lucide-react'
 import { buildResults, type PaletteData, type PaletteMatches } from '../shared/palette'
 import { googleSearch } from '../shared/url'
+import { colorVars } from './colors'
 import { composing } from './ime'
 
 /** A stable ref callback, so it runs only when another row becomes the selected one. */
@@ -41,7 +42,7 @@ export default function Palette({ data }: { data: PaletteData }) {
   }
 
   return (
-    <main className="palette" onKeyDown={onKeyDown}>
+    <main className="palette" style={colorVars(data.colors)} onKeyDown={onKeyDown}>
       <div className="entry">
         <Search size={16} />
         <input

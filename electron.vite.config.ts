@@ -15,8 +15,10 @@ export default defineConfig({
           prompt: 'src/preload/prompt.ts',
           overlay: 'src/preload/overlay.ts',
           palette: 'src/preload/palette.ts',
+          suggestions: 'src/preload/suggestions.ts',
           'agent-page': 'src/preload/agent-page.ts',
-          recorder: 'src/preload/recorder.ts'
+          recorder: 'src/preload/recorder.ts',
+          'link-status': 'src/preload/link-status.ts'
         }
       }
     }
@@ -32,8 +34,10 @@ export default defineConfig({
           prompt: 'src/renderer/prompt.html',
           overlay: 'src/renderer/overlay.html',
           palette: 'src/renderer/palette.html',
+          suggestions: 'src/renderer/suggestions.html',
           video: 'src/renderer/video.html',
-          recorder: 'src/renderer/recorder.html'
+          recorder: 'src/renderer/recorder.html',
+          'link-status': 'src/renderer/link-status.html'
         }
       }
     }

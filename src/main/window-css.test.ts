@@ -49,6 +49,10 @@ describe('window CSS', () => {
     expect(winner(['.reopen', '.reopen.on', '.record.on'], 'background')).toBe('rgba(255, 90, 90, 0.18)')
   })
 
+  it('the hint of Point at Element has no field behind it', () => {
+    expect(winner(['.address', '.inspect-hint'], 'background')).toBe('none')
+  })
+
   it('Delete on a bookmark row turns red under the pointer', () => {
     expect(winner(['.icon', '.icon:hover:not(:disabled)', '.bookmark-row .delete:hover'], 'color')).toBe('#e0836a')
   })

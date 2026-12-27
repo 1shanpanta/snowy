@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { clientKeyPath, socketPath } from '../shared/socket'
 import type { AppState, Problem, Profile, Tab } from '../shared/types'
-import { canLoadAgain, NEW_TAB_URL, toUrl } from '../shared/url'
+import { canLoadAgain, isViewSource, NEW_TAB_URL, sameUrl, toUrl, withoutLogin } from '../shared/url'
 import { selectedText } from './agent/cdp'
 import { CLIENT_NAME, GrantStore, type Grant } from './agent/grants'
 import { eligibleAgents } from './agent/inbox'
@@ -20,10 +20,10 @@ import { agentCommand } from '../shared/agents'
 import { blockClip, parseBlocks } from '../shared/blocks'
 import { parseLatestRelease, RELEASES_API, type UpdateInfo } from '../shared/update'
 import { editBookmark, inFolder, removeBookmark, searchBookmarks, type Bookmark } from '../shared/bookmarks'
-import { addVisit, historyUrl, nameVisit, parseSavedHistory, searchHistory } from '../shared/history'
+import { addVisit, historyUrl, nameVisit, parseSavedHistory, searchHistory, type Visit } from '../shared/history'
+import { wireHistoryView } from './history-view'
 import { addCookies, copyFiles, memoryCookies } from './copy-space'
 import { findBookmarkSources, importInto, loadBookmarks, readBookmarksFile, saveBookmarks } from './bookmarks'
-import { opensInTab } from '../shared/filetype'
 import { groupServers, localPort, sameSource, serverLine } from '../shared/local'
 import { onAgentEvent, setWatched } from './agent/pointer'
 import {
@@ -39,31 +39,52 @@ import { commandState, installCommand, runInstallCommand, userPathCommand } from
 import { startDevices } from './devices/ipc'
 import { Downloads } from './downloads'
 import { downloadsRoot } from './downloads-plan'
+import { DOWNLOAD_ACTIONS, type DownloadAction } from '../shared/downloads'
 import { isInside, listDir, searchFiles } from './files'
 import type { Mention } from '../shared/mentions'
-import { availableCommands, COMMANDS, type CommandName, type PaletteAction } from '../shared/palette'
+import { availableCommands, COMMANDS, type CommandName, type PaletteAction, type PaletteMatches } from '../shared/palette'
 import { Inspector } from './inspect'
+import { LinkStatus } from './link-status'
+import { paletteOf } from '../shared/look'
+import { LookStore } from './look'
 import { Overlay } from './overlay'
+import { exitPage, PageFullScreen } from './page-fullscreen'
 import { pageMenu } from './page-menu'
+import { inspectElement, openOwnTools, showConsole, toggleTools } from './page-tools'
 import { Palette } from './palette'
+import { FileActions } from './file-actions'
 import { wireFileDrag } from './file-drag'
 import { Finder } from './find'
+import { FrozenPages } from './frozen'
 import { wireFileMenu } from './file-menu'
 import { findStoppable, lookupLocal, runProgram, stopServer } from './local'
+import { historyChoices, watchNavigation } from './navigation'
 import { perFrame } from './per-frame'
 import { guardCertificates } from './certificates'
-import { guardPermissions } from './permissions'
+import { guardPermissions, type SitePermissions } from './permissions'
+import { SiteInfo } from './site-info'
 import { createSaver, createTabSaver, readSaved, readSidebar, readTabs, setAside, writeFileAtomic } from './persist'
+import { PageBookmark } from './page-bookmark'
+import { guardSignIn } from './sign-in'
 import { plain } from './plain'
 import { askSecret as askSecretCard, askUser } from './prompt'
 import { Recorder } from './recorder'
 import { recordingsDir } from './recording-plan'
+import { wireScreenShare } from './screen-share'
 import { sendToAgent } from './send'
 import { DEFAULT_SPACES, parseSpaces } from './spaces'
+import { SpareTab } from './spare-tab'
+import { Suggestions } from './suggestions'
 import { CLOSED_LIMIT, TabStore } from './store'
+import { tabMenu, tabsBelow } from './tab-menu'
+import { Closing, refusesToClose, unsavedLine } from './unsaved'
+import { zoomPercent, zoomStep } from './zoom'
 
-const SIDEBAR_W = 240
-const TOOLBAR_H = 48
+/** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
+const GAP = 8
+const SIDEBAR_W = 232
+const PAGE_TOP = 56
+const PAGE_RADIUS = 12
 /** The size of an agent's tab until the user opens it. */
 const AGENT_VIEWPORT = { width: 1280, height: 800 }
 const SLEEP_AFTER_MS = 10 * 60_000
@@ -135,11 +156,37 @@ let visits = parseSavedHistory(readSaved(historyFile(), 'history', badFile('hist
 const historyError = (error: unknown) => console.error('snowy: history file', error)
 const historySaver = createSaver(historyFile(), () => JSON.stringify({ version: 1, history: visits }), 5000, historyError)
 
-/** For history the user removed, so it is gone from the disk at once. A failed write throws. */
-function writeHistoryNow(): void {
+/**
+ * For history the user removed, so it is gone from the disk at once. A failed write throws. A file that
+ * was set aside holds history too, but it is the only copy of what could not be read, so it goes only
+ * with `dropBad`.
+ */
+function writeHistoryNow(dropBad: boolean): void {
   historySaver.save()
-  // A file that was set aside holds history too.
-  rmSync(`${historyFile()}.bad`, { force: true })
+  if (dropBad) rmSync(`${historyFile()}.bad`, { force: true })
+}
+
+/** Tells the History view to read again. The message carries no history. */
+const historyChanged = perFrame(() => {
+  if (!win.isDestroyed()) win.webContents.send('history:changed')
+})
+
+function setVisits(next: Visit[]): void {
+  visits = next
+  historyChanged()
+}
+
+/** Removes visits from the list and the file at once. A failed write keeps them, and says so. */
+function removeVisits(gone: (visit: Visit) => boolean, dropBad = false): void {
+  const kept = visits
+  setVisits(visits.filter((visit) => !gone(visit)))
+  try {
+    writeHistoryNow(dropBad)
+  } catch (error) {
+    setVisits(kept)
+    historySaver.schedule()
+    notify(`Could not clear the history: ${(error as Error).message}`)
+  }
 }
 
 function saveSpaces(): void {
@@ -153,6 +200,7 @@ if (badFiles.includes('spaces.json')) saveSpaces()
 let win: BrowserWindow
 let overlay: Overlay
 const palette = new Palette()
+const suggestions = new Suggestions(() => win, () => paletteOf(look.get()))
 const views = new Map<string, WebContentsView>()
 const lastActive = new Map<string, number>()
 type SleepingHistory = { entries: NavigationEntry[]; index: number }
@@ -160,11 +208,18 @@ type SleepingHistory = { entries: NavigationEntry[]; index: number }
 const asleep = new Map<string, SleepingHistory>()
 /** The tabs whose page was asked to close for sleep, until it closes or refuses. */
 const fallingAsleep = new Map<string, SleepingHistory | null>()
+/** The tabs whose page gave a check for unsaved work no answer. A close that comes late keeps the tab. */
+const unanswered = new Map<string, SleepingHistory | null>()
+const closing = new Closing()
+/** How many questions about many tabs wait for their pages. A page that closes for one does not wake at once. */
+let checkingPages = 0
 /** The tabs whose page did not load or crashed. */
 const problems = new Map<string, Problem>()
 let lastProblem = 0
 /** The page of each tab that was last recorded: its address in the history, its real one, and its place in the tab's history. */
 const visited = new Map<string, { url: string; raw: string; index: number }>()
+/** The address a sleeping or restored tab loads again. The user went nowhere, so its visit keeps its time. */
+const reloading = new Map<string, string>()
 /** The address of each tab whose page answered with an error, so a move inside that page does not record it. */
 const errorPages = new Map<string, string>()
 let shownId: string | null = null
@@ -177,7 +232,7 @@ let homeOpen = true
 let devicesOpen = false
 const sidebarFile = () => join(app.getPath('userData'), 'sidebar.json')
 let sidebarShown = readSidebar(sidebarFile())
-const sidebarWidth = () => (sidebarShown ? SIDEBAR_W : 0)
+const look = new LookStore(app.getPath('userData'))
 let agentServer: AgentServer | undefined
 const devices = startDevices(() => win)
 
@@ -192,19 +247,45 @@ function tabOf(wc: WebContents): Tab | undefined {
 /** The agent that owns the tab showing this page, or null. */
 const ownerOf = (wc: WebContents): string | null => tabOf(wc)?.owner ?? null
 
-guardCertificates({ window: () => win, tabOf, front: () => (win.isVisible() ? frontPage() : undefined) })
+const untrusted = guardCertificates({ window: () => win, tabOf, front: () => (win.isVisible() ? frontPage() : undefined) })
+const signIn = guardSignIn({
+  window: () => win,
+  tabOf,
+  front: () => (win.isVisible() ? frontPage() : undefined),
+  shared: (id) => (agentServer?.activeClients(id) ?? []).length > 0,
+  taken: (id) => agentServer?.isTaken(id) === true,
+  notify: (text) => notify(text)
+})
 
-/** For each session, the question before a link opens in another app. */
-const mayOpenApp = new WeakMap<Session, (page: string, link: string) => Promise<boolean>>()
+/** For each session, what the user answered its sites. */
+const permissions = new WeakMap<Session, SitePermissions>()
+
+const siteInfo = new SiteInfo({
+  window: () => win,
+  onChange: () => emit(),
+  untrusted,
+  permissions: (session) => permissions.get(session),
+  userPages: () => [...views].flatMap(([id, view]) => (store.get(id)?.owner === null && view.webContents ? [view.webContents] : [])),
+  spaceName: (id) => store.snapshot().profiles.find((profile) => profile.id === id)?.name ?? id,
+  confirmDelete: (message, detail) => confirmDelete(message, detail),
+  notify: (text) => notify(text)
+})
 
 // Every session passes here once, so each space gets the handlers before its first page loads.
 app.on('session-created', (created) => {
-  mayOpenApp.set(created, guardPermissions(created, { window: () => win, ownedByAgent: (wc) => ownerOf(wc) !== null }))
+  // The user does not see the spare page, so it must not ask for anything either.
+  const refused = (wc: WebContents) => spare.holds(wc) || ownerOf(wc) !== null
+  const agentCanUse = (wc: WebContents) => (agentServer?.activeClients(tabOf(wc)?.id ?? '') ?? []).length > 0
+  const captures = (wc: WebContents) => void capturing.add(wc)
+  permissions.set(created, guardPermissions(created, { window: () => win, refused, agentCanUse, captures }))
+  wireScreenShare(created, notify)
   created.on('will-download', (_e, item, source) => onDownload(source, item.getURLChain()[0] ?? item.getURL()))
 })
 
 /** Pages that have shown something. Until then the stored address is the one that was asked for. */
 const loaded = new WeakSet<WebContents>()
+/** Pages that got the screen, the camera or the microphone, until they load another page. */
+const capturing = new WeakSet<WebContents>()
 /** The address a tab had before the user typed another one, while its page has shown nothing. */
 const replaced = new Map<string, string>()
 
@@ -214,7 +295,7 @@ const sameAddress = (a: string, b: string): boolean => URL.canParse(a) && URL.ca
 function onDownload(source: WebContents, url: string): void {
   const [id, view] = [...views].find(([, view]) => view.webContents === source) ?? []
   const tab = id ? store.get(id) : undefined
-  if (!id || !view || !tab || loaded.has(source) || !sameAddress(tab.url, url)) return
+  if (!id || !view || !tab || loaded.has(source) || !sameAddress(tab.url, withoutLogin(url))) return
   const before = replaced.get(id)
   replaced.delete(id)
   if (before) {
@@ -224,23 +305,57 @@ function onDownload(source: WebContents, url: string): void {
     return
   }
   // After this event, so the download still finds the tab that started it.
-  setImmediate(() => closeTab(id, false))
+  if (!tab.pinned) setImmediate(() => closeTab(id, false))
 }
 
 const downloads = new Downloads({
   downloadsDir,
   // A download in a tab the user took over is the user's.
   ownerOf: (wc) => ([...views].some(([id, view]) => view.webContents === wc && agentServer?.isTaken(id)) ? null : ownerOf(wc)),
-  onChange: () => emit()
+  onChange: () => emit(),
+  openTab: (path) => openFileTab(path),
+  notify,
+  onList(list, progress) {
+    if (win.isDestroyed()) return
+    win.webContents.send('downloads', list)
+    win.setProgressBar(progress)
+  }
+})
+
+/** Shows the list in the sidebar, which comes back when it was hidden. */
+function showDownloads(): void {
+  leavePageFullScreen()
+  if (!sidebarShown) setSidebar(true)
+  win.webContents.focus()
+  win.webContents.send('downloads:show')
+}
+
+const spare = new SpareTab({
+  create(profileId) {
+    const view = new WebContentsView({ webPreferences: pagePreferences({ profileId, owner: null }) })
+    view.setBounds(parked(pageArea()))
+    return view
+  },
+  space: () => (quitting || win.isDestroyed() ? null : store.activeProfileId())
 })
 
 const pageLogs = new PageLogs()
 
 const inspector = new Inspector(onInspectChange, notify)
 const finder = new Finder(emit)
+const pageFullScreen = new PageFullScreen(() => win)
+const pageStar = new PageBookmark({
+  list: () => bookmarks,
+  save: setBookmarks,
+  page: () => (problems.has(store.activeId ?? '') || !frontPage() ? undefined : activeTab()),
+  notify
+})
+const frozen = new FrozenPages()
+const linkStatus = new LinkStatus({ window: () => win, area: pageArea, colors: () => paletteOf(look.get()) })
 
 let menuRecording = false
 let addressFocus = 0
+let historyAsked = 0
 
 const recorder = new Recorder({
   recordingsDir: () => recordingsDir(downloadsDir()),
@@ -287,10 +402,15 @@ const appState = (): AppState => ({
   activeProfileId: store.activeProfileId(),
   inspect: inspector.state(),
   find: finder.state(),
+  bookmarked: pageStar.state(),
+  zoom: zoomPercent(problems.has(store.activeId ?? '') ? undefined : frontPage()),
   addressFocus,
+  historyAsked,
   problem: problems.get(store.activeId ?? '') ?? null,
+  connection: connection(),
   devices: devicesOpen,
   sidebar: sidebarShown,
+  look: look.get(),
   agents: agentServer?.agents() ?? [],
   questions: agentServer?.questions() ?? [],
   toast: downloads.toast(),
@@ -298,8 +418,75 @@ const appState = (): AppState => ({
   recipeRuns: agentServer?.recipeRuns() ?? [],
   activity: agentServer?.activityTotal() ?? 0,
   recording: recorder.state(),
-  control: control()
+  control: control(),
+  history: canMove(store.activeId)
 })
+
+/** Whether the tab has a page to go back or forward to, asleep or not. */
+function canMove(id: string | null): AppState['history'] {
+  const history = views.get(id ?? '')?.webContents?.navigationHistory
+  if (history) return { back: history.canGoBack(), forward: history.canGoForward() }
+  const past = asleep.get(id ?? '')
+  return { back: !!past && past.index > 0, forward: !!past && past.index < past.entries.length - 1 }
+}
+
+/** A sleeping tab wakes on the entry asked for, and comes to the front. */
+function goToEntry(id: string, index: number): void {
+  const wc = views.get(id)?.webContents
+  if (wc) return wc.navigationHistory.goToIndex(index)
+  const past = asleep.get(id)
+  if (!past?.entries[index] || !store.activate(id)) return
+  asleep.set(id, { entries: past.entries, index })
+  showActive()
+}
+
+/** One step back or forward. */
+function step(id: string, by: 1 | -1): void {
+  const history = views.get(id)?.webContents?.navigationHistory
+  if (history) return by < 0 ? history.goBack() : history.goForward()
+  const past = asleep.get(id)
+  if (past) goToEntry(id, past.index + by)
+}
+
+/** The native menu of the Back and Forward buttons. A page view would hide a menu drawn by the window. */
+function historyMenu(id: string, back: boolean): void {
+  const history = views.get(id)?.webContents?.navigationHistory
+  const past = history ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : asleep.get(id)
+  if (!past) return
+  const items = historyChoices(past.entries, past.index, back)
+  if (items.length === 0) return
+  const pick = (index: number) => {
+    goToEntry(id, index)
+    focusFront(id)
+  }
+  Menu.buildFromTemplate(items.map(({ index, label }) => ({ label, click: () => pick(index) }))).popup({ window: win })
+}
+
+/** A tab made behind takes no focus on a navigation, so a toolbar control gives its page the keyboard. */
+function focusFront(id: string): void {
+  const wc = views.get(id)?.webContents
+  if (wc && wc === frontPage()) wc.focus()
+}
+
+/** The page on screen, or null when there is none or it did not load. */
+function shownPage() {
+  const tab = activeTab()
+  const wc = frontPage()
+  return tab && wc && !problems.has(tab.id) ? { wc, profileId: tab.profileId, address: tab.url } : null
+}
+
+function connection(): AppState['connection'] {
+  const page = shownPage()
+  return page && siteInfo.connection(page.wc, page.address)
+}
+
+/** `x` and `y` are where the button sits in the window UI, which has its own zoom. */
+function openSiteMenu(x: unknown, y: unknown): void {
+  const page = shownPage()
+  if (!page || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x + y)) return
+  const zoom = win.webContents.getZoomFactor()
+  siteInfo.openMenu(page, Math.round(x * zoom), Math.round(y * zoom))
+}
 
 /** Newest first. A mention of a deleted space has nowhere to open, so it is left out. */
 function openableMentions(): Mention[] {
@@ -362,6 +549,7 @@ async function toggleInspect(): Promise<void> {
   if (!tab || !wc) return notify('Open a tab to point at')
   if (!agentServer || agentsStopped) return notify('Agents are stopped')
   if (eligibleAgents(agentServer.agents(), tab.profileId).length === 0) return notify('No agent has access to this space')
+  leavePageFullScreen()
   try {
     await inspector.start(wc, tab.id)
     wc.focus()
@@ -375,6 +563,7 @@ async function toggleInspect(): Promise<void> {
 function startFind(): void {
   const wc = frontPage()
   if (!wc || !store.activeId) return notify('Open a tab to search it')
+  leavePageFullScreen()
   inspector.end()
   finder.start(wc, store.activeId)
   win.webContents.focus()
@@ -384,6 +573,7 @@ const stepFind = (forward: boolean) => (finder.tabId() ? finder.step(forward) : 
 
 /** Puts the keyboard in the address field. Point and Find take its place, so they end. */
 function focusAddress(): void {
+  leavePageFullScreen()
   inspector.end()
   finder.end()
   addressFocus++
@@ -410,20 +600,55 @@ const covered = (): boolean => homeOpen || devicesOpen
 const frontPage = (): WebContents | undefined =>
   covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
 
+/**
+ * Only the page the user looks at may take the window. An agent must never move it: not from its own
+ * tab, and not with a click in a shared one. Without focus, the window would come over another app.
+ */
+function fillsScreen(wc: WebContents): boolean {
+  const id = store.activeId
+  if (!id || wc !== frontPage() || ownerOf(wc) !== null || !win.isFocused()) return false
+  const busy = new Set(agentServer?.agents().filter((agent) => agent.step).map((agent) => agent.client))
+  return !agentServer?.sharedWith(id).some((client) => busy.has(client))
+}
+
+/** A page that does not answer ignores a reload, so it gets a new process. */
+function reload(wc: WebContents | undefined, ignoringCache = false): void {
+  if (!wc || frozen.end(wc)) return
+  if (ignoringCache) wc.reloadIgnoringCache()
+  else wc.reload()
+}
+
+/** A menu click that acts on the page on screen, wherever the keyboard is. */
+const onFrontPage = (run: (wc: WebContents) => void) => (): void => {
+  const wc = frontPage()
+  if (wc) run(wc)
+}
+
+/** The click of an agent would land in the picker, so none starts while an agent can use the tab. */
+const pickElement = (wc: WebContents): void =>
+  control() === 'agent' ? notify('Take over the tab to inspect it') : inspectElement(wc)
+
 /** Zooms the page on screen, or snowy's own Home and Devices. `by` null gives the actual size. */
-function zoomPage(by: number | null): void {
-  const wc = frontPage() ?? win.webContents
-  wc.setZoomLevel(by === null ? 0 : wc.getZoomLevel() + by)
+function zoomPage(by: 1 | -1 | null): void {
+  const page = frontPage()
+  if (!page) {
+    const ui = win.webContents
+    return ui.setZoomLevel(by === null ? 0 : ui.getZoomLevel() + by / 2)
+  }
+  // The error page covers this one, so a change would not show.
+  if (problems.has(store.activeId!)) return
+  zoomStep(page, by)
+  emit()
 }
 
 function pageArea(): Rectangle {
   const { width, height } = win.getContentBounds()
-  const left = sidebarWidth()
-  return { x: left, y: TOOLBAR_H, width: width - left, height: height - TOOLBAR_H }
+  const left = sidebarShown ? GAP + SIDEBAR_W + GAP : GAP
+  return { x: left, y: PAGE_TOP, width: width - left - GAP, height: height - PAGE_TOP - GAP }
 }
 
 /** Left of the window, out of sight. */
-const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: TOOLBAR_H, width, height })
+const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: PAGE_TOP, width, height })
 
 /**
  * The active tab fills the page area, unless Home is open. An agent tab stays visible but sits
@@ -432,14 +657,29 @@ const parked = ({ width, height }: Size): Rectangle => ({ x: -width - 200, y: TO
  * A parked view keeps its size: Chromium gives its page no new size until it is on screen again.
  */
 function layout(): void {
+  // A page in full screen leaves it once another tab, Home or an error takes its place.
+  pageFullScreen.keepOnly(problems.has(store.activeId ?? '') ? undefined : frontPage())
   const shown = pageArea()
+  const { width, height } = win.getContentBounds()
   for (const [id, view] of views) {
     const front = id === store.activeId && !covered()
     const agent = store.get(id)?.owner != null
+    const full = pageFullScreen.holds(view.webContents)
     view.setVisible(front || agent)
-    view.setBounds(front && !problems.has(id) ? shown : parked(view.getBounds()))
+    view.setBounds(full ? { x: 0, y: 0, width, height } : front && !problems.has(id) ? shown : parked(view.getBounds()))
+    // Only on screen, so a screenshot of an agent tab behind keeps its corners.
+    view.setBorderRadius(front && !full ? PAGE_RADIUS : 0)
   }
+  const front = frontPage()
+  linkStatus.keep(pageFullScreen.holds(front) ? undefined : front, shown)
   placeOverlay()
+  signIn.check()
+}
+
+/** For what needs the sidebar or the toolbar, which a page in full screen hides. */
+function leavePageFullScreen(): void {
+  pageFullScreen.leave()
+  layout()
 }
 
 const watchedAgentTab = (): WebContentsView | undefined => {
@@ -500,11 +740,18 @@ function keepDrawing(): () => void {
 // The overlay hears only about the tab in front, so it can miss the end of an action. Main keeps the state.
 const busyPages = new Set<number>()
 
+/** A page that has not committed lists no entry, and its tab starts again with a plain load. */
+function historyOf({ navigationHistory: history }: WebContents): SleepingHistory | null {
+  // Not length(), which Chromium never gives as 0.
+  const entries = history.getAllEntries()
+  return entries.length > 0 ? { entries, index: history.getActiveIndex() } : null
+}
+
 /**
  * Gives a new page the history its tab had before it slept, and loads the entry it was on. Chromium
  * takes that page from its cache, however old it is, and puts back the scroll position and form text.
  */
-function wake(wc: WebContents, past: SleepingHistory, fresh: boolean): void {
+function wake(wc: WebContents, past: SleepingHistory, fresh: boolean, historyChanged: () => void): void {
   const url = past.entries[past.index]?.url ?? ''
   const restored = wc.navigationHistory.restore(past)
   // An agent must never read the old copy, so the address loads again at once and the page state is lost.
@@ -513,7 +760,9 @@ function wake(wc: WebContents, past: SleepingHistory, fresh: boolean): void {
     // The load adds an entry after the restored one for the same page, so Back would do nothing once.
     wc.once('did-navigate', () => {
       const at = wc.navigationHistory.getActiveIndex()
-      if (at === past.index + 1) wc.navigationHistory.removeEntryAtIndex(past.index)
+      if (at !== past.index + 1) return
+      wc.navigationHistory.removeEntryAtIndex(past.index)
+      historyChanged()
     })
     return void wc.loadURL(url).catch(() => undefined)
   }
@@ -531,11 +780,12 @@ const recordable = (id: string): boolean => store.get(id)?.owner === null && (ag
 
 /** A visit has no title yet: until the page gives one, Chromium makes it from the address. */
 function recordVisit(id: string, raw: string, index: number, replaces?: string): void {
+  reloading.delete(id)
   const tab = store.get(id)
   const url = historyUrl(raw)
   if (!tab || url === null || !recordable(id)) return void visited.delete(id)
   visited.set(id, { url, raw, index })
-  visits = addVisit(visits, { url, title: '', profileId: tab.profileId }, replaces)
+  setVisits(addVisit(visits, { url, title: '', profileId: tab.profileId, at: Date.now() }, replaces))
   historySaver.schedule()
 }
 
@@ -557,13 +807,16 @@ function recordInPage(id: string, wc: WebContents, raw: string): void {
  * An agent tab keeps running in the background, so its throttling is off. It also takes no focus
  * on a navigation and opens no dialog over the window.
  */
-const pagePreferences = ({ profileId, owner }: Tab): WebPreferences => ({
+const pagePreferences = ({ profileId, owner }: Pick<Tab, 'profileId' | 'owner'>, behind = false): WebPreferences => ({
   partition: `persist:${profileId}`,
   sandbox: true,
   contextIsolation: true,
   backgroundThrottling: owner === null,
-  focusOnNavigation: owner === null,
+  // A tab made behind must not take the keyboard when its page arrives.
+  focusOnNavigation: owner === null && !behind,
   disableDialogs: owner !== null,
+  // Electron would take the window to full screen itself. See PageFullScreen.
+  disableHtmlFullscreenWindowResize: true,
   // disableDialogs does not stop window.print().
   ...(owner !== null && { preload: join(__dirname, '../preload/agent-page.js'), nodeIntegrationInSubFrames: true })
 })
@@ -574,13 +827,19 @@ const formLoad = ({ contentType, boundary, data }: PostBody): LoadURLOptions => 
   extraHeaders: `content-type: ${contentType}${boundary ? `; boundary=${boundary}` : ''}`
 })
 
-/** `fresh` asks the server again when the tab wakes from sleep. `popup` is for a tab that a page opened. */
-function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView | undefined {
+/** `fresh` asks the server again when the tab wakes from sleep. `popup` is for a tab that a page opened, `behind` for one made behind. */
+function ensureView(id: string, fresh = false, popup?: Popup, behind = false): WebContentsView | undefined {
   const existing = views.get(id)
   if (existing) return existing
   const tab = store.get(id)
   if (!tab) return undefined
-  const view = new WebContentsView(popup?.page ? { webContents: popup.page } : { webPreferences: pagePreferences(tab) })
+  const again = tab.sleeping ? historyUrl(tab.url) : null
+  if (again !== null) reloading.set(id, again)
+  // The spare was made to take the keyboard, so a tab made behind loads its own.
+  const startPage = tab.owner === null && !popup && !behind && !asleep.has(id) && sameUrl(tab.url, NEW_TAB_URL)
+  const ready = startPage ? spare.take(tab.profileId) : null
+  const view =
+    ready?.view ?? new WebContentsView(popup?.page ? { webContents: popup.page } : { webPreferences: pagePreferences(tab, behind) })
   const wc = view.webContents
   wc.setAudioMuted(tab.muted)
   wc.on('audio-state-changed', ({ audible }) => {
@@ -592,36 +851,82 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     const items = pageMenu(wc, params, downloads.mediaMenu(wc, params), openUrlTab, (text) => clipboard.writeText(text))
     Menu.buildFromTemplate(items).popup({ window: win })
   })
+  siteInfo.watch(wc)
+  signIn.watch(wc)
   pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])
-  wc.on('page-title-updated', (_e, title, explicitSet) => {
+  const named = (title: string, explicitSet: boolean) => {
     if (store.update(id, { title })) emit()
     // A late title can belong to another page.
     const tab = store.get(id)
     const url = visited.get(id)?.url
     if (explicitSet === false || !tab || !url || historyUrl(wc.getURL()) !== url || !recordable(id)) return
-    visits = nameVisit(visits, tab.profileId, url, title)
+    setVisits(nameVisit(visits, tab.profileId, url, title))
     historySaver.schedule()
-  })
+  }
+  wc.on('page-title-updated', (_e, title, explicitSet) => named(title, explicitSet))
   wc.on('found-in-page', (_e, result) => finder.found(wc, result))
+  wc.on('enter-html-full-screen', () => {
+    // Refused here and not at the permission: Chromium has told the page yes by then, and it would stay stuck.
+    if (!fillsScreen(wc)) return void exitPage(wc)
+    inspector.end()
+    finder.end()
+    pageFullScreen.enter(wc)
+    layout()
+  })
+  wc.on('leave-html-full-screen', () => {
+    if (pageFullScreen.left(wc)) layout()
+  })
+  // A click in the page takes the keyboard from the address field. A tab behind cannot be clicked.
+  wc.on('focus', () => {
+    if (id === store.activeId && !covered()) suggestions.dismiss()
+  })
+  // An agent's own tab never shows its links, also while the user watches it. A video alone on the screen shows none.
+  linkStatus.watch(wc, () => store.get(id)?.owner === null && wc === frontPage() && !pageFullScreen.holds(wc))
   const failed = (code: string, url: string, crashed: boolean) => {
-    problems.set(id, { id: ++lastProblem, code, url, crashed })
+    frozen.forget(wc)
+    problems.set(id, { id: ++lastProblem, code, url: withoutLogin(url), crashed })
     layout()
     emit()
   }
-  wc.on('did-fail-load', (_e, _code, name, url, isMainFrame) => {
-    if (!isMainFrame) return
+  const historyChanged = watchNavigation(wc, {
+    loading(loading) {
+      // Only a change goes to the window.
+      if (views.get(id) !== view || store.get(id)?.loading === loading) return
+      store.update(id, { loading })
+      emit()
+    },
+    moved: emit
+  })
+  wc.on('did-fail-load', (_e, code, name, url, isMainFrame) => {
+    // ERR_ABORTED: the user stopped the load, or another load took its place.
+    if (!isMainFrame || code === -3) return
     visited.delete(id)
     // Chromium moves to the address that failed, but sends no did-navigate for it.
     const source = localPort(store.get(id)?.url ?? '') === localPort(url) ? {} : { source: null }
     store.update(id, { url, title: '', favicon: null, ...source })
     failed(name, url, false)
   })
+  // The question covers the page like a failed load, so it waits on a tab that is not in front.
+  frozen.watch(wc, (on) => {
+    if (on) {
+      // A tab that closed has nothing to ask, and a failed load has its own screen.
+      if (views.get(id) !== view || problems.has(id)) return
+      problems.set(id, { id: ++lastProblem, code: '', url: withoutLogin(wc.getURL()), crashed: false, hung: true })
+    } else if (!problems.get(id)?.hung || !problems.delete(id)) return
+    layout()
+    emit()
+  })
   wc.on('render-process-gone', (_e, { reason }) => {
+    if (frozen.gone(wc)) return
     // The process of a page that closes ends too.
     if (reason !== 'clean-exit' && views.get(id) === view && !fallingAsleep.has(id)) failed(reason, wc.getURL(), true)
   })
-  wc.on('did-navigate', (_e, url, httpResponseCode) => {
+  const arrived = (address: string, httpResponseCode: number) => {
+    // Chromium gives the event of a source view the address of the page itself.
+    const url = wc.getURL() === `view-source:${address}` ? wc.getURL() : address
     loaded.add(wc)
+    siteInfo.arrived(wc, url)
+    frozen.forget(wc)
     if (problems.delete(id)) {
       layout()
       emit()
@@ -636,17 +941,29 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
       errorPages.set(id, historyUrl(url) ?? '')
     } else {
       errorPages.delete(id)
-      recordVisit(id, url, history.getActiveIndex())
+      const address = historyUrl(url)
+      // Kept in `visited` all the same, so a late title and a move inside the page work as usual.
+      if (address !== null && reloading.get(id) === address) visited.set(id, { url: address, raw: url, index: history.getActiveIndex() })
+      else recordVisit(id, url, history.getActiveIndex())
     }
     // A repo label belongs to one port, so a move to another port drops it.
     const moved = localPort(store.get(id)?.url ?? '') !== localPort(url)
     if (!store.update(id, moved ? { url, title, source: null } : { url, title })) return
     refreshSource(id)
     emit()
+  }
+  wc.on('did-navigate', (_e, url, httpResponseCode) => {
+    capturing.delete(wc)
+    arrived(url, httpResponseCode)
+    spare.visited(tab.profileId, url)
   })
   // A page with unsaved work asks to stay. Without this, Electron cancels the load and says nothing.
   wc.on('will-prevent-unload', (event) => {
-    if (fallingAsleep.delete(id)) return void lastActive.set(id, Date.now())
+    if (fallingAsleep.delete(id) || unanswered.delete(id)) return void lastActive.set(id, Date.now())
+    // The user must see the page that the question is about.
+    const behind = closing.settle(id) && (covered() || store.activeId !== id)
+    const front = { id: store.activeId, home: homeOpen, devices: devicesOpen }
+    if (behind) showTab(store.get(id))
     const leave =
       store.get(id)?.owner !== null ||
       dialog.showMessageBoxSync(win, {
@@ -657,7 +974,14 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
         defaultId: 1,
         cancelId: 1
       }) === 0
-    if (leave) event.preventDefault()
+    if (!leave) return
+    event.preventDefault()
+    // The tab goes, so what the user was on before the question comes back.
+    if (!behind) return
+    if (front.id) store.activate(front.id)
+    homeOpen = front.home
+    devicesOpen = front.devices
+    refresh()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (!isMainFrame) return
@@ -667,12 +991,15 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
   wc.on('page-favicon-updated', (_e, icons) => {
     if (store.update(id, { favicon: icons[0] ?? null })) emit()
   })
-  wc.setWindowOpenHandler(({ url, postBody, referrer }) => {
+  wc.setWindowOpenHandler(({ url, postBody, referrer, disposition }) => {
     const current = store.get(id)
     // A popup from an agent tab is dropped, so an agent never opens a tab in front of the user.
     if (!current || current.owner !== null) return { action: 'deny' }
     // Only an agent can click in a shared tab that is not on screen, so its popup stays behind.
-    const front = id === store.activeId && !covered()
+    const watched = id === store.activeId && !covered()
+    // Cmd+click and a middle click ask for a new tab, and to stay on this page.
+    const behind = disposition === 'background-tab'
+    const front = watched && !behind
     // The opener fills these pages itself, or sends a form to them, so the tab must get the real page.
     // An address that Chromium refuses comes as about:blank#blocked.
     if (/^(about:blank$|blob:)/i.test(url) || (canLoadAgain(url) && postBody)) {
@@ -680,28 +1007,22 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
       return {
         action: 'allow',
         outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences: pagePreferences(current) },
+        overrideBrowserWindowOptions: { webPreferences: pagePreferences(current, !front) },
         createWindow: (options) =>
           openPopup(current, url, front, { page: (options as { webContents?: WebContents }).webContents, load })
       }
     }
-    if (front && /^(mailto|tel|sms|facetime):/i.test(url)) {
-      mayOpenApp
-        .get(wc.session)?.(wc.getURL(), url)
+    if (watched && /^(mailto|tel|sms|facetime):/i.test(url)) {
+      permissions
+        .get(wc.session)
+        ?.mayOpenApp(wc.getURL(), url)
         .then((yes) => (yes ? shell.openExternal(url) : undefined))
         .catch((error: unknown) => console.error('snowy: open in another app', error))
     }
     const target = canLoadAgain(url) ? toUrl(url) : null
     if (!target) return { action: 'deny' }
     if (front) openTab(target, current.profileId, current.groupId, true)
-    else {
-      const tab = store.open(target, current.profileId, current.groupId, true, { activate: false })
-      if (tab) {
-        ensureView(tab.id)
-        lastActive.set(tab.id, Date.now())
-        emit()
-      }
-    }
+    else openBehind(target, current.profileId, current.groupId, { reuse: !behind, opener: id })
     return { action: 'deny' }
   })
   // window.close() in the page destroys it and leaves a dead view, so the tab closes like any other.
@@ -710,21 +1031,30 @@ function ensureView(id: string, fresh = false, popup?: Popup): WebContentsView |
     if (views.get(id) !== view || quitting || win.isDestroyed()) return
     views.delete(id)
     win.contentView.removeChildView(view)
-    if (fallingAsleep.has(id)) fellAsleep(id)
+    if (fallingAsleep.has(id) || unanswered.has(id)) fellAsleep(id)
     else closeTab(id, true, store.get(id)?.owner === null)
   })
   // Before the view is added: later, a view that is hidden or parked gives its page no size.
   view.setBounds(parked(tab.owner === null ? pageArea() : AGENT_VIEWPORT))
   win.contentView.addChildView(view)
   views.set(id, view)
-  store.update(id, { sleeping: false })
+  // A spare or a pop-up page can be in the middle of its load, with the start of it already past.
+  store.update(id, { sleeping: false, loading: wc.isLoadingMainFrame() })
   syncThrottling()
   layout()
   problems.delete(id)
   const past = asleep.get(id)
   asleep.delete(id)
-  if (past) wake(wc, past, fresh)
-  else if (!popup?.page) void wc.loadURL(tab.url, popup?.load).catch(() => undefined)
+  if (past) wake(wc, past, fresh, historyChanged)
+  else if (ready) {
+    // A spare that still loads sends its events to the tab. One that is there already sends none.
+    // Not length(), which counts the empty entry of a page that has shown nothing.
+    if (wc.navigationHistory.getAllEntries().length > 0) {
+      arrived(wc.getURL(), 200)
+      named(wc.getTitle(), true)
+      store.update(id, { favicon: ready.favicon })
+    }
+  } else if (!popup?.page) void wc.loadURL(store.loadAddress(tab), popup?.load).catch(() => undefined)
   return view
 }
 
@@ -733,8 +1063,8 @@ type Popup = { page: WebContents | undefined; load: LoadURLOptions }
 
 /** Opens a pop-up as a tab next to its opener. With `front` false it stays behind the page the user reads. */
 function openPopup(opener: Tab, url: string, front: boolean, popup: Popup): WebContents {
-  const tab = store.open(url, opener.profileId, opener.groupId, false, { activate: front })
-  const view = tab && ensureView(tab.id, false, popup)
+  const tab = store.open(url, opener.profileId, opener.groupId, false, { activate: front, opener: front ? undefined : opener.id })
+  const view = tab && ensureView(tab.id, false, popup, !front)
   if (!view) throw new Error('No space for the pop-up')
   lastActive.set(tab.id, Date.now())
   if (front) showActive()
@@ -775,17 +1105,21 @@ function forgetTab(id: string): void {
   replaced.delete(id)
   problems.delete(id)
   visited.delete(id)
+  reloading.delete(id)
   errorPages.delete(id)
   asleep.delete(id)
   fallingAsleep.delete(id)
+  unanswered.delete(id)
+  closing.settle(id)
   agentServer?.tabClosed(id)
 }
 
 /** `focus` is false when an agent caused the change, so the keyboard stays where the user types. */
 function showActive(focus = true): void {
-  homeOpen = false
-  devicesOpen = false
   const id = store.activeId
+  // With only pinned tabs left none is in front, and Home stands in the empty page area.
+  homeOpen = !id && store.snapshot().tabs.some((tab) => tab.pinned)
+  devicesOpen = false
   if (shownId && shownId !== id) lastActive.set(shownId, Date.now())
   shownId = id
   if (id) {
@@ -796,7 +1130,10 @@ function showActive(focus = true): void {
     refreshSource(id)
   } else {
     layout()
+    // The page that had the keyboard is gone.
+    if (homeOpen && focus) win.webContents.focus()
   }
+  spare.schedule()
   emit()
 }
 
@@ -804,11 +1141,21 @@ function showActive(focus = true): void {
 function refresh(focus = true): void {
   if (!covered()) return showActive(focus)
   layout()
+  spare.schedule()
   emit()
 }
 
 function openTab(url: string, profileId: string, groupId: string, reuse: boolean): void {
   if (store.open(url, profileId, groupId, reuse)) showActive()
+}
+
+/** Loads a tab and leaves the user where they are. A new one goes next to `opener`, or last. */
+function openBehind(url: string, profileId: string, groupId: string, { reuse = false, opener }: { reuse?: boolean; opener?: string } = {}): void {
+  const tab = store.open(url, profileId, groupId, reuse, { activate: false, opener })
+  if (!tab) return
+  ensureView(tab.id, false, undefined, true)
+  lastActive.set(tab.id, Date.now())
+  emit()
 }
 
 function closeTab(id: string, keep = true, focus = true): void {
@@ -817,6 +1164,59 @@ function closeTab(id: string, keep = true, focus = true): void {
   forgetTab(id)
   if (wasActive) refresh(focus)
   else emit()
+}
+
+/**
+ * A close by the user. A page with unsaved work can refuse it, see will-prevent-unload. An agent's tab cannot.
+ * A pinned tab does not close.
+ */
+function closeByUser(id: string): void {
+  if (store.get(id)?.pinned) return leavePinned(id)
+  if (closing.has(id)) return
+  const wc = views.get(id)?.webContents
+  // A sleeping, crashed or failed page has nothing to lose.
+  if (!wc || store.get(id)?.owner !== null || problems.has(id)) return closeTab(id)
+  fallingAsleep.delete(id)
+  unanswered.delete(id)
+  closing.ask(id, wc, () => closeTab(id))
+}
+
+/** The agents that run a call or wait. */
+const busyAgents = () => new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
+
+/**
+ * A tab with sound, or one that got the screen, camera or microphone, so a call does not end.
+ * Or a shared tab while its agent runs a call or waits.
+ */
+const inUse = (id: string, wc: WebContents, busy: Set<string>): boolean =>
+  capturing.has(wc) || wc.isCurrentlyAudible() || (agentServer?.sharedWith(id).some((client) => busy.has(client)) ?? false)
+
+/**
+ * Puts these tabs of the user to sleep, to find the ones with unsaved work: only a close asks a page.
+ * Those refuse and stay as they are. Gives their ids. A page in use or recording is left alone, and not
+ * checked. Only for after the user said yes to the close.
+ */
+async function unsavedAmong(ids: string[]): Promise<string[]> {
+  checkingPages++
+  const busy = busyAgents()
+  const recording = recorder.state()?.tabId
+  const refused = await Promise.all(
+    ids.map(async (id) => {
+      const wc = views.get(id)?.webContents
+      const tab = store.get(id)
+      // A page that cannot load again would be lost by the question itself.
+      if (!wc || tab?.owner !== null || !canLoadAgain(tab.url) || problems.has(id) || closing.has(id)) return []
+      if (id === recording || inUse(id, wc, busy)) return []
+      markFallingAsleep(id, wc)
+      const refused = await refusesToClose(wc)
+      // With no answer the mark for sleep moves aside, so a later crash still shows and the tab can sleep again.
+      const past = fallingAsleep.get(id) ?? null
+      if (refused === null && fallingAsleep.delete(id)) unanswered.set(id, past)
+      return refused ? [id] : []
+    })
+  )
+  checkingPages--
+  return refused.flat()
 }
 
 const self = { pid: process.pid, uid: process.getuid!() }
@@ -847,12 +1247,15 @@ async function stopAndReport(server: { port: number; root: string }): Promise<vo
   }
 }
 
-/** Closes the tabs of a group. It asks first about a local server that only this group shows, and about tabs that Reopen cannot bring back. */
+/**
+ * Closes the tabs of a group. It asks first about a local server that only this group shows, and about tabs
+ * that Reopen cannot bring back. After that, it asks about unsaved work.
+ */
 async function closeGroup(id: string): Promise<void> {
   const servers = await stoppableServers(id)
   const { groups, tabs } = store.snapshot()
   const name = groups.find((group) => group.id === id)?.name
-  const count = tabs.filter((tab) => tab.groupId === id).length
+  const count = tabs.filter((tab) => tab.groupId === id && !tab.pinned).length
   const losesTabs = count > CLOSED_LIMIT
   let stop = false
   if (servers.length || losesTabs) {
@@ -872,6 +1275,19 @@ async function closeGroup(id: string): Promise<void> {
     })
     if (response === cancelId) return
     stop = servers.length > 0 && response === 0
+  }
+  const unsaved = await unsavedAmong(store.snapshot().tabs.filter((tab) => tab.groupId === id && !tab.pinned).map((tab) => tab.id))
+  if (unsaved.length) {
+    showTab(store.get(unsaved[0]!))
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Close the group "${name}"?`,
+      detail: unsavedLine(unsaved.length),
+      buttons: ['Close Group', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response === 1) return
   }
   // Read again: an agent can open a tab on one of these ports while the box is up.
   const unused = new Set(groupServers(store.snapshot().tabs, id).map((server) => server.port))
@@ -928,7 +1344,29 @@ function setDefaultBrowser(): void {
 function spaceTabs(): Tab[] {
   const { groups, tabs } = store.snapshot()
   const profileId = store.activeProfileId()
-  return groups.filter((group) => group.profileId === profileId).flatMap((group) => tabs.filter((tab) => tab.groupId === group.id))
+  return [
+    ...tabs.filter((tab) => tab.profileId === profileId && tab.pinned),
+    ...groups
+      .filter((group) => group.profileId === profileId)
+      .flatMap((group) => tabs.filter((tab) => tab.groupId === group.id && !tab.pinned))
+  ]
+}
+
+/**
+ * A close of the pinned tab in front. The user goes to the unpinned tab of theirs that they used last,
+ * or to Home when the space has none. The pinned page stays loaded.
+ */
+function leavePinned(id: string): void {
+  // Behind another tab, Home or Devices it is not on screen, so there is nothing to leave.
+  if (id !== store.activeId || covered()) return
+  const used = (other: Tab) => lastActive.get(other.id) ?? 0
+  const [next] = spaceTabs()
+    .filter((other) => !other.pinned && other.owner === null)
+    .sort((a, b) => used(b) - used(a))
+  if (next) return showTab(next)
+  homeOpen = true
+  refresh()
+  win.webContents.focus()
 }
 
 function showTab(tab: Tab | undefined): void {
@@ -945,32 +1383,36 @@ function stepTab(by: 1 | -1): void {
 }
 
 function sleepIdleTabs(): void {
-  const busy = new Set(agentServer?.agents().filter((a) => a.step || a.waiting).map((a) => a.client))
+  const busy = busyAgents()
   for (const [id, view] of views) {
     const tab = store.get(id)
-    if (id === store.activeId || !tab || tab.owner !== null || !canLoadAgain(tab.url) || fallingAsleep.has(id)) continue
-    // A tab with sound counts as in use, so a call that is quiet for a moment does not end.
-    // A shared tab stays awake while an agent that has it runs a call or waits.
-    const inUse = view.webContents.isCurrentlyAudible() || agentServer?.sharedWith(id).some((client) => busy.has(client))
-    if (inUse) lastActive.set(id, Date.now())
+    if (id === store.activeId || !tab || tab.owner !== null || !canLoadAgain(tab.url)) continue
+    if (fallingAsleep.has(id) || closing.has(id)) continue
+    // Sleep would close the developer tools and lose what the user does in them.
+    if (inUse(id, view.webContents, busy) || view.webContents.isDevToolsOpened()) lastActive.set(id, Date.now())
     if (Date.now() - (lastActive.get(id) ?? 0) < SLEEP_AFTER_MS) continue
-    const history = view.webContents.navigationHistory
-    // A page that never loaded has no history, and wakes with a plain load.
-    fallingAsleep.set(id, history.length() > 0 ? { entries: history.getAllEntries(), index: history.getActiveIndex() } : null)
+    markFallingAsleep(id, view.webContents)
     // A page with unsaved work refuses, and stays awake. See will-prevent-unload.
     view.webContents.close({ waitForBeforeUnload: true })
   }
+  spare.dropOld()
   // An expired grant fires no event.
   syncThrottling()
 }
 
+/** Keeps the history of a page that is about to close for sleep. */
+function markFallingAsleep(id: string, wc: WebContents): void {
+  fallingAsleep.set(id, historyOf(wc))
+}
+
 /** The page of a tab closed to sleep. The user can come back to the tab just before that. */
 function fellAsleep(id: string): void {
-  const past = fallingAsleep.get(id)
+  const past = fallingAsleep.get(id) ?? unanswered.get(id)
   fallingAsleep.delete(id)
+  unanswered.delete(id)
   if (past) asleep.set(id, past)
-  store.update(id, { sleeping: true })
-  if (id === store.activeId) refresh()
+  store.update(id, { sleeping: true, loading: false })
+  if (id === store.activeId && !checkingPages) refresh()
   else emit()
 }
 
@@ -1026,23 +1468,48 @@ async function loadRoots(): Promise<void> {
 
 const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
 
-/** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front. */
-function openMention(mention: Mention): void {
+/** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front, unless all stay `behind`. */
+function openMention(mention: Mention, behind: boolean): void {
   const group = `${mention.profile}-main`
   const urls = [mention.url, ...mention.links.map((link) => link.url)]
   const tabs = urls.flatMap((url, index) => {
-    const tab = store.open(url, mention.profile, group, true, { activate: index === 0 })
+    const tab = store.open(url, mention.profile, group, !behind, { activate: !behind && index === 0 })
     return tab ? [tab] : []
   })
   // Load every tab now, so the sidebar shows titles. The sleep timer counts from here.
   for (const tab of tabs) {
-    ensureView(tab.id)
+    ensureView(tab.id, false, undefined, behind)
     lastActive.set(tab.id, Date.now())
   }
-  showActive()
+  if (behind) emit()
+  else showActive()
 }
 
 const openFileTab = (path: string): void => openUrlTab(pathToFileURL(path).href)
+
+/** The source of a page opens right after it, in its space and group. */
+function openSourceTab(page: Tab, url: string): void {
+  const beside = store.snapshot().tabs.filter((tab) => tab.groupId === page.groupId)
+  const next = beside[beside.findIndex((tab) => tab.id === page.id) + 1]?.id ?? null
+  const tab = store.open(url, page.profileId, page.groupId, false)
+  if (!tab) return
+  store.move(tab.id, next)
+  showActive()
+}
+
+const fileActions = new FileActions({
+  win: () => win,
+  front() {
+    const wc = frontPage()
+    const tab = activeTab()
+    return wc && tab && !problems.has(tab.id) ? { tab, wc } : undefined
+  },
+  downloads,
+  downloadsDir,
+  openTab: openFileTab,
+  openSource: openSourceTab,
+  notify
+})
 
 function togglePalette(): void {
   const snapshot = store.snapshot()
@@ -1062,7 +1529,7 @@ function togglePalette(): void {
     canOpenLast: openableMentions().length > 0,
     agentsStopped
   })
-  palette.toggle(win, { tabs, available })
+  palette.toggle(win, { tabs, available, colors: paletteOf(look.get()) })
 }
 
 function runPaletteAction(action: PaletteAction): void {
@@ -1079,7 +1546,7 @@ function runPaletteAction(action: PaletteAction): void {
   else if (action.name === 'reopen-tab') reopen(store.activeProfileId(), 1)
   else if (action.name === 'open-last') {
     const [last] = openableMentions()
-    if (last) openMention(last)
+    if (last) openMention(last, false)
   } else if (action.name === 'home') {
     homeOpen = true
     devicesOpen = false
@@ -1100,16 +1567,23 @@ function parsePaletteAction(value: unknown): PaletteAction | null {
   return null
 }
 
+/** The bookmarks and visited pages that match the text, for the command bar and the address field. */
+function matches(query: string): PaletteMatches {
+  const text = query.slice(0, 200)
+  const found = searchBookmarks(bookmarks, text, 4)
+  // Left out before the limit, so an open tab or a bookmark does not take the place of another page.
+  const skip = new Set([...spaceTabs(), ...found].flatMap(({ url }) => historyUrl(url) ?? []))
+  return { bookmarks: found, history: searchHistory(visits, store.activeProfileId(), text, skip, 5) }
+}
+
 function wirePaletteIpc(): void {
   // The command bar asks for matches as the user types. The lists are too big to send in its address.
-  ipcMain.handle('palette:search', (e, query) => {
-    if (!palette.owns(e.sender) || typeof query !== 'string') return { bookmarks: [], history: [] }
-    const text = query.slice(0, 200)
-    const found = searchBookmarks(bookmarks, text, 4)
-    // Left out before the limit, so an open tab or a bookmark does not take the place of another page.
-    const skip = new Set([...spaceTabs(), ...found].flatMap(({ url }) => historyUrl(url) ?? []))
-    return { bookmarks: found, history: searchHistory(visits, store.activeProfileId(), text, skip, 5) }
-  })
+  ipcMain.handle('palette:search', (e, query) =>
+    palette.owns(e.sender) && isStr(query) ? matches(query) : { bookmarks: [], history: [] }
+  )
+  ipcMain.handle('suggestions:search', (e, query) =>
+    fromChrome(e) && isStr(query) ? matches(query) : { bookmarks: [], history: [] }
+  )
   ipcMain.on('palette:close', (e) => {
     if (palette.owns(e.sender)) palette.close()
   })
@@ -1147,11 +1621,7 @@ function wireFilesIpc(): void {
     fromChrome(e) && isStr(root) && isStr(query) && fileRoots.includes(root) ? searchFiles(root, query) : []
   )
   onChrome('files:open', async (path) => {
-    if (!isStr(path) || !(await isInside(fileRoots, path))) return
-    if (opensInTab(path)) return openFileTab(path)
-    // A tab stays blank for a zip or a document. Finder shows the file and runs nothing.
-    shell.showItemInFolder(path)
-    notify(`${basename(path)} cannot open in a tab. Shown in Finder`)
+    if (isStr(path) && (await isInside(fileRoots, path))) fileActions.openPath(path)
   })
   // Showing a file in Finder changes nothing, so any existing absolute path is fine, including a typed file: tab.
   onChrome('files:reveal', (path) => {
@@ -1172,16 +1642,21 @@ async function confirmDelete(message: string, detail: string): Promise<boolean> 
 }
 
 async function clearHistory(): Promise<void> {
-  if (!(await confirmDelete('Clear the history?', 'The visited pages of all spaces are removed.'))) return
-  const kept = visits
-  visits = []
-  try {
-    writeHistoryNow()
-  } catch (error) {
-    visits = kept
-    historySaver.schedule()
-    notify(`Could not clear the history: ${(error as Error).message}`)
+  if (await confirmDelete('Clear the history?', 'The visited pages of all spaces are removed.')) removeVisits(() => true, true)
+}
+
+/** Shows the History view. The sidebar comes back if it is hidden, and takes the keyboard. */
+function showHistory(): void {
+  leavePageFullScreen()
+  historyAsked++
+  if (!sidebarShown) setSidebar(true)
+  // The Devices list takes the place of the other sidebar views.
+  if (devicesOpen) {
+    devicesOpen = false
+    refresh(false)
   }
+  win.webContents.focus()
+  emit()
 }
 
 /** Deleting a space removes its tabs and history and wipes its logins and cookies, so it asks first. */
@@ -1189,15 +1664,22 @@ async function deleteSpace(id: string): Promise<void> {
   const space = store.snapshot().profiles.find((p) => p.id === id)
   if (!space || store.snapshot().profiles.length < 2) return
   const tabs = store.snapshot().tabs.filter((tab) => tab.profileId === id).length
+  const message = `Delete the space "${space.name}"?`
   const detail = `Its ${tabs} open tab${tabs === 1 ? '' : 's'}, logins, cookies and history are removed.`
-  if (!(await confirmDelete(`Delete the space "${space.name}"?`, detail))) return
+  if (!(await confirmDelete(message, detail))) return
+  const unsaved = await unsavedAmong(store.snapshot().tabs.filter((tab) => tab.profileId === id).map((tab) => tab.id))
+  if (unsaved.length) {
+    showTab(store.get(unsaved[0]!))
+    if (!(await confirmDelete(message, unsavedLine(unsaved.length)))) return
+  }
   const ids = store.removeProfile(id)
   if (!ids) return
   ids.forEach(forgetTab)
-  visits = visits.filter((visit) => visit.profileId !== id)
+  spare.drop(id)
+  setVisits(visits.filter((visit) => visit.profileId !== id))
   // Before saveSpaces, so a crash between the two leaves no history of a space that is gone.
   try {
-    writeHistoryNow()
+    writeHistoryNow(true)
   } catch (error) {
     historyError(error)
     historySaver.schedule()
@@ -1252,6 +1734,7 @@ function importBookmarks(path: string, from: string): void {
     const { all, added } = importInto(bookmarksFile(), bookmarks, readBookmarksFile(path))
     bookmarks = all
     win.webContents.send('bookmarks:changed')
+    emit()
     notify(added > 0 ? `Imported ${added} bookmark${added === 1 ? '' : 's'} from ${from}` : `No new bookmarks in ${from}`)
   } catch (error) {
     notify(`Could not import from ${from}: ${(error as Error).message}`)
@@ -1268,6 +1751,7 @@ function setBookmarks(next: Bookmark[]): boolean {
   }
   bookmarks = next
   win.webContents.send('bookmarks:changed')
+  emit()
   return true
 }
 
@@ -1282,6 +1766,7 @@ async function removeBookmarkFolder(folder: string[]): Promise<void> {
 
 function wireBookmarksIpc(): void {
   ipcMain.handle('bookmarks:list', (e) => (fromChrome(e) ? bookmarks : []))
+  onChrome('bookmarks:toggle-page', () => pageStar.toggle())
   onChrome('bookmarks:remove', (key) => {
     if (isStr(key)) setBookmarks(removeBookmark(bookmarks, key))
   })
@@ -1347,26 +1832,154 @@ function wireSpacesIpc(): void {
   })
 }
 
-/** Right-click on a tab: share it with an agent that has access to its profile, or take it back. */
+/** Opens a tab right below another one, in its group. It does not show it yet. */
+function openBelow(tab: Tab, url: string): Tab | null {
+  const next = tabsBelow(store.snapshot().tabs, tab)[0]
+  const opened = store.open(url, tab.profileId, tab.groupId, false)
+  if (opened) store.move(opened.id, next?.id ?? null)
+  return opened
+}
+
+/** Opens the same page right below the tab, with its back history. */
+function duplicateTab(id: string): void {
+  const tab = store.get(id)
+  if (!tab) return
+  const wc = views.get(id)?.webContents
+  const past = asleep.get(id) ?? (wc && historyOf(wc))
+  const copy = openBelow(tab, tab.url)
+  if (!copy) return
+  store.update(copy.id, { title: tab.title, favicon: tab.favicon, muted: tab.muted })
+  // The new view starts like one that wakes from sleep.
+  if (past) asleep.set(copy.id, past)
+  showActive()
+}
+
+function reloadTab(id: string): void {
+  const view = views.get(id)
+  if (view) return reload(view.webContents)
+  // A sleeping tab wakes behind, and asks the server again.
+  if (!ensureView(id, true)) return
+  lastActive.set(id, Date.now())
+  emit()
+}
+
+function setMuted(id: string, muted: boolean): void {
+  if (!store.update(id, { muted })) return
+  views.get(id)?.webContents.setAudioMuted(muted)
+  emit()
+}
+
+/**
+ * Closes several tabs beside `keep`. It asks first when Reopen cannot bring them all back.
+ * After that, it asks once about unsaved work.
+ */
+async function closeTabs(keep: string, ids: string[]): Promise<void> {
+  if (ids.length > CLOSED_LIMIT) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Close ${ids.length} tabs?`,
+      detail: `Reopen can bring back only ${CLOSED_LIMIT} of them.`,
+      buttons: ['Close Tabs', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response === 1) return
+  }
+  const unsaved = await unsavedAmong(ids)
+  if (unsaved.length) {
+    showTab(store.get(unsaved[0]!))
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Close ${ids.length === 1 ? '1 tab' : `${ids.length} tabs`}?`,
+      detail: unsavedLine(unsaved.length),
+      buttons: ['Close Tabs', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response === 1) return
+  }
+  if (!store.get(keep)) return
+  // The kept tab comes to the front first, so no tab wakes only to be closed.
+  const takes = store.activeId !== null && ids.includes(store.activeId)
+  if (takes) store.activate(keep)
+  ids.forEach((id) => closeTab(id))
+  if (takes) refresh()
+}
+
+/** Right-click on a tab: pin it, the usual tab actions, then sharing it with an agent that has access to its profile. */
 function wireTabMenu(): void {
   onChrome('tab-menu', (id) => {
     const tab = isStr(id) ? store.get(id) : undefined
-    if (!tab || !agentServer) return
+    if (!tab) return
     const server = agentServer
-    const shared = new Set(server.sharedWith(tab.id))
-    const items: Electron.MenuItemConstructorOptions[] = server
-      .agents()
-      .filter((agent) => agent.profiles.includes(tab.profileId) && !agent.stopped)
+    const shared = new Set(server?.sharedWith(tab.id))
+    const share: Electron.MenuItemConstructorOptions[] = (server?.agents() ?? [])
+      // The owner has its tab without a share.
+      .filter((agent) => agent.client !== tab.owner && agent.profiles.includes(tab.profileId) && !agent.stopped)
       .map(({ client }) => {
         const on = shared.has(client)
-        return { label: `${on ? 'Stop sharing' : 'Share'} with ${client}`, click: () => server.setShared(client, tab.id, !on) }
+        return { label: `${on ? 'Stop sharing' : 'Share'} with ${client}`, click: () => server?.setShared(client, tab.id, !on) }
       })
-    if (items.length === 0) items.push({ label: 'No agent has access to this profile', enabled: false })
+    const none = `No ${tab.owner === null ? '' : 'other '}agent has access to this profile`
+    if (share.length === 0) share.push({ label: none, enabled: false })
+    if (isViewSource(tab.url)) share.splice(0, share.length, { label: 'No agent can read a page source', enabled: false })
+    const { tabs, closedCount } = store.snapshot()
+    const canReopen = (closedCount[tab.profileId] ?? 0) > 0
+    const items = tabMenu(tab, tabs, { canReopen, share }, {
+      newBelow: () => {
+        if (openBelow(tab, NEW_TAB_URL)) showActive()
+      },
+      reload: () => reloadTab(tab.id),
+      duplicate: () => duplicateTab(tab.id),
+      setMuted: (muted) => setMuted(tab.id, muted),
+      copyAddress: () => clipboard.writeText(tab.url),
+      close: () => closeByUser(tab.id),
+      closeMany: (ids) => void closeTabs(tab.id, ids),
+      reopen: () => reopen(tab.profileId, 1)
+    })
+    if (tab.owner === null) {
+      const pin = !tab.pinned
+      items.unshift(
+        { label: pin ? 'Pin Tab' : 'Unpin Tab', click: () => void (store.pin(tab.id, pin) && emit()) },
+        { type: 'separator' }
+      )
+    }
     Menu.buildFromTemplate(items).popup({ window: win })
   })
 }
 
+/** A picture hides the blur of the desktop, so macOS draws that blur only for the glass look. */
+const vibrancy = () => (look.get().wallpaper === 'glass' ? 'sidebar' : null)
+
+/** Runs a change of the look, and shows it. A failure keeps the look and tells the user. */
+async function changeLook(change: () => void | Promise<void>): Promise<void> {
+  try {
+    await change()
+  } catch (error) {
+    return notify(`Could not change the look: ${(error as Error).message}`)
+  }
+  if (win.isDestroyed()) return
+  win.setVibrancy(vibrancy())
+  emit()
+}
+
+async function pickWallpaper(): Promise<void> {
+  const picked = await dialog.showOpenDialog(win, {
+    properties: ['openFile'],
+    filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'heic', 'webp', 'avif', 'tif', 'tiff'] }]
+  })
+  const path = picked.canceled ? undefined : picked.filePaths[0]
+  if (path) await changeLook(() => look.usePicture(path))
+}
+
+function wireLookIpc(): void {
+  onChrome('look', (wallpaper, colors) => void changeLook(() => look.set({ wallpaper, colors })))
+  onChrome('look-picture', () => void pickWallpaper())
+  ipcMain.handle('look-picture-bytes', (e) => (fromChrome(e) ? look.pictureBytes() : null))
+}
+
 function wireIpc(): void {
+  wireLookIpc()
   wireFilesIpc()
   wireFileDrag({ fromChrome: (sender) => sender === win.webContents, roots: () => fileRoots })
   wireFileMenu({
@@ -1385,17 +1998,36 @@ function wireIpc(): void {
   wireSpacesIpc()
   wireBookmarksIpc()
   wirePaletteIpc()
+  wireHistoryView({
+    win: () => win,
+    fromChrome,
+    onChrome,
+    visits: () => visits,
+    remove: removeVisits,
+    confirm: confirmDelete,
+    spaceName: (id) => store.snapshot().profiles.find((profile) => profile.id === id)?.name
+  })
   ipcMain.handle('state', (e) => (fromChrome(e) ? appState() : null))
   onChrome('recording:toggle', toggleRecording)
   onChrome('toast:dismiss', (id) => {
     if (typeof id === 'number') downloads.dismiss(id)
   })
+  ipcMain.handle('downloads', (e) => (fromChrome(e) ? downloads.list.entries() : []))
+  onChrome('download', (id, action) => {
+    if (typeof id === 'number' && DOWNLOAD_ACTIONS.includes(action as DownloadAction)) downloads.list.run(id, action as DownloadAction)
+  })
+  onChrome('downloads:clear', () => downloads.list.clear())
   onChrome('sidebar', (shown) => {
     if (typeof shown === 'boolean') setSidebar(shown)
   })
   // Hiding the sidebar takes its focused field away, so the keyboard goes to the page.
   onChrome('focus-page', () => frontPage()?.focus())
   onChrome('resume-agents', () => setAgentsStopped(false))
+  // The button goes away with the zoom, so the keyboard goes to the page.
+  onChrome('zoom-reset', () => {
+    zoomPage(null)
+    frontPage()?.focus()
+  })
   onChrome('home', (open) => {
     if (typeof open !== 'boolean') return
     homeOpen = open
@@ -1414,6 +2046,7 @@ function wireIpc(): void {
     if ((kind === 'choice' || kind === 'typed') && isStr(text)) agentServer?.answer(id, { kind, text })
   })
   onChrome('takeover', toggleTakeover)
+  onChrome('site-menu', openSiteMenu)
   onChrome('help-open', (id) => {
     if (!isStr(id)) return
     const tabId = agentServer?.questions().find((q) => q.id === id)?.tabId
@@ -1467,9 +2100,9 @@ function wireIpc(): void {
     finder.end()
     frontPage()?.focus()
   })
-  onChrome('mention-open', (id) => {
+  onChrome('mention-open', (id, behind) => {
     const mention = openableMentions().find((m) => m.id === id)
-    if (mention) openMention(mention)
+    if (mention) openMention(mention, behind === true)
   })
   ipcMain.handle('activity', (e) => (fromChrome(e) ? (agentServer?.activity(50) ?? []) : []))
   onChrome('activity-save', saveActivity)
@@ -1487,10 +2120,12 @@ function wireIpc(): void {
   onChrome('agent-add-space', (client, profileId) => {
     if (isStr(client) && isStr(profileId)) agentServer?.addProfile(client, profileId)
   })
-  onChrome('open', (input, profileId, groupId, reuse) => {
+  onChrome('open', (input, profileId, groupId, reuse, behind) => {
     if (!isStr(input) || !isStr(profileId) || !isStr(groupId)) return
     const url = toUrl(input)
-    if (url) openTab(url, profileId, groupId, reuse === true)
+    if (!url) return
+    if (behind === true) openBehind(url, profileId, groupId)
+    else openTab(url, profileId, groupId, reuse === true)
   })
   onChrome('activate', (id) => {
     if (isStr(id) && store.activate(id)) showActive()
@@ -1499,14 +2134,10 @@ function wireIpc(): void {
     if (isStr(id) && (beforeId === null || isStr(beforeId)) && store.move(id, beforeId)) emit()
   })
   onChrome('tab-mute', (id, muted) => {
-    if (!isStr(id) || typeof muted !== 'boolean') return
-    const wc = views.get(id)?.webContents
-    if (!wc || !store.update(id, { muted })) return
-    wc.setAudioMuted(muted)
-    emit()
+    if (isStr(id) && typeof muted === 'boolean') setMuted(id, muted)
   })
   onChrome('close', (id) => {
-    if (isStr(id)) closeTab(id)
+    if (isStr(id)) closeByUser(id)
   })
   onChrome('reopen', (profileId, count) => {
     if (!isStr(profileId) || typeof count !== 'number') return
@@ -1525,13 +2156,32 @@ function wireIpc(): void {
       replaced.set(id, replaced.get(id) ?? before)
       store.update(id, localPort(before) === localPort(url) ? { url } : { url, source: null })
     }
+    // The user asked for this address, also when it is the one a woken tab loads.
+    reloading.delete(id)
     void wc?.loadURL(url).catch(() => undefined)
     showActive()
   })
   const page = (id: unknown) => (isStr(id) ? views.get(id)?.webContents : undefined)
-  onChrome('back', (id) => page(id)?.navigationHistory.goBack())
-  onChrome('forward', (id) => page(id)?.navigationHistory.goForward())
-  onChrome('reload', (id) => page(id)?.reload())
+  const onPageButton = (channel: string, act: (id: string) => void) =>
+    onChrome(channel, (id) => {
+      if (!isStr(id)) return
+      act(id)
+      focusFront(id)
+    })
+  onPageButton('back', (id) => step(id, -1))
+  onPageButton('forward', (id) => step(id, 1))
+  onPageButton('reload', (id) => reload(page(id)))
+  onChrome('history-menu', (id, back) => {
+    if (isStr(id) && typeof back === 'boolean') historyMenu(id, back)
+  })
+  onChrome('stop', (id) => page(id)?.stop())
+  onChrome('page-wait', (id) => {
+    const wc = page(id)
+    if (!wc) return
+    frozen.wait(wc)
+    // The button took the keyboard from the page.
+    wc.focus()
+  })
 }
 
 /** An agent thinks or runs other tools between two calls, so a recent call counts as work. */
@@ -1540,24 +2190,47 @@ const workingAgents = (): string[] =>
 
 let askingToQuit = false
 
-/** Cmd+Q. Only the menu asks, so a logout or a kill signal never waits for an answer. */
+/** Cmd+Q and the red window button. Only they ask, so a logout or a kill signal never waits for an answer. */
 async function quitFromMenu(): Promise<void> {
   if (askingToQuit) return
-  const names = workingAgents()
-  if (names.length === 0) return app.quit()
   askingToQuit = true
+  const names = workingAgents()
+  const files = downloads.list.unfinished()
+  const who = names.length === 1 ? names[0] : `${names.length} agents`
+  let quit =
+    names.length + files === 0 ||
+    (await confirmQuit(
+      names.length
+        ? `${who} may still be working. Quit anyway?`
+        : `${files === 1 ? 'A download is' : `${files} downloads are`} not finished. Quit anyway?`,
+      [
+        names.length && 'Quitting closes the tabs that agents opened and stops their work in snowy.',
+        files && 'Downloads that are not finished are lost.'
+      ].filter(Boolean).join(' '),
+      'Keep Working'
+    ))
+  // With no page there is nothing to wait for.
+  const unsaved = quit && views.size ? await unsavedAmong([...views.keys()]) : []
+  if (unsaved.length) {
+    showTab(store.get(unsaved[0]!))
+    quit = await confirmQuit('Quit with unsaved changes?', unsavedLine(unsaved.length), 'Cancel')
+  }
+  askingToQuit = false
+  if (quit) app.quit()
+}
+
+async function confirmQuit(message: string, detail: string, stay: string): Promise<boolean> {
   if (win.isMinimized()) win.restore()
   // Not the sync call, which would stop the agents while the question is open.
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning',
-    message: `${names.length === 1 ? names[0] : `${names.length} agents`} may still be working. Quit anyway?`,
-    detail: 'Quitting closes the tabs that agents opened and stops their work in snowy.',
-    buttons: ['Keep Working', 'Quit'],
+    message,
+    detail,
+    buttons: [stay, 'Quit'],
     defaultId: 0,
     cancelId: 0
   })
-  askingToQuit = false
-  if (response === 1) app.quit()
+  return response === 1
 }
 
 function buildMenu(): void {
@@ -1585,12 +2258,13 @@ function buildMenu(): void {
         label: 'File',
         submenu: [
           { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
+          { label: 'Open File...', accelerator: 'CmdOrCtrl+O', click: () => void fileActions.openFiles() },
           { label: 'Command Bar', accelerator: 'CmdOrCtrl+K', click: togglePalette },
           { label: 'Open Address', accelerator: 'CmdOrCtrl+L', click: focusAddress },
           {
             label: 'Close Tab',
             accelerator: 'CmdOrCtrl+W',
-            click: () => store.activeId && closeTab(store.activeId)
+            click: () => store.activeId && closeByUser(store.activeId)
           },
           {
             label: 'Reopen Closed Tab',
@@ -1602,6 +2276,7 @@ function buildMenu(): void {
           { label: 'Point at Element', accelerator: 'CmdOrCtrl+Shift+I', click: () => void toggleInspect() },
           { label: menuRecording ? 'Stop Recording' : 'Record Tab', accelerator: 'CmdOrCtrl+Alt+R', click: toggleRecording },
           { type: 'separator' },
+          { label: 'Save Page As...', accelerator: 'CmdOrCtrl+S', click: () => void fileActions.savePageAs() },
           // The print window of macOS also saves a PDF, and it opens with no printer too.
           { label: 'Print...', accelerator: 'CmdOrCtrl+P', click: () => frontPage()?.print() },
           { type: 'separator' },
@@ -1618,19 +2293,25 @@ function buildMenu(): void {
             accelerator: 'Ctrl+Cmd+S',
             click: () => setSidebar(!sidebarShown)
           },
+          { label: 'Downloads', accelerator: 'Alt+CmdOrCtrl+L', click: showDownloads },
           { type: 'separator' },
           // Not the roles for these: a role acts on snowy's own window when the keyboard is in the toolbar.
-          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => frontPage()?.reload() },
-          { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => frontPage()?.reloadIgnoringCache() },
-          { role: 'toggleDevTools' },
+          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => reload(frontPage()) },
+          { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => reload(frontPage(), true) },
+          { label: 'Stop', accelerator: 'CmdOrCtrl+.', click: () => frontPage()?.stop() },
+          { label: 'View Source', accelerator: 'Alt+CmdOrCtrl+U', click: () => fileActions.viewSource() },
+          { label: 'Toggle Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: onFrontPage(toggleTools) },
+          { label: 'Inspect Element', accelerator: 'Alt+CmdOrCtrl+C', click: onFrontPage(pickElement) },
+          { label: 'JavaScript Console', accelerator: 'Alt+CmdOrCtrl+J', click: onFrontPage(showConsole) },
+          ...(app.isPackaged ? [] : [{ label: 'snowy Developer Tools', click: () => openOwnTools(win.webContents) }]),
           { type: 'separator' },
           { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: startFind },
           { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => stepFind(true) },
           { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', click: () => stepFind(false) },
           { type: 'separator' },
           { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoomPage(null) },
-          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomPage(0.5) },
-          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomPage(-0.5) },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomPage(1) },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomPage(-1) },
           { type: 'separator' },
           { role: 'togglefullscreen' }
         ]
@@ -1640,6 +2321,8 @@ function buildMenu(): void {
         submenu: [
           { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => frontPage()?.navigationHistory.goBack() },
           { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => frontPage()?.navigationHistory.goForward() },
+          { type: 'separator' },
+          { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => pageStar.toggle() },
           { type: 'separator' },
           { label: 'Next Tab', accelerator: 'Ctrl+Tab', click: () => stepTab(1) },
           { label: 'Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: () => stepTab(-1) },
@@ -1651,6 +2334,7 @@ function buildMenu(): void {
             click: () => goToTab(n)
           })),
           { type: 'separator' },
+          { label: 'Show History', accelerator: 'CmdOrCtrl+Y', click: showHistory },
           { label: 'Clear History...', click: () => void clearHistory() }
         ]
       },
@@ -1766,8 +2450,8 @@ function createWindow(): void {
     minWidth: 800,
     minHeight: 500,
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 16 },
-    vibrancy: 'sidebar',
+    trafficLightPosition: { x: 20, y: 21 },
+    vibrancy: vibrancy() ?? undefined,
     visualEffectState: 'active',
     backgroundColor: '#00000000',
     webPreferences: {
@@ -1777,10 +2461,15 @@ function createWindow(): void {
     }
   })
   win.contentView.on('bounds-changed', layout)
+  // The green button or Ctrl+Cmd+F. Electron does not tell the page views.
+  win.on('leave-full-screen', leavePageFullScreen)
   win.on('close', (event) => {
-    if (quitting || !agentInUse()) return
+    // A quit, a logout and a kill signal go through before-quit first, so they never wait here.
+    if (quitting) return
     event.preventDefault()
-    hideWindow()
+    if (agentInUse()) return hideWindow()
+    // The window is all of snowy, so closing it asks what Cmd+Q asks.
+    void quitFromMenu()
   })
   // An open card or the hidden recording window would keep snowy running after its window is gone.
   // before-quit saves a recording first.
@@ -1790,6 +2479,10 @@ function createWindow(): void {
   overlay = new Overlay(win)
   win.on('move', placeOverlay)
   win.on('hide', placeOverlay)
+  win.on('move', () => suggestions.place())
+  win.on('hide', () => suggestions.dismiss())
+  win.on('blur', () => suggestions.dismiss())
+  win.on('minimize', () => suggestions.dismiss())
   win.on('show', placeOverlay)
   setWatched((wcId) => watchedAgentTab()?.webContents.id === wcId)
   onAgentEvent((wcId, event) => {
@@ -1814,6 +2507,7 @@ function createWindow(): void {
     homeOpen = true
     layout()
     emit()
+    if (!BACKGROUND_START) spare.schedule()
     if (badFiles.length) {
       notify(`Could not read ${badFiles.splice(0).join(' and ')}. The old file is kept with .bad at the end.`)
     }
@@ -1836,7 +2530,7 @@ const host: Host = {
     const wanted = new Set(ids)
     return store
       .snapshot()
-      .tabs.filter((tab) => wanted.has(tab.id))
+      .tabs.filter((tab) => wanted.has(tab.id) && !isViewSource(tab.url))
       .map((tab) => ({
         id: tab.id,
         profile: tab.profileId,
@@ -1862,7 +2556,8 @@ const host: Host = {
   devices,
   wc(id) {
     const tab = store.get(id)
-    if (!tab) return undefined
+    // A source shows the text of hidden and secret fields, so no agent reads one, also in a shared tab.
+    if (!tab || isViewSource(tab.url)) return undefined
     const wasAsleep = tab.sleeping
     const view = ensureView(id, true)
     lastActive.set(id, Date.now())
@@ -1982,6 +2677,7 @@ app.on('before-quit', (event) => {
     return
   }
   quitting = true
+  spare.stop()
   tabSaver.flush()
   historySaver.flush()
   agentServer?.stop()

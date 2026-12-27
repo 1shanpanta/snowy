@@ -13,7 +13,7 @@ export default function RecordButton({ recording, canRecord }: { recording: Reco
       onClick={() => window.snowy.toggleRecording()}
     >
       {recording ? <Square size={12} fill="currentColor" /> : <Circle size={14} />}
-      {recording ? <span className="record-time">{formatElapsed(recording.seconds)}</span> : 'Record'}
+      {recording ? <span className="record-time">{formatElapsed(recording.seconds)}</span> : <span className="label">Record</span>}
     </button>
   )
 }

@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { googleSearch, httpUrl, sameUrl, toUrl } from './url'
+import { googleSearch, httpUrl, sameUrl, toUrl, withoutLogin } from './url'
+
+describe('withoutLogin', () => {
+  it.each([
+    ['http://ada:fake-pass@a.test:8080/x?q=1#h', 'http://a.test:8080/x?q=1#h'],
+    ['https://ada@a.test/', 'https://a.test/'],
+    ['https://:fake-pass@a.test/', 'https://a.test/']
+  ])('takes the name and password out of %s', (address, clean) => {
+    expect(withoutLogin(address)).toBe(clean)
+  })
+  it('leaves any other text as it was', () => {
+    for (const text of ['https://A.test/a b', '/Users/x@y/file', 'not an address', '']) expect(withoutLogin(text)).toBe(text)
+  })
+})
 
 describe('googleSearch', () => {
   it('turns typed words into a Google search', () => {

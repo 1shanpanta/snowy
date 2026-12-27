@@ -1,12 +1,14 @@
-import { useState } from 'react'
 import type { Problem } from '../shared/types'
 import { localPort } from '../shared/local'
 
 const hostOf = (url: string): string => (URL.canParse(url) && new URL(url).host) || 'This page'
 
 /** What went wrong and what to do about it. `code` is a Chromium error name, or the reason of a crash. */
-export function explain({ code, url, crashed }: Problem): [title: string, advice: string] {
+export function explain({ code, url, crashed, hung }: Problem): [title: string, advice: string] {
   const host = hostOf(url)
+  if (hung) {
+    return ['This page does not respond', 'If you reload or close it, text you typed in it may be lost.']
+  }
   if (crashed) {
     return ['This page crashed', code === 'oom' ? 'It used too much memory.' : 'Text you typed in it may be lost.']
   }
@@ -30,24 +32,31 @@ export function explain({ code, url, crashed }: Problem): [title: string, advice
   }
 }
 
-/** Fills the page area of a tab whose page did not load or crashed. */
-export default function ErrorPage({ problem, tabId }: { problem: Problem; tabId: string }) {
-  const [tried, setTried] = useState(0)
+/** Fills the page area of a tab whose page did not load, crashed or does not respond. */
+export default function ErrorPage({ problem, tabId, loading }: { problem: Problem; tabId: string; loading: boolean }) {
   const [title, advice] = explain(problem)
   return (
     <main className="home error-page">
       <h1>{title}</h1>
       <p>{advice}</p>
-      <button
-        title="Try again (Cmd+R)"
-        onClick={() => {
-          setTried(problem.id)
-          window.snowy.reload(tabId)
-        }}
-      >
-        {tried === problem.id ? 'Trying...' : 'Try again'}
-      </button>
-      <p className="code">{problem.code}</p>
+      {problem.hung ? (
+        <div className="choices">
+          <button onClick={() => window.snowy.waitForPage(tabId)}>Wait</button>
+          <button title="Reload (Cmd+R)" onClick={() => window.snowy.reload(tabId)}>
+            Reload
+          </button>
+          <button title="Close Tab (Cmd+W)" onClick={() => window.snowy.close(tabId)}>
+            Close Tab
+          </button>
+        </div>
+      ) : (
+        <>
+          <button title="Try again (Cmd+R)" onClick={() => window.snowy.reload(tabId)}>
+            {loading ? 'Trying...' : 'Try again'}
+          </button>
+          <p className="code">{problem.code}</p>
+        </>
+      )}
     </main>
   )
 }

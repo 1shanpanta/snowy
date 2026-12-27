@@ -20,14 +20,15 @@ export const sameSource = (a: LocalSource | null, b: LocalSource | null): boolea
 
 /**
  * The local servers that only this group shows: one for each port, where a tab of the group has a repo
- * label and no tab outside the group is on that port.
+ * label and no tab outside the group is on that port. A pinned tab stays open, so it counts as outside.
  */
 export function groupServers(tabs: Tab[], groupId: string): { port: number; source: LocalSource }[] {
-  const outside = new Set(tabs.filter((tab) => tab.groupId !== groupId).map((tab) => localPort(tab.url)))
+  const inside = (tab: Tab) => tab.groupId === groupId && !tab.pinned
+  const outside = new Set(tabs.filter((tab) => !inside(tab)).map((tab) => localPort(tab.url)))
   const found = new Map<number, LocalSource>()
   for (const tab of tabs) {
     const port = localPort(tab.url)
-    if (tab.groupId === groupId && tab.source && port !== null && !outside.has(port)) found.set(port, tab.source)
+    if (inside(tab) && tab.source && port !== null && !outside.has(port)) found.set(port, tab.source)
   }
   return [...found].map(([port, source]) => ({ port, source }))
 }

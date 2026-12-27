@@ -34,20 +34,33 @@ flowchart LR
 | | |
 | --- | --- |
 | **Spaces** | Make your own: work, personal, a side project. Each keeps its own logins and cookies. Copy a space to start a second one with the same logins. |
-| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. Drag a tab to change the order. Cmd+1 to Cmd+9 and Ctrl+Tab go through the tabs of the space. Ctrl+Cmd+S hides the sidebar, and the page takes the whole width. |
-| **Command bar** | Cmd+K to search, open a tab, go back to a page you visited in this space, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. Go, Clear History removes the visited pages. |
+| **Vertical tabs** | One sidebar for every space and group. Tabs sleep after 10 idle minutes and wake where you left them. Reopen the last 5 closed tabs. A page with unsaved work asks before its tab, its group or snowy closes. Drag a tab to change the order. Right-click a tab to pin it as an icon at the top of its space, duplicate, mute or reload it, copy its address, or close the others or the ones below. Cmd+W does not close a pinned tab. Middle-click a tab to close it, and double-click the empty part of the list to open one. Cmd+click or middle click opens a link in a tab behind the page. Cmd+Enter opens the typed address in a new tab. Cmd+1 to Cmd+9 and Ctrl+Tab go through the tabs of the space. Ctrl+Cmd+S hides the sidebar, and the page takes the whole width. |
+| **Wallpaper and colors** | Pick one of six wallpapers or your own picture. The colors come from the picture, or from Nord, Catppuccin, Tokyo Night, Gruvbox, Rosé Pine, Everforest or Dracula. |
+| **Command bar** | Cmd+K to search, open a tab, go back to a page you visited in this space, run a command, or use a bang: `!gh` `!yt` `!g` `!w` `!mdn` `!npm`. |
+| **Address suggestions** | As you type in the address field or on Home, a list offers the open tabs, bookmarks and visited pages of the space. Arrows pick a line, Enter opens it, Cmd+click opens it in a new tab, Esc closes the list. |
+| **History** | Cmd+Y lists the visited pages of the space by day, with a search. Remove one page, or clear the last hour, today or all of this space. Go, Clear History removes the visited pages of all spaces. |
 | **Find in page** | Cmd+F searches the page. Enter or Cmd+G goes to the next match, and Shift goes back. |
+| **Loading and history** | A tab shows a spinner while its page loads. Stop it with the X button or Cmd+. Right-click or hold Back or Forward to see the pages on that side. |
+| **Full screen** | The full screen button of a video fills the screen with the video alone. Esc goes back. |
+| **Zoom** | Cmd+Plus and Cmd+- zoom a page from 25% to 500%, and each site keeps its level. Away from 100%, the address field shows the level. Click it or press Cmd+0 for the actual size. |
+| **Link address** | Point at a link, or move to it with Tab, to see where it goes, at the bottom left of the page. |
+| **Developer tools** | Cmd+Option+I opens them beside the page. Cmd+Option+C inspects an element, and Cmd+Option+J opens the console. |
 | **Default browser** | snowy, Set as Default Browser. Links and HTML files from other apps then open in the space in front. Only the packaged app can do it. |
 | **Right-click** | Open or copy a link. Copy or search the selected text. Fix a spelling mistake. Copy or save an image. Elsewhere on a page: Back, Forward and Reload. |
 | **Print** | Cmd+P prints the page. To get a PDF, choose Save as PDF in the print window. |
-| **Bookmarks** | Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |
+| **Site button** | The address field shows a lock, Not secure or Not trusted. Click it to change what you allowed the site, or to delete its cookies and data. |
+| **Open and save** | Cmd+O opens files in tabs. Cmd+S saves the page, or the PDF or image on screen. Option+Cmd+U shows the source in a new tab. |
+| **Frozen pages** | When a page stops responding, snowy asks: wait, reload it or close the tab. |
+| **Screen sharing** | A video call can share your screen or a window. snowy asks each time. A page that uses `getDisplayMedia` then lets you pick in the macOS window, on macOS 15 or later. A page that uses the old desktop call gets the whole screen after your Allow. An agent cannot start a share. |
+| **Bookmarks** | The star in the address field, or Cmd+D, bookmarks the page. Press it again to remove the bookmark. Import from Chrome, Brave, Edge or Comet, or from an HTML export (Safari, Firefox and Arc write one). Browse by folder in the sidebar, or search in Cmd+K. Point at a row to edit or delete it. |
 | **Files panel** | Browse and search folders. Open a file in a tab. Show it in Finder. Attach a file to an agent, drag it into a page, add a picture or video to a GitHub pull request comment, open a folder in Cursor or on GitHub, review a video. |
 | **Home** | See each agent, what it does now, and the questions it asks you. Stop, revoke or add a space for any agent. See what agents did, and save it as JSON. A review queue holds the pull requests agents made. |
 | **Send to agent** | Cmd+Shift+S sends a tab. Cmd+Shift+I picks an element and adds a note. |
 | **Take over** | Cmd+Shift+H takes a tab from the agents, and hands it back. An agent can ask you to do one step in a tab. |
 | **Sign-in and secrets** | An agent waits while you sign in. It asks for an API key in a masked card, and never sees the value. |
 | **Screenshots** | An agent takes a picture of the window or of one element, and can save it for a before and after pair. |
-| **Downloads** | A toast for each download. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
+| **Downloads** | A toast for each download, and a list in the sidebar (Option+Cmd+L) with progress, Pause, Cancel, Retry and Show in Finder. Agent downloads go to a folder for each agent. Right-click an image or video to save it. |
+| **HTTP sign-in** | A site that asks for a name and a password through the browser, such as a staging site or a router, gets a sign-in card. An agent never sees what you type. |
 | **Recording** | Cmd+Option+R records the active tab to a small MP4 file. |
 | **Devices** | Show iOS simulators and Android emulators in the window. An agent can use one after you open it. |
 | **Recipes** | Save the steps of a console task. The agent reports each step and stops before a risky one. |

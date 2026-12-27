@@ -1,12 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '../shared/types'
 import { NEW_TAB_URL } from '../shared/url'
 import type { ServerDeps } from './agent/server'
-import { resetFake, type FakeElectron } from './fake-electron'
+import { FakeDownload, resetFake, type FakeElectron } from './fake-electron'
 
 /** Runs the real main process on a fake Electron, with a stand-in for the agent server. */
 const fake = vi.hoisted(() => ({}) as FakeElectron)
@@ -242,14 +242,14 @@ describe('hidden sidebar', () => {
 
   it('gives the page the whole width, from the menu item too, until it shows again', async () => {
     const view = await shownTab()
-    expect(view.bounds).toEqual({ x: 240, y: 48, width: 1040, height: 752 })
+    expect(view.bounds).toEqual({ x: 248, y: 56, width: 1024, height: 736 })
     expect(menuItem().label).toBe('Hide Sidebar')
     menuItem().click()
-    expect(view.bounds).toEqual({ x: 0, y: 48, width: 1280, height: 752 })
+    expect(view.bounds).toEqual({ x: 8, y: 56, width: 1264, height: 736 })
     expect(state().sidebar).toBe(false)
     expect(menuItem().label).toBe('Show Sidebar')
     ipc('sidebar', true)
-    expect(view.bounds.x).toBe(240)
+    expect(view.bounds.x).toBe(248)
   })
 
   it('places the pointer overlay over the wider page of an agent tab', async () => {
@@ -257,7 +257,7 @@ describe('hidden sidebar', () => {
     const id = host().newTab('personal', B, 'bot')!
     ipc('activate', id)
     ipc('sidebar', false)
-    expect(fake.windows[1].bounds).toEqual({ x: 0, y: 48, width: 1280, height: 752 })
+    expect(fake.windows[1].bounds).toEqual({ x: 8, y: 56, width: 1264, height: 736 })
   })
 
   it('stays hidden after a restart, and a damaged file shows it', async () => {
@@ -297,6 +297,139 @@ describe('a page that calls window.close()', () => {
     viewOn(A).webContents.close()
     expect(state().tabs.map((tab) => tab.id)).toEqual(['b'])
     expect(() => vi.advanceTimersByTime(30_000)).not.toThrow()
+  })
+})
+
+describe('the spare start page', () => {
+  const pages = () => fake.views.filter((view) => view.webContents?.loaded[0] === NEW_TAB_URL)
+  const newTab = () => menuItem('File', 'New Tab').click()
+  const front = () => state().tabs.find((tab) => tab.id === state().activeTabId)!
+
+  /** Starts with one tab in front and lets the spare load. */
+  async function ready(): Promise<any> {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    vi.advanceTimersByTime(2000)
+    return pages()[0]
+  }
+
+  it('loads after a quiet moment, outside the window, and is no tab', async () => {
+    putTabs(saved('a', A))
+    await start()
+    expect(pages()).toHaveLength(0)
+    vi.advanceTimersByTime(2000)
+    expect(pages()).toHaveLength(1)
+    expect(pages()[0].attached).toBeNull()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a'])
+  })
+
+  it('becomes the new tab with its title and icon, and loads nothing again', async () => {
+    const view = await ready()
+    view.webContents.emit('page-favicon-updated', {}, ['https://icon.test/i.png'])
+    newTab()
+    expect(pages()).toEqual([view])
+    expect(view.webContents.loaded).toEqual([NEW_TAB_URL])
+    expect(view.visible).toBe(true)
+    expect(view.webContents.focused).toBe(1)
+    expect(front()).toMatchObject({ title: 'page', favicon: 'https://icon.test/i.png', owner: null })
+  })
+
+  it('that has shown nothing yet is no visited page, and keeps an address typed over it', async () => {
+    const view = await ready()
+    view.webContents.loaded = []
+    newTab()
+    ipc('navigate', front().id, B)
+    expect(front().url).toBe(B)
+    fake.app.emit('before-quit', { preventDefault: () => undefined })
+    expect(existsSync(file('history.json')) ? readFileSync(file('history.json'), 'utf8') : '').not.toContain(NEW_TAB_URL)
+  })
+
+  it('works like any tab after that, and a new spare follows', async () => {
+    const view = await ready()
+    newTab()
+    view.webContents.emit('page-title-updated', {}, 'later', true)
+    expect(front().title).toBe('later')
+    vi.advanceTimersByTime(2000)
+    expect(pages()).toHaveLength(2)
+    ipc('close', front().id)
+    expect(view.webContents).toBeUndefined()
+    expect(pages()).toHaveLength(1)
+  })
+
+  it('is not used for an agent, for another address or in another space', async () => {
+    const view = await ready()
+    host().newTab('personal', NEW_TAB_URL, 'bot')
+    host().newTab('work', B, 'bot')
+    expect(view.attached).toBeNull()
+    ipc('open', NEW_TAB_URL, 'work', 'work-main', false)
+    expect(view.attached).toBeNull()
+    vi.advanceTimersByTime(2000)
+    expect(view.webContents).toBeUndefined()
+  })
+
+  it.each([
+    ['its load fails', (wc: any) => wc.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', NEW_TAB_URL, true)],
+    ['the site answers with an error', (wc: any) => wc.emit('did-navigate', {}, NEW_TAB_URL, 503)],
+    ['its process ends', (wc: any) => wc.emit('render-process-gone', {}, { reason: 'crashed' })]
+  ])('goes away when %s, and the new tab loads by itself', async (_name, fail) => {
+    const view = await ready()
+    fail(view.webContents)
+    expect(view.webContents).toBeUndefined()
+    newTab()
+    expect(pages()).toHaveLength(1)
+    expect(pages()[0].visible).toBe(true)
+  })
+
+  it('stays when only a frame in it fails', async () => {
+    const view = await ready()
+    view.webContents.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://ads.test/', false)
+    expect(pages()).toEqual([view])
+  })
+
+  it('goes away after 30 minutes', async () => {
+    const view = await ready()
+    vi.advanceTimersByTime(31 * 60_000)
+    expect(view.webContents).toBeUndefined()
+  })
+
+  it('loads again after a sign-in on its site, but not after a search', async () => {
+    const view = await ready()
+    const tab = viewOn(A).webContents
+    tab.emit('did-navigate', {}, `${NEW_TAB_URL}/search?q=snow`, 200)
+    tab.emit('did-navigate', {}, B, 200)
+    expect(pages()).toEqual([view])
+    tab.emit('did-navigate', {}, `${NEW_TAB_URL}/`, 200)
+    expect(view.webContents).toBeUndefined()
+    vi.advanceTimersByTime(2000)
+    expect(pages()).toHaveLength(1)
+  })
+
+  it('closes before the data of its space is wiped', async () => {
+    const view = await ready()
+    let open = true
+    fake.clearStorage = async () => void (open = view.webContents !== undefined)
+    ipc('space-delete', 'personal')
+    await settle()
+    expect(open).toBe(false)
+  })
+
+  it('asks for no permission until a tab takes it', async () => {
+    const wc = (await ready()).webContents
+    const ask = () => new Promise((resolve) => wc.session.request(wc, 'notifications', resolve, { requestingUrl: NEW_TAB_URL }))
+    expect(await ask()).toBe(false)
+    expect(fake.boxes).toEqual([])
+    newTab()
+    expect(await ask()).toBe(true)
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it('is closed at quit and does not come back', async () => {
+    const view = await ready()
+    fake.app.quit()
+    vi.advanceTimersByTime(5000)
+    expect(view.webContents).toBeUndefined()
+    expect(pages()).toHaveLength(0)
   })
 })
 
@@ -426,6 +559,86 @@ it('reloads the page from the menu, and not the window of snowy', async () => {
   expect(viewOn(A).webContents.reloads).toBe(1)
 })
 
+describe('developer tools', () => {
+  const press = (label: string) => menuItem('View', label).click()
+  async function onPage() {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+
+  it('open and close on the page in front, not on the window of snowy', async () => {
+    const page = await onPage()
+    // A role would act on whatever has the keyboard.
+    expect(menuItem('View', 'Toggle Developer Tools').role).toBeUndefined()
+    press('Toggle Developer Tools')
+    // With no options the tools dock inside the page view.
+    expect(page.tools).toEqual({ options: undefined })
+    expect(main().webContents.tools).toBeNull()
+    press('Toggle Developer Tools')
+    expect(page.tools).toBeNull()
+  })
+
+  it.each([
+    ['Inspect Element', 'DevToolsAPI.enterInspectElementMode()'],
+    ['JavaScript Console', "DevToolsAPI.showPanel('console')"]
+  ])('%s opens the tools of the page, and works when they are open already', async (label, script) => {
+    const page = await onPage()
+    press(label)
+    await settle()
+    expect(page.toolScripts).toEqual([script])
+    press(label)
+    await settle()
+    expect(page.toolScripts).toEqual([script, script])
+    expect(main().webContents.tools).toBeNull()
+  })
+
+  it.each(['home', 'devices-open'])('do nothing while %s covers the page', async (channel) => {
+    const page = await onPage()
+    ipc(channel, true)
+    for (const label of ['Toggle Developer Tools', 'Inspect Element', 'JavaScript Console']) press(label)
+    expect([page.tools, main().webContents.tools]).toEqual([null, null])
+  })
+
+  it('start no element picker while an agent can use the tab, until the user takes it over', async () => {
+    const page = await onPage()
+    server.shared.set('a', ['bot'])
+    press('Inspect Element')
+    await settle()
+    // The click of the agent would pick an element and never reach the page.
+    expect(page.tools).toBeNull()
+    expect(notices()).toEqual([['notice', 'Take over the tab to inspect it']])
+    server.taken.add('a')
+    press('Inspect Element')
+    await settle()
+    expect(page.toolScripts).toEqual(['DevToolsAPI.enterInspectElementMode()'])
+  })
+
+  it('keep their tab awake until they close', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    press('Toggle Developer Tools')
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(30 * 60_000)
+    expect(page.destroyed).toBe(false)
+    page.closeDevTools()
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(page.destroyed).toBe(true)
+  })
+
+  it('of snowy itself open in their own window, and only in development', async () => {
+    await onPage()
+    press('snowy Developer Tools')
+    expect(main().webContents.tools).toEqual({ options: { mode: 'detach' } })
+    await start(() => void (fake.app.isPackaged = true))
+    expect(menuItem('View', 'snowy Developer Tools')).toBeUndefined()
+    fake.app.isPackaged = false
+  })
+})
+
 it('opens a popup of a background tab behind the page the user reads', async () => {
   putTabs(saved('a', A), saved('b', B))
   await start()
@@ -486,10 +699,193 @@ describe('a pop-up that is more than an address', () => {
   })
 })
 
+describe('a tab made behind', () => {
+  const C = 'https://c.com/'
+  const D = 'https://d.com/'
+  const ids = () => state().tabs.map((tab) => tab.id)
+  const urls = () => state().tabs.map((tab) => tab.url)
+  const cmdClick = (page: any, url: string, more: object = {}) => page.openHandler({ url, disposition: 'background-tab', ...more })
+
+  /** `a` is on screen, `b` is below it in the sidebar. */
+  async function opener() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+
+  it('loads next to its opener, in the order of the clicks, and leaves the user and the keyboard', async () => {
+    const page = await opener()
+    const before = page.focused
+    cmdClick(page, C)
+    cmdClick(page, D)
+    expect(urls()).toEqual([A, C, D, B])
+    expect(state().activeTabId).toBe('a')
+    expect(page.focused).toBe(before)
+    expect(viewOn(C).webContents.focused).toBe(0)
+    expect(viewOn(C).options.webPreferences).toMatchObject({ focusOnNavigation: false })
+  })
+
+  it.each(['back', 'forward', 'reload'])('gets the keyboard from the %s button once it is in front', async (button) => {
+    const page = await opener()
+    cmdClick(page, C)
+    const made = viewOn(C).webContents
+    const id = state().tabs[1]!.id
+    ipc(button, id)
+    expect(made.focused).toBe(0)
+    ipc('activate', id)
+    const before = made.focused
+    ipc(button, id)
+    expect(made.focused).toBe(before + 1)
+  })
+
+  it('gets the keyboard from a page picked in the hold menu of Back', async () => {
+    const page = await opener()
+    cmdClick(page, C)
+    const made = viewOn(C).webContents
+    const id = state().tabs[1]!.id
+    ipc('activate', id)
+    made.navigationHistory.getAllEntries = () => [{ url: A, title: 'a' }, { url: C, title: 'c' }]
+    made.navigationHistory.getActiveIndex = () => 1
+    ipc('history-menu', id, true)
+    const before = made.focused
+    fake.menus.at(-1)[0].click()
+    expect(made.focused).toBe(before + 1)
+  })
+
+  it('is a new tab also when the address is open already', async () => {
+    const page = await opener()
+    cmdClick(page, B)
+    expect(urls()).toEqual([A, B, B])
+    expect(state().activeTabId).toBe('a')
+  })
+
+  it.each(['foreground-tab', 'new-window'])('comes to the front for a %s', async (disposition) => {
+    const page = await opener()
+    page.openHandler({ url: C, disposition })
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(C)
+    expect(viewOn(C).options.webPreferences).toMatchObject({ focusOnNavigation: true })
+  })
+
+  it.each([
+    ['a form with data', B, { postBody: { contentType: 'application/x-www-form-urlencoded', data: [] } }],
+    ['an empty pop-up', 'about:blank', {}]
+  ])('keeps the page Chromium made for %s behind, next to its opener', async (_what, url, more) => {
+    const page = await opener()
+    const made = new page.constructor(page.session)
+    const answer = cmdClick(page, url, more)
+    expect(answer.overrideBrowserWindowOptions.webPreferences).toMatchObject({ focusOnNavigation: false })
+    answer.createWindow({ webContents: made })
+    expect(urls()).toEqual([A, url, B])
+    expect(state().activeTabId).toBe('a')
+    expect(made.focused).toBe(0)
+  })
+
+  it('stays under Home', async () => {
+    const page = await opener()
+    ipc('home', true)
+    cmdClick(page, C)
+    expect(state()).toMatchObject({ home: true, activeTabId: 'a' })
+  })
+
+  it('still asks before a mail link opens another app', async () => {
+    const page = await opener()
+    fake.response = 0
+    cmdClick(page, 'mailto:x@a.com')
+    await settle()
+    expect(fake.boxes).toHaveLength(1)
+    expect(ids()).toEqual(['a', 'b'])
+  })
+
+  it('is not made for an agent tab', async () => {
+    await opener()
+    host().newTab('personal', C, 'bot')
+    const count = ids().length
+    expect(cmdClick(viewOn(C).webContents, D)).toEqual({ action: 'deny' })
+    expect(ids()).toHaveLength(count)
+  })
+
+  it('comes from the window as a new tab, and leaves Home in front', async () => {
+    await opener()
+    ipc('home', true)
+    ipc('open', B, 'personal', 'personal-main', false, true)
+    expect(urls()).toEqual([A, B, B])
+    expect(state()).toMatchObject({ home: true, activeTabId: 'a' })
+    expect(fake.views.at(-1).options.webPreferences).toMatchObject({ focusOnNavigation: false })
+  })
+
+  it('comes to the front from the window unless asked to stay behind', async () => {
+    await opener()
+    ipc('open', C, 'personal', 'personal-main', false, 'yes')
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(C)
+  })
+
+  it('takes a start page of its own, not the spare', async () => {
+    await opener()
+    vi.advanceTimersByTime(2000)
+    const spare = viewOn(NEW_TAB_URL)
+    ipc('open', NEW_TAB_URL, 'personal', 'personal-main', false, true)
+    expect(spare.attached).toBeNull()
+    expect(fake.views.at(-1).options.webPreferences).toMatchObject({ focusOnNavigation: false })
+    expect(state().activeTabId).toBe('a')
+  })
+
+  it('holds all of a mention, and leaves Home in front', async () => {
+    server.mentions = [{ id: 'm', client: 'bot', at: 0, kind: 'pr', label: 'PR', url: B, profile: 'personal', links: [{ label: 'c', url: C }] }]
+    await opener()
+    ipc('home', true)
+    ipc('mention-open', 'm', true)
+    expect(urls()).toEqual([A, B, B, C])
+    expect(state()).toMatchObject({ home: true, activeTabId: 'a' })
+    expect(viewOn(C).options.webPreferences).toMatchObject({ focusOnNavigation: false })
+  })
+})
+
 it('makes an agent tab that takes no focus and opens no dialog', async () => {
   await start()
   host().newTab('personal', B, 'bot')
   expect(viewOn(B).options.webPreferences).toMatchObject({ focusOnNavigation: false, disableDialogs: true })
+})
+
+describe('the look', () => {
+  it('stays after a restart, and only the glass look asks macOS for the blur', async () => {
+    await start()
+    expect(main().options.vibrancy).toBeUndefined()
+    ipc('look', 'glass', 'nord')
+    await settle()
+    expect(main().vibrancy).toBe('sidebar')
+    await start()
+    expect(state().look).toMatchObject({ wallpaper: 'glass', colors: 'nord' })
+    expect(main().options.vibrancy).toBe('sidebar')
+  })
+
+  it('copies the picture the user picked, and keeps it when another wallpaper is on', async () => {
+    await start()
+    fake.openPaths = [resolve('assets/icon-512.png')]
+    ipc('look-picture')
+    await vi.waitFor(() => expect(state().look.wallpaper).toBe('own'), 10_000)
+    const copy = await ipc('look-picture-bytes')
+    expect([...copy.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff])
+    ipc('look', 'mist', 'auto')
+    await settle()
+    expect(state().look).toMatchObject({ wallpaper: 'mist', own: { id: expect.any(Number) } })
+  })
+
+  it('keeps the look and says so when the file is not a picture', async () => {
+    await start()
+    fake.openPaths = [resolve('README.md')]
+    ipc('look-picture')
+    await vi.waitFor(() => expect(notices().at(-1)?.[1]).toBe('Could not change the look: not a picture'), 10_000)
+    expect(state().look.wallpaper).toBe('mist')
+  })
+
+  it('takes a change only from the window', async () => {
+    await start()
+    fake.ipc.get('look')!({ sender: {} }, 'dunes', 'auto')
+    await settle()
+    expect(state().look.wallpaper).toBe('mist')
+    expect(await fake.ipc.get('look-picture-bytes')!({ sender: {} })).toBeNull()
+  })
 })
 
 it('gives only an agent tab the preload that stops its page from printing, in every frame', async () => {
@@ -508,17 +904,21 @@ it('gives only an agent tab the preload that stops its page from printing, in ev
 
 describe('the size of a page', () => {
   const agentSize = { width: 1280, height: 800 }
-  const pageArea = { width: 1040, height: 752 }
+  const pageArea = { width: 1024, height: 736 }
 
   it('is set before an agent tab joins the window, and fits the window once the user opens it', async () => {
     await start()
     const id = host().newTab('personal', B, 'bot')!
     expect(viewOn(B).attached).toEqual(agentSize)
     expect(viewOn(B).bounds).toMatchObject({ ...agentSize, x: -1480 })
+    // Round corners would cut a screenshot, so only the page on screen has them.
+    expect(viewOn(B).radius).toBe(0)
     ipc('activate', id)
-    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: 240 })
+    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: 248 })
+    expect(viewOn(B).radius).toBeGreaterThan(0)
     ipc('home', true)
-    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: -1240 })
+    expect(viewOn(B).bounds).toMatchObject({ ...pageArea, x: -1224 })
+    expect(viewOn(B).radius).toBe(0)
   })
 
   it('is the page area for a tab of the user that loads behind', async () => {
@@ -806,14 +1206,7 @@ describe('the address of a tab', () => {
   const ZIP = 'https://a.com/big.zip'
 
   async function download(page: any, url: string): Promise<void> {
-    const item = {
-      getURLChain: () => [url],
-      getURL: () => url,
-      getFilename: () => 'big.zip',
-      setSavePath: () => undefined,
-      once: () => undefined
-    }
-    page.session.emit('will-download', {}, item, page)
+    page.session.emit('will-download', {}, new FakeDownload(url, 'big.zip'), page)
     await settle()
   }
 
@@ -1016,6 +1409,169 @@ describe('Close Group', () => {
   })
 })
 
+describe('pinned tabs', () => {
+  const tabMenu = (id: string) => {
+    ipc('tab-menu', id)
+    return fake.menus.at(-1)
+  }
+  const pin = (id: string) => tabMenu(id)[0].click()
+  const closeKey = () => menuItem('File', 'Close Tab').click()
+  const C = 'https://c.com/'
+
+  async function openTabs() {
+    putTabs(saved('a', A), saved('b', B), saved('c', C))
+    await start()
+    ipc('activate', 'a')
+  }
+
+  it('pins and unpins from the menu of the tab, and saves it over a restart', async () => {
+    await openTabs()
+    expect(tabMenu('c').map((item: any) => item.label).slice(0, 3)).toEqual(['Pin Tab', undefined, 'New Tab Below'])
+    pin('c')
+    expect(tabMenu('c')[0].label).toBe('Unpin Tab')
+    await start()
+    expect(state().tabs.filter((tab) => tab.pinned)).toMatchObject([{ id: 'c', sleeping: true }])
+    pin('c')
+    expect(state().tabs.some((tab) => tab.pinned)).toBe(false)
+  })
+
+  it('offers no pin for the tab of an agent', async () => {
+    await openTabs()
+    const id = host().newTab('personal', 'https://agent.com/', 'bot')!
+    expect(tabMenu(id).map((item: any) => item.label)).not.toContain('Pin Tab')
+  })
+
+  it('keeps a pinned tab and its page on Cmd+W, and shows the unpinned tab used last', async () => {
+    await openTabs()
+    ipc('activate', 'c')
+    vi.advanceTimersByTime(1000)
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(1000)
+    ipc('activate', 'a')
+    pin('a')
+    closeKey()
+    expect(state().activeTabId).toBe('b')
+    expect(state().tabs).toHaveLength(3)
+    expect(viewOn(A)!.webContents.isDestroyed()).toBe(false)
+    closeKey()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['c', 'a'])
+  })
+
+  it('goes Home on Cmd+W when only pinned and agent tabs are left, and then does nothing', async () => {
+    await openTabs()
+    pin('a')
+    ipc('close', 'b')
+    ipc('close', 'c')
+    host().newTab('personal', 'https://agent.com/', 'bot')
+    const before = main().webContents.focused
+    closeKey()
+    expect(state()).toMatchObject({ home: true, activeTabId: 'a' })
+    expect(main().webContents.focused).toBe(before + 1)
+    closeKey()
+    expect(state().tabs.map((tab) => tab.id)).toContain('a')
+    expect(state().home).toBe(true)
+  })
+
+  it('still closes a pinned tab on the close of its own page', async () => {
+    await openTabs()
+    pin('a')
+    viewOn(A)!.webContents.close()
+    await settle()
+    expect(state().tabs.map((tab) => tab.id)).not.toContain('a')
+  })
+
+  it.each([
+    ['the last unpinned tab closes', async () => ipc('close', 'c')],
+    ['the last group closes', async () => {
+      ipc('group-menu', 'personal-main')
+      fake.menus.at(-1)[0].click()
+    }]
+  ])('shows Home and wakes no pin when %s', async (_name, close) => {
+    await openTabs()
+    await start()
+    pin('a')
+    pin('b')
+    ipc('activate', 'c')
+    const before = main().webContents.focused
+    await close()
+    await settle()
+    expect(state()).toMatchObject({ home: true, activeTabId: null })
+    expect(state().tabs.map((tab) => [tab.id, tab.sleeping])).toEqual([['a', true], ['b', true]])
+    expect(main().webContents.focused).toBe(before + 1)
+  })
+
+  it('counts the pinned tabs first for Cmd+1 and Ctrl+Tab', async () => {
+    await openTabs()
+    pin('c')
+    const press = (label: string) => {
+      menuItem('Go', label).click()
+      return state().activeTabId
+    }
+    expect([press('Tab 1'), press('Next Tab'), press('Next Tab'), press('Next Tab')]).toEqual(['c', 'a', 'b', 'c'])
+  })
+
+  it.each([
+    ['Close in its menu', (id: string) => tabMenu(id).find((item: any) => item.label === 'Close').click()],
+    ['a close from the window', (id: string) => ipc('close', id)]
+  ])('leaves a pinned tab on %s, as Cmd+W does', async (_name, close) => {
+    await openTabs()
+    pin('a')
+    close('a')
+    expect(state().tabs).toHaveLength(3)
+    expect(state().activeTabId).not.toBe('a')
+  })
+
+  it.each([
+    ['Duplicate', A],
+    ['New Tab Below', NEW_TAB_URL]
+  ])('puts an unpinned tab first in the group on %s of a pinned tab', async (label, url) => {
+    await openTabs()
+    pin('b')
+    tabMenu('b').find((item: any) => item.label === label).click()
+    const rows = state().tabs.filter((tab) => !tab.pinned)
+    expect(rows.map((tab) => tab.url)).toEqual([label === 'Duplicate' ? B : url, A, C])
+  })
+
+  it('asks on quit about unsaved work in a pinned tab', async () => {
+    await openTabs()
+    pin('a')
+    viewOn(A)!.webContents.unsaved = true
+    menuItem('snowy', 'Quit snowy').click()
+    await settle()
+    expect(fake.boxes).toMatchObject([{ message: 'Quit with unsaved changes?' }])
+  })
+
+  it('keeps a pinned tab whose first load after sleep is a download', async () => {
+    putTabs(saved('a', A), { ...saved('b', B), pinned: true } as ReturnType<typeof saved>)
+    await start()
+    ipc('activate', 'b')
+    const page = viewOn(B)!.webContents
+    page.session.emit('will-download', {}, new FakeDownload(B, 'big.zip'), page)
+    await settle()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a', 'b'])
+  })
+
+  it('asks about no pinned tab on Close Group', async () => {
+    await openTabs()
+    pin('a')
+    viewOn(A)!.webContents.unsaved = true
+    ipc('group-menu', 'personal-main')
+    fake.menus.at(-1)[0].click()
+    await settle()
+    expect(fake.boxes).toEqual([])
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['a'])
+  })
+
+  it('keeps a pinned tab through Close Group', async () => {
+    await openTabs()
+    pin('b')
+    ipc('group-menu', 'personal-main')
+    fake.menus.at(-1)[0].click()
+    await settle()
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['b'])
+  })
+})
+
 it('copies a question, or one block of it, from the text of the question only', async () => {
   const text = 'Run this?\n```\nnpm test\n```'
   server.questions = [{ id: 'q', client: 'bot', text, options: [], askedAt: 0 }]
@@ -1182,6 +1738,89 @@ describe('web page permissions', () => {
     expect(page.session.check(page, 'notifications', B, {})).toBe(false)
     expect(fake.boxes).toEqual([])
   })
+
+  it('asks for each screen share, and keeps only a no', async () => {
+    const page = await userPage()
+    expect(await request(page, 'display-capture', { mediaTypes: ['video'] })).toBe(true)
+    expect(page.session.check(page, 'display-capture', A, {})).toBe(false)
+    fake.response = 0
+    expect(await request(page, 'display-capture', { mediaTypes: ['video'] })).toBe(false)
+    expect(await request(page, 'display-capture', { mediaTypes: ['video'] })).toBe(false)
+    expect(fake.boxes.map((box) => box.message)).toEqual(Array(2).fill('Allow https://a.com to record your screen?'))
+  })
+
+  it('refuses a screen share from the tab of an agent', async () => {
+    await userPage()
+    host().newTab('personal', B, 'bot')
+    expect(await request(viewOn(B).webContents, 'display-capture')).toBe(false)
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('refuses a screen share while an agent can use the tab, and not after the user takes it over', async () => {
+    const page = await userPage()
+    server.shared.set('a', ['bot'])
+    expect(await request(page, 'display-capture')).toBe(false)
+    expect(fake.boxes).toEqual([])
+    server.taken.add('a')
+    expect(await request(page, 'display-capture')).toBe(true)
+  })
+
+  it('lets one yes answer one screen request, and queues no other', async () => {
+    const page = await userPage()
+    const both = [request(page, 'display-capture'), request(page, 'display-capture')]
+    expect(await Promise.all(both)).toEqual([true, false])
+    expect(fake.boxes).toHaveLength(1)
+    const sites = [request(page, 'display-capture'), request(page, 'display-capture', { requestingUrl: B })]
+    expect(await Promise.all(sites)).toEqual([true, false])
+    expect(fake.boxes).toHaveLength(2)
+  })
+
+  it('refuses when an agent gets the tab while the question is open', async () => {
+    const page = await userPage()
+    const answer = request(page, 'display-capture')
+    server.shared.set('a', ['bot'])
+    expect(await answer).toBe(false)
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it.each([
+    ['the screen', 'display-capture', {}],
+    ['the camera', 'media', { mediaTypes: ['video'] }]
+  ])('keeps a tab that got %s awake until it loads another page', async (_name, permission, details) => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    expect(await request(page, permission, details)).toBe(true)
+    ipc('activate', 'b')
+    page.emit('did-navigate-in-page', {}, `${A}#two`, true)
+    vi.advanceTimersByTime(30 * 60_000)
+    expect(page.destroyed).toBe(false)
+    page.emit('did-navigate', {}, `${A}next`, 200)
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(page.destroyed).toBe(true)
+  })
+
+  it('lets a tab sleep after a no to the camera', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    fake.response = 0
+    expect(await request(page, 'media', { mediaTypes: ['video'] })).toBe(false)
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(page.destroyed).toBe(true)
+  })
+
+  it('leaves the pick to macOS, and refuses with a reason where macOS has no picker', async () => {
+    const page = await userPage()
+    expect(page.session.displayOptions).toEqual({ useSystemPicker: true })
+    const streams: unknown[] = []
+    page.session.display({}, (given: unknown) => streams.push(given))
+    expect(streams).toEqual([null])
+    expect(notices()).toEqual([['notice', 'Screen sharing needs macOS 15 or later']])
+  })
 })
 
 describe('a certificate that is not trusted', () => {
@@ -1285,6 +1924,567 @@ describe('a certificate that is not trusted', () => {
   })
 })
 
+describe('the site in the address field', () => {
+  const load = (page: any, url: string) => {
+    page.loaded.push(url)
+    page.emit('did-navigate', {}, url, 200)
+  }
+  const heading = (page: any, url: string, more: object = {}) =>
+    page.emit('did-start-navigation', { url, isMainFrame: true, isSameDocument: false, ...more })
+  const request = (page: any, permission: string, details: object = {}) =>
+    new Promise<boolean>((resolve) => page.session.request(page, permission, resolve, { requestingUrl: A, ...details }))
+  const allowCertificate = (page: any, url: string) =>
+    new Promise<boolean>((resolve) =>
+      fake.app.emit('certificate-error', { preventDefault: () => undefined }, page, url, 'net::ERR_CERT', { fingerprint: 'c1' }, resolve, true)
+    )
+
+  async function userPage(url = A): Promise<any> {
+    putTabs(saved('a', url))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(url).webContents
+    load(page, url)
+    return page
+  }
+
+  const openMenu = (): any[] => {
+    ipc('site-menu', 10, 40)
+    return fake.menus.at(-1) ?? []
+  }
+  const item = (label: string) => openMenu().find((entry) => entry.label === label)
+  const choose = (label: string, choice: string) => item(label).submenu.find((entry: any) => entry.label === choice).click()
+  const deleteItem = () => openMenu().find((entry) => entry.label?.startsWith('Delete cookies'))
+
+  it.each([
+    ['https://a.com/', 'secure'],
+    ['http://a.com/', 'insecure'],
+    ['http://localhost:3000/', 'local'],
+    ['http://app.localhost/', 'local'],
+    ['http://127.0.0.1:8080/', 'local'],
+    ['http://[::1]/', 'local'],
+    ['http://localhost.a.com/', 'insecure'],
+    ['file:///tmp/notes.html', 'file']
+  ])('reads %s as %s', async (url, connection) => {
+    await userPage(url)
+    expect(state().connection).toBe(connection)
+  })
+
+  it('says nothing before the page loads, on Home, on Devices, and for a blank page', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    expect(state().connection).toBeNull()
+    const page = viewOn(A).webContents
+    load(page, A)
+    ipc('home', true)
+    expect(state().connection).toBeNull()
+    ipc('devices-open', true)
+    expect(state().connection).toBeNull()
+    ipc('devices-open', false)
+    expect(state().connection).toBe('secure')
+    load(page, 'about:blank')
+    expect(state().connection).toBeNull()
+  })
+
+  it('never shows a lock while the page leaves for another site, and keeps it for a move inside the site', async () => {
+    const page = await userPage()
+    heading(page, 'https://a.com/next')
+    heading(page, B, { isMainFrame: false })
+    heading(page, B, { isSameDocument: true })
+    expect(state().connection).toBe('secure')
+    heading(page, B)
+    expect(state().connection).toBeNull()
+    expect(openMenu()).toEqual([])
+    // Cancelled, so the old page stays.
+    page.emit('did-stop-loading')
+    expect(state().connection).toBe('secure')
+    page.emit('did-redirect-navigation', { url: B, isMainFrame: true, isSameDocument: false })
+    expect(state().connection).toBeNull()
+    load(page, 'http://b.com/')
+    expect(state().connection).toBe('insecure')
+  })
+
+  it('shows nothing for a page that failed', async () => {
+    const page = await userPage()
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://gone.example/', true)
+    expect(state().connection).toBeNull()
+    page.emit('did-stop-loading')
+    expect(state().connection).toBeNull()
+  })
+
+  it('shows a certificate the user allowed as not trusted, on that port only', async () => {
+    const page = await userPage()
+    expect(await allowCertificate(page, 'https://app.test/')).toBe(true)
+    load(page, 'https://app.test/later')
+    expect(state().connection).toBe('untrusted')
+    load(page, 'https://app.test:8443/')
+    expect(state().connection).toBe('secure')
+  })
+
+  it('does not mark a certificate the user refused', async () => {
+    const page = await userPage()
+    fake.response = 0
+    expect(await allowCertificate(page, 'https://app.test/')).toBe(false)
+    load(page, 'https://app.test/')
+    expect(state().connection).toBe('secure')
+  })
+
+  it('lists the answers of this site in this space, and changes them', async () => {
+    const page = await userPage()
+    fake.response = 0
+    await request(page, 'geolocation')
+    await request(page, 'notifications', { requestingUrl: B })
+    expect(openMenu().flatMap((entry) => entry.label ?? [])).toEqual([
+      'Connection is secure', 'Location: Denied', 'Delete cookies and data of a.com...'
+    ])
+    choose('Location: Denied', 'Allow')
+    expect(page.session.check(page, 'geolocation', A, {})).toBe(true)
+    choose('Location: Allowed', 'Deny')
+    expect(page.session.check(page, 'geolocation', A, {})).toBe(false)
+    expect(await request(page, 'geolocation')).toBe(false)
+    expect(fake.boxes).toHaveLength(2)
+    choose('Location: Denied', 'Ask Again')
+    fake.response = 1
+    expect(await request(page, 'geolocation')).toBe(true)
+    expect(fake.boxes).toHaveLength(3)
+  })
+
+  it('offers no Allow for the screen, which is asked each time', async () => {
+    const page = await userPage()
+    fake.response = 0
+    await request(page, 'display-capture')
+    expect(item('Screen recording: Denied').submenu.flatMap((entry: any) => entry.label ?? [])).toEqual(['Deny', 'Ask Again'])
+  })
+
+  it('reloads the pages of the site when the camera is taken back, and not when it is given', async () => {
+    const page = await userPage()
+    await request(page, 'media', { mediaTypes: ['video'] })
+    ipc('open', `${A}two`, 'personal', 'personal-main', false)
+    const second = viewOn(`${A}two`).webContents
+    load(second, `${A}two`)
+    ipc('open', B, 'personal', 'personal-main', false)
+    const other = viewOn(B).webContents
+    load(other, B)
+    ipc('activate', 'a')
+    const loads = [page, second, other].map((wc) => vi.spyOn(wc, 'loadURL'))
+    choose('Camera: Allowed', 'Allow')
+    expect(loads.flatMap((spy) => spy.mock.calls)).toEqual([])
+    choose('Camera: Allowed', 'Deny')
+    expect(loads.map((spy) => spy.mock.calls)).toEqual([[[A]], [[`${A}two`]], []])
+  })
+
+  // `reload` does nothing on a page that came from a form, and a load of an address with a fragment only scrolls.
+  it('loads the address the page is on now, without its fragment, and never calls reload', async () => {
+    const page = await userPage()
+    await request(page, 'media', { mediaTypes: ['video'] })
+    page.emit('did-navigate-in-page', {}, `${A}room/7#chat`, true)
+    page.emit('did-navigate-in-page', {}, B, false)
+    const loads = vi.spyOn(page, 'loadURL')
+    choose('Camera: Allowed', 'Deny')
+    expect(loads.mock.calls).toEqual([[`${A}room/7`]])
+    expect(page.reloads).toBe(0)
+  })
+
+  it('reloads a page of another site that holds the site in a frame', async () => {
+    const page = await userPage()
+    await request(page, 'media', { mediaTypes: ['video'] })
+    ipc('open', B, 'personal', 'personal-main', false)
+    const outer = viewOn(B).webContents
+    load(outer, B)
+    outer.frames = ['https://ads.example/', `${A}embed`]
+    ipc('activate', 'a')
+    const loads = vi.spyOn(outer, 'loadURL')
+    choose('Camera: Allowed', 'Deny')
+    expect(loads.mock.calls).toEqual([[B]])
+  })
+
+  it('neither reloads an agent tab of the site nor gives it what the user allowed', async () => {
+    const page = await userPage()
+    await request(page, 'media', { mediaTypes: ['video'] })
+    host().newTab('personal', `${A}agent`, 'bot')
+    const agentPage = viewOn(`${A}agent`).webContents
+    load(agentPage, `${A}agent`)
+    expect(await request(agentPage, 'media', { mediaTypes: ['video'] })).toBe(false)
+    const loads = [page, agentPage].map((wc) => vi.spyOn(wc, 'loadURL'))
+    choose('Camera: Allowed', 'Deny')
+    expect(loads.map((spy) => spy.mock.calls.length)).toEqual([1, 0])
+    expect(fake.menus).toHaveLength(1)
+  })
+
+  it('deletes only the cookies the host receives, the data of its origin, and then reloads', async () => {
+    const page = await userPage('https://shop.a.co.uk/')
+    page.session.jar.push(
+      { name: 'host', domain: 'shop.a.co.uk', path: '/' },
+      { name: 'own', domain: '.shop.a.co.uk', path: '/cart' },
+      { name: 'parent', domain: '.a.co.uk', path: '/' },
+      { name: 'parent-host-only', domain: 'a.co.uk', path: '/' },
+      { name: 'sibling', domain: 'www.a.co.uk', path: '/' },
+      { name: 'child', domain: 'x.shop.a.co.uk', path: '/' },
+      { name: 'lookalike', domain: 'op.a.co.uk', path: '/' },
+      { name: 'stranger', domain: '.b.co.uk', path: '/' }
+    )
+    const loads = vi.spyOn(page, 'loadURL')
+    deleteItem().click()
+    await settle()
+    expect(fake.boxes[0]).toMatchObject({ message: 'Delete cookies and data of shop.a.co.uk?', buttons: ['Cancel', 'Delete'], defaultId: 0 })
+    expect(fake.boxes[0].detail).toContain('in the space "Personal" only. Some cookies belong to all of a.co.uk,')
+    expect(page.session.removed).toEqual([
+      ['https://shop.a.co.uk/', 'host'],
+      ['https://shop.a.co.uk/cart', 'own'],
+      ['https://shop.a.co.uk/', 'parent']
+    ])
+    expect(page.session.cleared).toEqual([expect.objectContaining({ origin: 'https://shop.a.co.uk' })])
+    expect(page.session.cleared[0].storages).not.toContain('cookies')
+    expect(loads.mock.calls).toEqual([['https://shop.a.co.uk/']])
+  })
+
+  it('after a delete, reloads each tab that shows the site now, not the page the question started on', async () => {
+    const page = await userPage()
+    ipc('open', `${A}two`, 'personal', 'personal-main', false)
+    const second = viewOn(`${A}two`).webContents
+    load(second, `${A}two`)
+    ipc('activate', 'a')
+    const loads = [page, second].map((wc) => vi.spyOn(wc, 'loadURL'))
+    deleteItem().click()
+    // The page moves while the question is open.
+    load(page, B)
+    await settle()
+    expect(loads.map((spy) => spy.mock.calls)).toEqual([[], [[`${A}two`]]])
+  })
+
+  it.each([
+    ['http://localhost:3000/', true],
+    ['https://a.com/', false]
+  ])('says that a delete on %s covers every port only when the address has one', async (url, ported) => {
+    await userPage(url)
+    fake.response = 0
+    deleteItem().click()
+    await settle()
+    expect(fake.boxes[0].detail.includes('every port of localhost')).toBe(ported)
+    expect(fake.boxes[0].detail.includes('port')).toBe(ported)
+  })
+
+  it('deletes nothing after Cancel', async () => {
+    const page = await userPage()
+    page.session.jar.push({ name: 'sid', domain: 'a.com', path: '/' })
+    fake.response = 0
+    const loads = vi.spyOn(page, 'loadURL')
+    deleteItem().click()
+    await settle()
+    expect([page.session.removed, page.session.cleared, loads.mock.calls]).toEqual([[], [], []])
+  })
+
+  it('tells the user when the delete fails', async () => {
+    const page = await userPage()
+    fake.clearStorage = async () => {
+      throw new Error('disk full')
+    }
+    const loads = vi.spyOn(page, 'loadURL')
+    deleteItem().click()
+    await settle()
+    expect(notices()).toEqual([['notice', 'Could not delete the data: disk full']])
+    expect(loads).not.toHaveBeenCalled()
+  })
+
+  it('has no delete for a local file', async () => {
+    await userPage('file:///tmp/notes.html')
+    expect(openMenu().flatMap((entry) => entry.label ?? [])).toEqual(['A file on this computer', 'No permissions asked'])
+  })
+
+  it('opens the menu only for the window, with numbers', async () => {
+    await userPage()
+    ipc('site-menu', 'x', 40)
+    ipc('site-menu', Number.NaN, 40)
+    fake.ipc.get('site-menu')!({ sender: viewOn(A).webContents }, 10, 40)
+    expect(fake.menus).toEqual([])
+  })
+})
+
+describe('an HTTP sign-in', () => {
+  const SITE = 'http://a.test/'
+  const challenge = { isProxy: false, scheme: 'basic', host: 'a.test', port: 80, realm: 'Staging' }
+  /** Every call of the callback, so a second call shows. */
+  function login(page: any, url = SITE, { first = true, navigation = false, auth = {} } = {}) {
+    const calls: unknown[][] = []
+    const event = { preventDefault: vi.fn() }
+    const details = { url, pid: 1, firstAuthAttempt: first, isRequestForNavigation: navigation }
+    fake.app.emit('login', event, page, details, { ...challenge, ...auth }, (...args: unknown[]) => calls.push(args))
+    return { calls, event }
+  }
+  /** The sign-in cards that are open now. */
+  const cards = () => fake.windows.filter((win) => !win.destroyed && win.query?.data.includes('"sign-in"'))
+  const card = () => JSON.parse(cards()[0].query.data)
+  const answer = async (name: unknown, password: unknown) => {
+    fake.ipc.get('prompt:sign-in')!({ sender: cards()[0].webContents }, name, password)
+    await settle()
+  }
+  const cancel = async () => {
+    fake.ipc.get('prompt:answer')!({ sender: cards()[0].webContents }, false)
+    await settle()
+  }
+  const navigate = (page: any, url: string) =>
+    page.emit('did-start-navigation', { url, isMainFrame: true, isSameDocument: false })
+
+  /** A tab of the user, in front, with a loaded page. */
+  async function pageOn(url = SITE): Promise<any> {
+    ipc('open', url, 'personal', 'personal-main', false)
+    await settle()
+    return viewOn(url).webContents
+  }
+
+  beforeEach(() => start())
+
+  it('asks over the window and gives the answer to Chromium once', async () => {
+    const page = await pageOn()
+    const asked = login(page)
+    await settle()
+    expect(asked.event.preventDefault).toHaveBeenCalled()
+    expect(card()).toEqual({ kind: 'sign-in', host: 'a.test', proxy: false, insecure: true, wrong: false })
+    expect(cards()[0].options.parent).toBe(main())
+    await answer('ada', 's3cret-pass')
+    expect(asked.calls).toEqual([['ada', 's3cret-pass']])
+    expect(cards()).toEqual([])
+    // Nothing snowy writes, shows or loads holds the answer.
+    const written = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .filter((name) => statSync(join(dir, name)).isFile())
+      .map((name) => readFileSync(join(dir, name), 'utf8'))
+    fake.app.emit('before-quit', { preventDefault: () => undefined })
+    const seen = JSON.stringify([written, readFileSync(file('tabs.json'), 'utf8'), main().webContents.sent, page.loaded])
+    expect(seen).not.toContain('s3cret-pass')
+    expect(seen).not.toContain('ada')
+  })
+
+  it('takes an answer only from its own card, and only as two short strings', async () => {
+    const asked = login(await pageOn())
+    await settle()
+    const send = fake.ipc.get('prompt:sign-in')!
+    send({ sender: main().webContents }, 'eve', 'x')
+    await answer('ada', 'x'.repeat(4097))
+    await answer(7, 'x')
+    expect(asked.calls).toEqual([])
+    await answer('', 'token')
+    expect(asked.calls).toEqual([['', 'token']])
+  })
+
+  it('says when the site is https, or a proxy asks', async () => {
+    const page = await pageOn('https://a.test/')
+    login(page, 'https://a.test/')
+    await settle()
+    expect(card()).toMatchObject({ insecure: false, proxy: false })
+    await cancel()
+    navigate(page, 'https://b.test/')
+    login(page, 'https://b.test/x.png', { auth: { isProxy: true, host: 'proxy.lan', port: 3128 } })
+    await settle()
+    expect(card()).toMatchObject({ host: 'proxy.lan:3128', proxy: true, insecure: false })
+  })
+
+  it('cancels a request from another site inside the page, and asks for the page it goes to', async () => {
+    const page = await pageOn()
+    for (const [url, navigation] of [['http://evil.test/x.png', false], ['http://evil.test/frame', true], ['https://a.test/x.png', false]] as const) {
+      const asked = login(page, url, { navigation })
+      await settle()
+      expect(asked.calls).toEqual([[]])
+    }
+    expect(cards()).toEqual([])
+    // A move to another site: the old page is still on screen while the server asks.
+    page.committed = SITE
+    navigate(page, 'http://b.test/private#part')
+    login(page, 'http://b.test/private', { navigation: true })
+    await settle()
+    expect(card().host).toBe('b.test')
+  })
+
+  it('follows a redirect of the page to another site', async () => {
+    const page = await pageOn()
+    page.committed = SITE
+    navigate(page, 'http://a.test/go')
+    page.emit('did-redirect-navigation', { url: 'http://c.test/in', isMainFrame: true })
+    login(page, 'http://c.test/in', { navigation: true })
+    await settle()
+    expect(card().host).toBe('c.test')
+  })
+
+  it('asks only the page on screen of the user', async () => {
+    const page = await pageOn()
+    host().newTab('personal', B, 'bot')
+    const agentPage = viewOn(B).webContents
+    const refused = async (from: any, url = SITE) => {
+      const asked = login(from, url)
+      await settle()
+      expect(asked.calls).toEqual([[]])
+    }
+    await refused(agentPage, B)
+    await refused(null)
+    ipc('home', true)
+    await refused(page)
+    ipc('home', false)
+    main().hide()
+    await refused(page)
+    main().show()
+    await pageOn('http://other.test/')
+    await refused(page)
+    expect(cards()).toEqual([])
+  })
+
+  it('asks nothing while an agent can use the tab, and says how to sign in', async () => {
+    const page = await pageOn()
+    server.shared.set(state().activeTabId!, ['bot'])
+    const asked = login(page)
+    await settle()
+    expect(asked.calls).toEqual([[]])
+    expect(cards()).toEqual([])
+    expect(notices().at(-1)[1]).toBe('Take over the tab to sign in')
+    server.taken.add(state().activeTabId!)
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('says how to sign in once for each page, however many requests it refuses', async () => {
+    const page = await pageOn()
+    server.shared.set(state().activeTabId!, ['bot'])
+    const told = () => notices().filter(([, text]: [string, string]) => text === 'Take over the tab to sign in').length
+    for (const name of ['a', 'b', 'c']) login(page, `http://a.test/${name}.png`)
+    await settle()
+    expect(told()).toBe(1)
+    navigate(page, SITE)
+    login(page)
+    await settle()
+    expect(told()).toBe(2)
+  })
+
+  it('asks nothing for an agent tab in front, even with its agent gone, until the user takes it over', async () => {
+    const id = host().newTab('personal', B, 'bot')!
+    ipc('activate', id)
+    await settle()
+    const page = viewOn(B)!.webContents
+    const asked = login(page, B)
+    await settle()
+    expect([asked.calls, cards()]).toEqual([[[]], []])
+    server.taken.add(id)
+    login(page, B)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('asks one question, and a request for the same place takes the same answer', async () => {
+    const page = await pageOn()
+    const first = login(page)
+    const second = login(page, 'http://a.test/logo.png')
+    const other = login(page, SITE, { auth: { realm: 'Admin' } })
+    await settle()
+    expect(cards()).toHaveLength(1)
+    expect(other.calls).toEqual([[]])
+    await answer('ada', 'pw')
+    expect([first.calls, second.calls]).toEqual([[['ada', 'pw']], [['ada', 'pw']]])
+  })
+
+  it('asks again after a wrong password, and stops after three', async () => {
+    const page = await pageOn()
+    for (const first of [true, false, false]) {
+      login(page, SITE, { first })
+      await settle()
+      expect(card().wrong).toBe(!first)
+      await answer('ada', 'no')
+    }
+    const last = login(page, SITE, { first: false })
+    await settle()
+    expect([last.calls, cards()]).toEqual([[[]], []])
+    navigate(page, SITE)
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('stops after a Cancel until the tab navigates', async () => {
+    const page = await pageOn()
+    const asked = login(page)
+    await settle()
+    await cancel()
+    expect(asked.calls).toEqual([[]])
+    const again = login(page, 'http://a.test/favicon.ico')
+    await settle()
+    expect([again.calls, cards()]).toEqual([[[]], []])
+    navigate(page, SITE)
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  /** A navigation that the page itself starts, such as a meta refresh or `location.reload()`. */
+  const selfNavigate = (page: any, url: string) =>
+    page.emit('did-start-navigation', { url, isMainFrame: true, isSameDocument: false, initiator: {} })
+
+  it.each(['a Cancel', 'three wrong answers'])('keeps %s when the page loads itself again', async (end) => {
+    const page = await pageOn()
+    login(page)
+    await settle()
+    if (end === 'a Cancel') await cancel()
+    else {
+      await answer('ada', 'no')
+      for (let n = 0; n < 2; n++) {
+        login(page, SITE, { first: false })
+        await settle()
+        await answer('ada', 'no')
+      }
+      login(page, SITE, { first: false })
+      await settle()
+    }
+    selfNavigate(page, SITE)
+    const again = login(page)
+    await settle()
+    expect([again.calls, cards()]).toEqual([[[]], []])
+    // A reload of the user, or an address the user types, starts over.
+    navigate(page, SITE)
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('asks again when the page itself goes to another site', async () => {
+    const page = await pageOn()
+    login(page)
+    await settle()
+    await cancel()
+    selfNavigate(page, 'http://b.test/')
+    page.committed = 'http://b.test/'
+    selfNavigate(page, SITE)
+    page.committed = SITE
+    login(page)
+    await settle()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it.each<[string, (page: any) => unknown]>([
+    ['the tab navigates away', (page) => navigate(page, B)],
+    ['the tab closes', () => ipc('close', state().activeTabId)],
+    ['Home covers the page', () => ipc('home', true)],
+    ['another tab comes to the front', () => ipc('open', B, 'personal', 'personal-main', false)],
+    ['the window hides', () => main().hide()],
+    ['the window closes', () => main().destroy()]
+  ])('takes the question away when %s', async (_case, leave) => {
+    const page = await pageOn()
+    const asked = login(page)
+    await settle()
+    leave(page)
+    await settle()
+    expect(asked.calls).toEqual([[]])
+    expect(cards()).toEqual([])
+  })
+
+  it('asks again on a return to a tab it left without an answer', async () => {
+    const page = await pageOn()
+    login(page)
+    await settle()
+    const id = state().activeTabId
+    ipc('home', true)
+    ipc('activate', id)
+    const asked = login(page)
+    await settle()
+    expect([asked.calls, cards().length]).toEqual([[], 1])
+  })
+})
+
 describe('Cmd+Q', () => {
   const quit = () =>
     fake.appMenu
@@ -1342,6 +2542,495 @@ describe('Cmd+Q', () => {
       .click()
     quit()
     expect(fake.quits).toBe(1)
+  })
+})
+
+describe('the downloads list', () => {
+  const sentTo = (channel: string) => main().webContents.sent.filter(([name]: [string]) => name === channel)
+  const quit = () => menuItem('snowy', 'Quit snowy').click()
+  const press = () => menuItem('View', 'Downloads').click()
+
+  async function downloading(owner: string | null = null): Promise<FakeDownload> {
+    await start()
+    const page = owner ? viewOn(B)?.webContents : undefined
+    let view = page
+    if (!view) {
+      if (owner) host().newTab('personal', B, owner)
+      else ipc('open', B, 'personal', 'personal-main', false)
+      view = viewOn(B).webContents
+    }
+    const item = new FakeDownload(A, 'big.zip')
+    view.session.emit('will-download', {}, item, view)
+    return item
+  }
+
+  it('sends the list to the window, shows the progress on the Dock, and takes actions by id', async () => {
+    const item = await downloading()
+    item.arrive(25, 100)
+    vi.advanceTimersByTime(250)
+    expect(ipc('downloads')).toMatchObject([{ name: 'big.zip', state: 'running', received: 25, total: 100 }])
+    expect(main().progress).toBe(0.25)
+    const [{ id }] = ipc('downloads')
+    ipc('download', String(id), 'cancel')
+    ipc('download', id, 'delete')
+    expect(item.cancelled).toBe(false)
+    ipc('download', id, 'cancel')
+    vi.advanceTimersByTime(250)
+    expect(sentTo('downloads').at(-1)[1]).toMatchObject([{ state: 'cancelled' }])
+    expect(main().progress).toBe(-1)
+    ipc('downloads:clear')
+    expect(ipc('downloads')).toEqual([])
+  })
+
+  it('gives no list and takes no action from a page', async () => {
+    const item = await downloading()
+    const page = { sender: viewOn(B).webContents }
+    expect(fake.ipc.get('downloads')!(page)).toEqual([])
+    fake.ipc.get('download')!(page, ipc('downloads')[0].id, 'cancel')
+    fake.ipc.get('downloads:clear')!(page)
+    expect([item.cancelled, ipc('downloads').length]).toEqual([false, 1])
+  })
+
+  it("neither takes the keyboard nor asks anything for an agent's download", async () => {
+    const item = await downloading('bot')
+    item.arrive(1, 2)
+    item.finish('completed')
+    await settle()
+    expect(ipc('downloads')).toMatchObject([{ by: 'bot', state: 'done' }])
+    expect([main().webContents.focused, fake.boxes.length, sentTo('downloads:show').length]).toEqual([0, 0, 0])
+    expect(state().sidebar).toBe(true)
+  })
+
+  it('opens from the menu with Option+Cmd+L, and brings a hidden sidebar back', async () => {
+    await start()
+    ipc('sidebar', false)
+    expect(menuItem('View', 'Downloads').accelerator).toBe('Alt+CmdOrCtrl+L')
+    press()
+    expect(state().sidebar).toBe(true)
+    expect(sentTo('downloads:show')).toHaveLength(1)
+    expect(main().webContents.focused).toBe(1)
+  })
+
+  it('asks before Cmd+Q ends a download, also a paused one, and quits only on Quit', async () => {
+    const item = await downloading()
+    item.pause()
+    fake.response = 0
+    quit()
+    await settle()
+    expect(fake.boxes).toMatchObject([{ message: 'A download is not finished. Quit anyway?', defaultId: 0, cancelId: 0 }])
+    expect(fake.boxes[0].detail).toBe('Downloads that are not finished are lost.')
+    expect(fake.quits).toBe(0)
+    fake.response = 1
+    quit()
+    await settle()
+    expect(fake.quits).toBe(1)
+  })
+
+  it('asks one question for agents at work and downloads together', async () => {
+    await downloading()
+    server.agents = [agent({ lastAt: Date.now() })]
+    fake.response = 0
+    quit()
+    await settle()
+    expect(fake.boxes).toHaveLength(1)
+    expect(fake.boxes[0].message).toBe('bot may still be working. Quit anyway?')
+    expect(fake.boxes[0].detail).toContain('Downloads that are not finished are lost.')
+  })
+
+  it('asks before the close button ends a download, and stays open until Quit', async () => {
+    await downloading()
+    fake.response = 0
+    main().close()
+    await settle()
+    expect(fake.boxes.map((box) => box.message)).toEqual(['A download is not finished. Quit anyway?'])
+    expect([main().destroyed, fake.quits]).toEqual([false, 0])
+    fake.response = 1
+    main().close()
+    await settle()
+    expect([main().destroyed, fake.quits]).toEqual([true, 1])
+  })
+
+  it('hides without a question on close while an agent is in use', async () => {
+    await downloading()
+    server.agents = [agent()]
+    main().close()
+    expect([main().destroyed, main().isVisible(), fake.boxes.length]).toEqual([false, false, 0])
+  })
+
+  it('quits at once when every download has ended', async () => {
+    const item = await downloading()
+    item.finish('completed')
+    quit()
+    await settle()
+    expect([fake.boxes.length, fake.quits]).toEqual([0, 1])
+  })
+})
+
+describe('closing a tab with unsaved work', () => {
+  const C = 'https://c.com/'
+  const tabIds = () => state().tabs.map((tab) => tab.id)
+  const page = (url: string) => viewOn(url).webContents
+  const closeKey = () => menuItem('File', 'Close Tab').click()
+  const STAY = 1
+  const LEAVE = 0
+
+  /** Tabs a and b, both with a page, and b in front. */
+  async function open(...unsaved: string[]) {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('activate', 'b')
+    for (const url of unsaved) page(url).unsaved = true
+  }
+
+  /** The reply to the question that comes after the page at `url` was asked to close. */
+  function answerAfterProbe(url: string, reply: number) {
+    const asked = page(url)
+    const close = asked.close
+    asked.close = (options?: object) => {
+      fake.response = reply
+      close(options)
+    }
+  }
+
+  it.each([
+    ['Stay', STAY, ['a', 'b'], 0],
+    ['Leave', LEAVE, ['a'], 1]
+  ])('asks on Cmd+W, and does what %s says', async (_name, response, tabs, closed) => {
+    await open(B)
+    fake.response = response
+    closeKey()
+    expect(fake.boxes).toMatchObject([{ message: 'Leave this site?' }])
+    expect(tabIds()).toEqual(tabs)
+    expect(state().closedCount['personal']).toBe(closed)
+  })
+
+  it('brings a tab behind to the front before it asks', async () => {
+    await open(A)
+    ipc('home', true)
+    fake.response = STAY
+    ipc('close', 'a')
+    expect(state()).toMatchObject({ activeTabId: 'a', home: false })
+    expect(tabIds()).toEqual(['a', 'b'])
+  })
+
+  it('asks a page once while it has not answered', async () => {
+    await open()
+    const close = vi.fn()
+    page(B).close = close
+    closeKey()
+    closeKey()
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes a page that gives no answer after a short wait', async () => {
+    await open()
+    page(B).close = () => undefined
+    closeKey()
+    vi.advanceTimersByTime(1000)
+    expect(tabIds()).toEqual(['a', 'b'])
+    vi.advanceTimersByTime(500)
+    expect(tabIds()).toEqual(['a'])
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('never asks for the tab of an agent', async () => {
+    await open()
+    const id = host().newTab('personal', C, 'bot')!
+    page(C).unsaved = true
+    ipc('home', true)
+    ipc('close', id)
+    expect(tabIds()).toEqual(['a', 'b'])
+    expect(state()).toMatchObject({ activeTabId: 'b', home: true })
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('closes a tab that was falling asleep, in place of putting it to sleep', async () => {
+    await open()
+    const view = viewOn(A)
+    const pending = view.webContents
+    const close = pending.close
+    pending.close = () => undefined
+    vi.advanceTimersByTime(11 * 60_000)
+    pending.close = close
+    ipc('close', 'a')
+    expect(tabIds()).toEqual(['b'])
+  })
+
+  it('does not put a tab to sleep while it closes', async () => {
+    await open()
+    const close = vi.fn()
+    page(A).close = close
+    // The sleep timer finds the tab idle 500 ms later, before the limit of the close.
+    vi.advanceTimersByTime(10 * 60_000 - 500)
+    ipc('close', 'a')
+    vi.advanceTimersByTime(500)
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  describe('in a group', () => {
+    const closeGroup = async () => {
+      ipc('group-menu', 'personal-main')
+      fake.menus.at(-1)[0].click()
+      await settle()
+    }
+
+    it('asks once, with the count, and Cancel keeps the pages with unsaved work', async () => {
+      await open(A, B)
+      const [first, second] = [page(A), page(B)]
+      fake.response = 1
+      await closeGroup()
+      expect(fake.boxes).toMatchObject([{ detail: '2 tabs have unsaved changes.', defaultId: 1, cancelId: 1 }])
+      expect([page(A), page(B)]).toEqual([first, second])
+      expect(state().tabs.map((tab) => tab.sleeping)).toEqual([false, false])
+    })
+
+    it('shows the unsaved tab, and lets the others sleep on Cancel', async () => {
+      await open(A)
+      fake.response = 1
+      await closeGroup()
+      expect(state().activeTabId).toBe('a')
+      expect(state().tabs.map((tab) => tab.sleeping)).toEqual([false, true])
+    })
+
+    it('closes every tab on the confirm, and Reopen brings them back', async () => {
+      await open(A)
+      fake.response = 0
+      await closeGroup()
+      expect(tabIds()).toEqual([])
+      expect(state().closedCount['personal']).toBe(2)
+    })
+
+    it('asks about unsaved work second, before a space is deleted', async () => {
+      await open(B)
+      fake.response = 1
+      answerAfterProbe(A, 0)
+      ipc('space-delete', 'personal')
+      await settle()
+      expect(fake.boxes).toHaveLength(2)
+      expect(fake.boxes[1].detail).toBe('1 tab has unsaved changes. This cannot be undone.')
+      expect(tabIds()).toEqual(['a', 'b'])
+      expect(state().activeTabId).toBe('b')
+      expect(page(B)).toBeDefined()
+    })
+
+    it('touches no page when the space is kept', async () => {
+      await open(B)
+      const pages = [page(A), page(B)]
+      fake.response = 0
+      ipc('space-delete', 'personal')
+      await settle()
+      expect(pages.map((one) => one.destroyed)).toEqual([false, false])
+    })
+
+    it('touches no page on Cancel at the question about many tabs', async () => {
+      await open(B)
+      for (let n = 0; n < 4; n++) ipc('open', `${C}?n=${n}`, 'personal', 'personal-main', false)
+      const pages = fake.views.map((view) => view.webContents).filter(Boolean)
+      fake.response = 1
+      await closeGroup()
+      expect(fake.boxes).toHaveLength(1)
+      expect(pages.filter((one) => one.destroyed)).toEqual([])
+    })
+
+    it('asks about many tabs first, then about unsaved work', async () => {
+      await open(B)
+      for (let n = 0; n < 4; n++) ipc('open', `${C}?n=${n}`, 'personal', 'personal-main', false)
+      fake.response = 0
+      answerAfterProbe(A, 1)
+      await closeGroup()
+      expect(fake.boxes.map((box) => box.detail)).toEqual([
+        'Reopen can bring back only 5 of its 6 tabs.',
+        '1 tab has unsaved changes.'
+      ])
+      expect(tabIds()).toHaveLength(6)
+      expect(state().activeTabId).toBe('b')
+    })
+  })
+
+  describe('a page in use', () => {
+    const quit = async () => {
+      menuItem('snowy', 'Quit snowy').click()
+      await settle()
+    }
+
+    it.each([
+      ['has sound', () => void (page(A).isCurrentlyAudible = () => true)],
+      [
+        'has an agent that waits',
+        () => {
+          server.shared.set('a', ['bot'])
+          server.agents = [agent({ waiting: true })]
+        }
+      ]
+    ])('is not closed by the check when it %s', async (_name, use) => {
+      await open(B)
+      use()
+      const used = page(A)
+      fake.response = 0
+      await quit()
+      expect(used.destroyed).toBe(false)
+    })
+
+    it('is not closed by the check while it records', async () => {
+      await open(B)
+      const { Recorder } = await import('./recorder')
+      const spy = vi.spyOn(Recorder.prototype, 'state').mockReturnValue({ tabId: 'a', seconds: 1 })
+      const used = page(A)
+      fake.response = 0
+      await quit()
+      spy.mockRestore()
+      expect(used.destroyed).toBe(false)
+    })
+  })
+
+  describe('at Cmd+Q', () => {
+    const quit = async () => {
+      menuItem('snowy', 'Quit snowy').click()
+      await settle()
+    }
+
+    it('asks once for all tabs, and quits only on Quit', async () => {
+      await open(A, B)
+      fake.response = 0
+      await quit()
+      expect(fake.boxes).toMatchObject([{ message: 'Quit with unsaved changes?', detail: '2 tabs have unsaved changes.' }])
+      expect(fake.quits).toBe(0)
+      fake.response = 1
+      await quit()
+      expect(fake.quits).toBe(1)
+    })
+
+    it('asks about a working agent first, and touches no page on Keep Working', async () => {
+      await open(B)
+      server.agents = [agent({ profiles: [], step: 'click' })]
+      const pages = [page(A), page(B)]
+      fake.response = 0
+      await quit()
+      expect(fake.boxes.map((box) => box.message)).toEqual(['bot may still be working. Quit anyway?'])
+      expect(pages.map((one) => one.destroyed)).toEqual([false, false])
+    })
+
+    it('asks about unsaved work after a yes to the agent question', async () => {
+      await open(B)
+      server.agents = [agent({ profiles: [], step: 'click' })]
+      fake.response = 1
+      answerAfterProbe(A, 0)
+      await quit()
+      expect(fake.boxes.map((box) => box.message)).toEqual([
+        'bot may still be working. Quit anyway?',
+        'Quit with unsaved changes?'
+      ])
+      expect(fake.quits).toBe(0)
+    })
+
+    it('quits with no question when no tab of the user objects, and loads no page again', async () => {
+      await open()
+      host().newTab('personal', C, 'bot')
+      page(C).unsaved = true
+      const views = fake.views.length
+      await quit()
+      expect(fake.boxes).toEqual([])
+      expect(fake.quits).toBe(1)
+      expect(fake.views).toHaveLength(views)
+    })
+
+    it('does not wait for a page that gives no answer', async () => {
+      await open()
+      page(B).close = () => undefined
+      await quit()
+      expect(fake.quits).toBe(0)
+      vi.advanceTimersByTime(1500)
+      await settle()
+      expect(fake.quits).toBe(1)
+    })
+  })
+
+  describe('a page that gave the check no answer', () => {
+    /** Tab a has unsaved work and b answers nothing. Cmd+Q, then Cancel. */
+    async function unanswered() {
+      await open(A)
+      const silent = page(B)
+      const close = silent.close
+      silent.close = () => undefined
+      fake.response = 0
+      menuItem('snowy', 'Quit snowy').click()
+      vi.advanceTimersByTime(1500)
+      await settle()
+      silent.close = close
+      return silent
+    }
+
+    it('still reports a later crash', async () => {
+      const silent = await unanswered()
+      ipc('activate', 'b')
+      silent.emit('render-process-gone', {}, { reason: 'crashed' })
+      expect(state().problem).toMatchObject({ crashed: true })
+    })
+
+    it('can fall asleep later', async () => {
+      const silent = await unanswered()
+      vi.advanceTimersByTime(11 * 60_000)
+      expect(silent.destroyed).toBe(true)
+    })
+
+    it('keeps its tab when it closes late', async () => {
+      const silent = await unanswered()
+      silent.close()
+      expect(tabIds()).toEqual(['a', 'b'])
+      expect(state().tabs[1]!.sleeping).toBe(true)
+    })
+
+    it('asks nothing when it objects late', async () => {
+      const silent = await unanswered()
+      silent.unsaved = true
+      silent.close({ waitForBeforeUnload: true })
+      expect(fake.boxes).toHaveLength(1)
+      expect(silent.destroyed).toBe(false)
+    })
+  })
+
+  describe('by the red window button', () => {
+    it('asks, and Cancel keeps the window', async () => {
+      await open(B)
+      fake.response = 0
+      main().close()
+      await settle()
+      expect(fake.boxes).toMatchObject([{ message: 'Quit with unsaved changes?' }])
+      expect(main().destroyed).toBe(false)
+      fake.response = 1
+      main().close()
+      await settle()
+      expect(main().destroyed).toBe(true)
+    })
+
+    it('asks nothing at a logout', async () => {
+      await open(B)
+      fake.app.quit()
+      expect(fake.boxes).toEqual([])
+      expect(main().destroyed).toBe(true)
+    })
+  })
+
+  it.each([
+    ['the tab', false],
+    ['Home', true]
+  ])('gives back %s that was in front after Leave on a tab behind', async (_name, home) => {
+    await open(A)
+    if (home) ipc('home', true)
+    fake.response = LEAVE
+    ipc('close', 'a')
+    expect(tabIds()).toEqual(['b'])
+    expect(state()).toMatchObject({ activeTabId: 'b', home })
+  })
+
+  it('gives back a tab that is not the neighbour after Leave on a tab behind', async () => {
+    await open(A)
+    ipc('open', C, 'personal', 'personal-main', false)
+    const front = state().activeTabId
+    fake.response = LEAVE
+    ipc('close', 'a')
+    expect(state().activeTabId).toBe(front)
   })
 })
 
@@ -1441,21 +3130,180 @@ describe('taking over a tab', () => {
     await start()
     const id = host().newTab('personal', B, 'bot')!
     const page = viewOn(B)!.webContents
-    const paths: string[] = []
-    const download = () =>
-      page.session.emit(
-        'will-download',
-        {},
-        { getURLChain: () => [A], getURL: () => A, getFilename: () => 'a.zip', setSavePath: (path: string) => paths.push(path), once: () => undefined },
-        page
-      )
+    const download = () => {
+      const item = new FakeDownload(A, 'a.zip')
+      page.session.emit('will-download', {}, item, page)
+      return item.path
+    }
     page.emit('did-navigate', {}, B)
-    download()
+    const first = download()
     server.shared.set(id, ['bot'])
     ipc('activate', id)
     ipc('takeover')
-    download()
-    expect(paths).toEqual([join(dir, 'downloads/snowy/bot/a.zip'), join(dir, 'downloads/a.zip')])
+    expect([first, download()]).toEqual([join(dir, 'downloads/snowy/bot/a.zip'), join(dir, 'downloads/a.zip')])
+  })
+})
+
+describe('the address of a link under the mouse', () => {
+  const LINK = 'https://c.com/one'
+  const box = () => fake.windows.find((window) => window.file.endsWith('link-status.html'))
+  const drawn = () => box().webContents.sent.at(-1)[1]
+  const hover = (page: any, url = LINK) => page.emit('update-target-url', {}, url)
+
+  async function onPage() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A)!.webContents
+  }
+
+  async function pointing() {
+    const page = await onPage()
+    hover(page)
+    vi.advanceTimersByTime(150)
+    box().webContents.emit('did-finish-load')
+    return page
+  }
+
+  it('shows it at the bottom left of the page, after a short delay', async () => {
+    const page = await onPage()
+    hover(page)
+    vi.advanceTimersByTime(149)
+    expect(box()).toBeUndefined()
+    vi.advanceTimersByTime(1)
+    box().webContents.emit('did-finish-load')
+    expect(box().isVisible()).toBe(true)
+    expect(box().options.focusable).toBe(false)
+    expect(box().bounds).toEqual({ x: 248, y: 766, width: 512, height: 26 })
+    expect(drawn()).toMatchObject({ site: 'https://c.com', rest: '/one', right: false })
+  })
+
+  it('shows nothing when the mouse only passes over a link', async () => {
+    const page = await onPage()
+    hover(page)
+    hover(page, '')
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('goes when a video fills the screen, and stays away, also in a window already in full screen', async () => {
+    const page = await pointing()
+    // The window raises no event then, so nothing else hides the box.
+    main().fullScreen = true
+    page.emit('enter-html-full-screen')
+    expect(box().isVisible()).toBe(false)
+    hover(page)
+    vi.advanceTimersByTime(1000)
+    expect(box().isVisible()).toBe(false)
+  })
+
+  it('stays from one link to the next, and hides soon after the last', async () => {
+    const page = await pointing()
+    hover(page, '')
+    vi.advanceTimersByTime(100)
+    hover(page, 'https://c.com/two')
+    vi.advanceTimersByTime(1000)
+    expect(box().isVisible()).toBe(true)
+    expect(drawn().rest).toBe('/two')
+    hover(page, '')
+    vi.advanceTimersByTime(249)
+    expect(box().isVisible()).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(box().isVisible()).toBe(false)
+  })
+
+  it.each<[string, (page: any) => void]>([
+    ['another tab comes to the front', () => ipc('activate', 'b')],
+    ['Home opens', () => ipc('home', true)],
+    ['Devices opens', () => ipc('devices-open', true)],
+    ['the sidebar hides and the page moves', () => ipc('sidebar', false)],
+    ['the page goes to another address', (page) => page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })],
+    ['the window moves', () => main().emit('move')],
+    ['the window goes to full screen', () => main().emit('enter-full-screen')],
+    ['the window hides', () => main().hide()],
+    ['the process of the page ends', (page) => page.emit('render-process-gone', {}, { reason: 'crashed' })]
+  ])('takes it away at once when %s', async (_name, change) => {
+    const page = await pointing()
+    change(page)
+    expect(box().isVisible()).toBe(false)
+  })
+
+  it('keeps it when only a frame of the page loads', async () => {
+    const page = await pointing()
+    page.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false })
+    expect(box().isVisible()).toBe(true)
+  })
+
+  it('never shows for the tab of an agent, also while the user watches it', async () => {
+    await onPage()
+    ipc('activate', host().newTab('personal', LINK, 'bot'))
+    hover(viewOn(LINK)!.webContents)
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('never shows for a page behind, or under Home', async () => {
+    const page = await onPage()
+    ipc('activate', 'b')
+    hover(page)
+    ipc('home', true)
+    hover(viewOn(B)!.webContents)
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('does not show over a window that is hidden', async () => {
+    const page = await onPage()
+    main().hide()
+    hover(page)
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('does not come up over another app while snowy is in the background', async () => {
+    const page = await onPage()
+    main().focused = false
+    hover(page)
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('does not come up when snowy goes to the background during the delay', async () => {
+    const page = await onPage()
+    hover(page)
+    main().focused = false
+    vi.advanceTimersByTime(1000)
+    expect(box()).toBeUndefined()
+  })
+
+  it('goes when another app comes to the front', async () => {
+    await pointing()
+    main().emit('blur')
+    expect(box().isVisible()).toBe(false)
+  })
+
+  it('stands at the right while the pointer is at the bottom left', async () => {
+    const page = await onPage()
+    fake.cursor = { x: 300, y: 780 }
+    hover(page)
+    vi.advanceTimersByTime(150)
+    box().webContents.emit('did-finish-load')
+    expect(box().bounds.x).toBe(760)
+    expect(drawn().right).toBe(true)
+    page.emit('before-mouse-event', {}, { type: 'mouseMove', x: 500, y: 300 })
+    expect(box().bounds.x).toBe(248)
+    page.emit('before-mouse-event', {}, { type: 'mouseMove', x: 40, y: 720 })
+    expect(box().bounds.x).toBe(760)
+  })
+
+  it('stops watching the mouse when the box is gone, and uses one window for every tab', async () => {
+    const page = await pointing()
+    ipc('activate', 'b')
+    expect(page.listenerCount('before-mouse-event')).toBe(0)
+    hover(viewOn(B)!.webContents)
+    vi.advanceTimersByTime(150)
+    expect(fake.windows.filter((window) => window.file.endsWith('link-status.html'))).toHaveLength(1)
+    expect(box().isVisible()).toBe(true)
   })
 })
 
@@ -1522,6 +3370,222 @@ describe('find in page', () => {
     press('Find in Page')
     expect(state().find).toBeNull()
     expect(notices().at(-1)[1]).toBe('Open a tab to search it')
+  })
+})
+
+describe('the list under the address field', () => {
+  const rows = [{ id: 'typed', label: 'Search for "b"', hint: 'Search', icon: 'search' }]
+  const anchor = { x: 340, y: 46, width: 500 }
+  const popup = () => fake.windows.find((window) => window.file.endsWith('suggestions.html'))
+  const fromList = (channel: string, ...args: unknown[]) => fake.ipc.get(channel)!({ sender: popup().webContents }, ...args)
+  const events = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'suggestions:event').map(([, event]: [string, unknown]) => event)
+  const listData = () => popup().webContents.sent.filter(([channel]: [string]) => channel === 'suggestions:data').map(([, data]: [string, any]) => data)
+
+  async function shownList() {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    ipc('suggestions:show', rows, 0, anchor)
+    await settle()
+    fromList('suggestions:drawn', 100)
+  }
+
+  it('gives the window UI the matches of the space in front, and no other page', async () => {
+    put('bookmarks.json', { version: 1, bookmarks: [{ title: 'Bee', url: B, folder: [] }] })
+    put('history.json', {
+      version: 1,
+      history: [
+        { url: 'https://c.com/bee', title: 'Bee log', profileId: 'personal' },
+        { url: 'https://d.com/bee', title: 'Bee at work', profileId: 'work' }
+      ]
+    })
+    await start()
+    const found = await ipc('suggestions:search', 'bee')
+    expect(found.bookmarks.map((bookmark: { url: string }) => bookmark.url)).toEqual([B])
+    expect(found.history.map((visit: { url: string }) => visit.url)).toEqual(['https://c.com/bee'])
+    const id = host().newTab('personal', A, 'bot')!
+    const sender = viewOn(A).webContents
+    expect(id).toBeTruthy()
+    expect(await fake.ipc.get('suggestions:search')!({ sender }, 'bee')).toEqual({ bookmarks: [], history: [] })
+  })
+
+  it('is a window that cannot take focus, gets its lines by message and shows once they are drawn', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('suggestions:show', rows, 0, anchor)
+    await settle()
+    expect(popup().options).toMatchObject({ focusable: false, show: false, parent: main() })
+    expect(popup().query).toBeUndefined()
+    expect(popup().visible).toBe(false)
+    expect(listData().at(-1)).toMatchObject({ rows, selected: 0 })
+    fromList('suggestions:drawn', 100)
+    expect(popup().visible).toBe(true)
+    expect(popup().bounds).toEqual({ x: 330, y: 44, width: 520, height: 100 })
+    expect(popup().webContents.focused).toBe(0)
+  })
+
+  it('keeps one window, and empties it before it hides', async () => {
+    await shownList()
+    const first = popup()
+    ipc('suggestions:hide')
+    expect(first.visible).toBe(false)
+    expect(listData().at(-1).rows).toEqual([])
+    ipc('suggestions:show', rows, 0, anchor)
+    expect(popup().visible).toBe(false)
+    fromList('suggestions:drawn', 100)
+    expect(popup()).toBe(first)
+    expect(first.visible).toBe(true)
+    expect(fake.windows.filter((window) => window.file.endsWith('suggestions.html'))).toHaveLength(1)
+  })
+
+  it('stays closed when the field closed it before it was drawn', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('suggestions:show', rows, 0, anchor)
+    await settle()
+    ipc('suggestions:hide')
+    fromList('suggestions:drawn', 100)
+    expect(popup().visible).toBe(false)
+  })
+
+  it('stays inside a narrow window and above its bottom edge', async () => {
+    await shownList()
+    ipc('suggestions:show', rows, 0, { x: 1100, y: 46, width: 100 })
+    fromList('suggestions:drawn', 2000)
+    expect(popup().bounds).toEqual({ x: 840, y: 44, width: 440, height: 756 })
+  })
+
+  it.each([
+    ['a click in the page', () => viewOn(A).webContents.emit('focus')],
+    ['the window losing the keyboard', () => main().emit('blur')],
+    ['the window hiding', () => main().emit('hide')]
+  ])('closes on %s, and tells the field', async (_name, happens) => {
+    await shownList()
+    happens()
+    expect(popup().visible).toBe(false)
+    expect(events()).toEqual([{ type: 'closed' }])
+  })
+
+  it('stays open when the page of an agent tab behind takes its own focus', async () => {
+    await shownList()
+    host().newTab('personal', B, 'bot')
+    viewOn(B).webContents.emit('focus')
+    expect(popup().visible).toBe(true)
+  })
+
+  it('passes on the pointer and a click of the list, and nothing from another page', async () => {
+    await shownList()
+    const sender = viewOn(A).webContents
+    fake.ipc.get('suggestions:pick')!({ sender }, 'typed', false)
+    fake.ipc.get('suggestions:hide')!({ sender })
+    fromList('suggestions:pick', 1, false)
+    expect(events()).toEqual([])
+    expect(popup().visible).toBe(true)
+    fromList('suggestions:hover', 'tab:a')
+    fromList('suggestions:pick', 'typed', true)
+    expect(events()).toEqual([
+      { type: 'hover', id: 'tab:a' },
+      { type: 'pick', id: 'typed', newTab: true }
+    ])
+  })
+
+  it('takes no list from a web page, and none that is not a list of lines', async () => {
+    putTabs(saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    fake.ipc.get('suggestions:show')!({ sender: viewOn(A).webContents }, rows, 0, anchor)
+    ipc('suggestions:show', [{ label: 'x' }], 0, anchor)
+    ipc('suggestions:show', rows, 0, { x: 1, y: 2 })
+    await settle()
+    expect(popup()).toBeUndefined()
+  })
+})
+
+describe('page zoom', () => {
+  const press = (label: string) => menuItem('View', label).click()
+
+  async function shown() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A)!.webContents
+  }
+
+  it.each([
+    ['Zoom In', [110, 125, 150, 175, 200, 250, 300, 400, 500, 500]],
+    ['Zoom Out', [90, 80, 75, 67, 50, 33, 25, 25]]
+  ])('%s goes through the steps of Chrome and stops at the limit', async (label, steps) => {
+    await shown()
+    const seen = steps.map(() => {
+      press(label)
+      return state().zoom
+    })
+    expect(seen).toEqual(steps)
+    press('Actual Size')
+    expect(state().zoom).toBe(100)
+  })
+
+  // Half a zoom level, which an earlier snowy saved for a site, shows as 110%.
+  it.each([
+    ['Zoom In', 125],
+    ['Zoom Out', 100]
+  ])('%s from a saved level next to a step changes what the user sees', async (label, percent) => {
+    const page = await shown()
+    page.setZoomLevel(0.5)
+    press(label)
+    expect(state().zoom).toBe(percent)
+  })
+
+  it('shows the zoom of the tab in front, and 100 over Home, which zooms by itself', async () => {
+    const page = await shown()
+    press('Zoom In')
+    ipc('activate', 'b')
+    expect(state().zoom).toBe(100)
+    ipc('activate', 'a')
+    expect(state().zoom).toBe(110)
+    ipc('home', true)
+    expect(state().zoom).toBe(100)
+    press('Zoom In')
+    expect([main().webContents.getZoomLevel(), page.getZoomFactor()]).toEqual([expect.closeTo(0.5), 1.1])
+  })
+
+  it('sets the page to its actual size for the window only', async () => {
+    const page = await shown()
+    press('Zoom In')
+    fake.ipc.get('zoom-reset')!({ sender: page })
+    expect(page.getZoomFactor()).toBe(1.1)
+    ipc('zoom-reset')
+    expect(page.getZoomFactor()).toBe(1)
+  })
+
+  it('gives the keyboard to the page after a reset, because the button goes away', async () => {
+    const page = await shown()
+    press('Zoom In')
+    const before = page.focused
+    ipc('zoom-reset')
+    expect(page.focused).toBe(before + 1)
+  })
+
+  it('leaves the page behind the error page alone, and the window too', async () => {
+    const page = await shown()
+    press('Zoom In')
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)
+    expect(state().zoom).toBe(100)
+    press('Zoom In')
+    press('Actual Size')
+    expect([page.getZoomFactor(), main().webContents.getZoomLevel()]).toEqual([1.1, 0])
+  })
+
+  it('tells the window after a load that changed only the zoom', async () => {
+    const page = await shown()
+    page.emit('did-navigate', {}, A, 200)
+    vi.advanceTimersByTime(100)
+    // Chromium takes the zoom of the host at the load, with no event of its own.
+    page.zoomFactor = 1.5
+    page.emit('did-navigate', {}, A, 200)
+    vi.advanceTimersByTime(100)
+    const states = main().webContents.sent.filter(([channel]: [string]) => channel === 'state')
+    expect(states.at(-1)[1].zoom).toBe(150)
   })
 })
 
@@ -1594,6 +3658,214 @@ describe('tab and address shortcuts', () => {
   })
 })
 
+describe('a page that does not respond', () => {
+  const onScreen = (view: any) => view.bounds.x >= 0
+  const killed = (page: any) => page.emit('render-process-gone', {}, { reason: 'killed' })
+  const later = async (ms: number) => {
+    vi.advanceTimersByTime(ms)
+    await settle()
+  }
+
+  async function shown() {
+    putTabs(saved('b', B), saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    const view = viewOn(A)!
+    return { view, page: view.webContents }
+  }
+
+  it('asks in the place of the page, with no box, and takes the question back when it answers', async () => {
+    const { view, page } = await shown()
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ hung: true, crashed: false })
+    expect(onScreen(view)).toBe(false)
+    expect(fake.boxes).toEqual([])
+    page.emit('responsive')
+    expect([state().problem, onScreen(view)]).toEqual([null, true])
+  })
+
+  it('asks about a tab behind only when the user is on it', async () => {
+    const { view, page } = await shown()
+    ipc('activate', 'b')
+    page.emit('unresponsive')
+    expect(state().problem).toBeNull()
+    expect(onScreen(viewOn(B))).toBe(true)
+    ipc('activate', 'a')
+    expect(state().problem).toMatchObject({ hung: true })
+    expect(onScreen(view)).toBe(false)
+  })
+
+  it('leaves the tab of the user alone while an agent tab hangs', async () => {
+    const { view } = await shown()
+    host().newTab('personal', 'https://c.com/', 'bot')
+    const page = viewOn('https://c.com/').webContents
+    page.emit('unresponsive')
+    expect(state().problem).toBeNull()
+    expect(onScreen(view)).toBe(true)
+    expect(page.focused).toBe(0)
+  })
+
+  it('shows the page on Wait, and asks again only after a good while', async () => {
+    const { view, page } = await shown()
+    page.emit('unresponsive')
+    const before = page.focused
+    ipc('page-wait', 'a')
+    expect([state().problem, onScreen(view), page.focused]).toEqual([null, true, before + 1])
+    // More input on a page that still hangs.
+    page.emit('unresponsive')
+    await later(29_000)
+    expect(state().problem).toBeNull()
+    await later(1_000)
+    expect(state().problem).toMatchObject({ hung: true })
+    expect(onScreen(view)).toBe(false)
+  })
+
+  it('asks no more when the page answers during the wait, and at once when it hangs again', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('page-wait', 'a')
+    page.emit('responsive')
+    await later(60_000)
+    expect(state().problem).toBeNull()
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ hung: true })
+  })
+
+  it('asks nothing after a wait when the tab is closed', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('page-wait', 'a')
+    ipc('close', 'a')
+    await later(60_000)
+    expect(state().tabs.map((tab) => tab.id)).toEqual(['b'])
+    expect(state().problem).toBeNull()
+  })
+
+  it.each([
+    ['the button', () => ipc('reload', 'a')],
+    ['Cmd+R', () => menuItem('View', 'Reload').click()],
+    ['Force Reload', () => menuItem('View', 'Force Reload').click()]
+  ])('reloads with a new process from %s, with no crash screen', async (_name, press) => {
+    const { view, page } = await shown()
+    page.emit('unresponsive')
+    press()
+    expect([page.crashes, page.reloads, state().problem, onScreen(view)]).toEqual([1, 0, null, true])
+    killed(page)
+    expect(state().problem).toBeNull()
+    await settle()
+    expect(page.reloads).toBe(1)
+  })
+
+  it('ends the process for a reload during the wait, and asks nothing after it', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('page-wait', 'a')
+    ipc('reload', 'a')
+    killed(page)
+    await later(60_000)
+    expect([page.crashes, state().problem]).toEqual([1, null])
+  })
+
+  it('reloads with a new process from Reload in the tab menu', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('tab-menu', 'a')
+    fake.menus.at(-1).find((item: any) => item.label === 'Reload').click()
+    expect([page.crashes, page.reloads, state().problem]).toEqual([1, 0, null])
+    killed(page)
+    await settle()
+    expect(page.reloads).toBe(1)
+  })
+
+  it('keeps the name and password of an address out of the question', async () => {
+    const { page } = await shown()
+    page.emit('did-navigate', {}, 'https://me:secret@a.com/', 200)
+    page.getURL = () => 'https://me:secret@a.com/'
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ hung: true, url: 'https://a.com/' })
+  })
+
+  it('reloads a page that answers as before', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    page.emit('responsive')
+    ipc('reload', 'a')
+    expect([page.crashes, page.reloads]).toEqual([0, 1])
+  })
+
+  it('says that a page crashed when snowy did not end it', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    killed(page)
+    expect(state().problem).toMatchObject({ code: 'killed', crashed: true })
+    expect(state().problem!.hung).toBeUndefined()
+    await settle()
+    expect(page.reloads).toBe(0)
+  })
+
+  it('loads the address again for a page that reload() does not load', async () => {
+    const { page } = await shown()
+    page.fromForm = true
+    page.emit('unresponsive')
+    ipc('reload', 'a')
+    killed(page)
+    await settle()
+    expect(page.loaded).toEqual([A, A])
+  })
+
+  it('loads a page once when reload() does load it', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('reload', 'a')
+    killed(page)
+    await settle()
+    expect([page.reloads, page.loaded]).toEqual([1, [A]])
+  })
+
+  describe.each([
+    ['another page',(page: any) => page.emit('did-navigate', {}, 'https://c.com/', 200)],
+    ['a failed load', (page: any) => page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://c.com/', true)]
+  ])('after a move to %s', (_name, move) => {
+    async function moved() {
+      const { page } = await shown()
+      page.emit('unresponsive')
+      ipc('page-wait', 'a')
+      move(page)
+      return page
+    }
+
+    it('asks nothing about the old page', async () => {
+      await moved()
+      await later(30_000)
+      expect(state().problem?.hung).toBeUndefined()
+    })
+
+    it('reloads without ending the process', async () => {
+      const page = await moved()
+      ipc('reload', 'a')
+      expect([page.crashes, page.reloads]).toEqual([0, 1])
+    })
+  })
+
+  it('asks when the next page hangs', async () => {
+    const { page } = await shown()
+    page.emit('unresponsive')
+    ipc('page-wait', 'a')
+    page.emit('did-navigate', {}, 'https://c.com/', 200)
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ hung: true })
+  })
+
+  it('keeps the screen of a failed load', async () => {
+    const { page } = await shown()
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)
+    page.emit('unresponsive')
+    expect(state().problem).toMatchObject({ code: 'ERR_NAME_NOT_RESOLVED' })
+    page.emit('responsive')
+    expect(state().problem).toMatchObject({ code: 'ERR_NAME_NOT_RESOLVED' })
+  })
+})
+
 describe('a page that did not load', () => {
   const X = 'https://down.example/x'
   const fail = (page: any, url: string, name = 'ERR_NAME_NOT_RESOLVED', isMainFrame = true) =>
@@ -1647,6 +3919,79 @@ describe('a page that did not load', () => {
   })
 })
 
+describe('an address with a name and password', () => {
+  const FULL = 'http://ada:fake-pass@a.test/staging'
+  const CLEAN = 'http://a.test/staging'
+  const onDisk = () => readFileSync(file('tabs.json'), 'utf8')
+  /** All that the window and the disk hold, after the saver's delay. */
+  const kept = () => {
+    vi.advanceTimersByTime(2000)
+    return JSON.stringify([state(), main().webContents.sent, onDisk(), host().tabs(state().tabs.map((tab) => tab.id))])
+  }
+  async function opened(): Promise<any> {
+    putTabs(saved('b', B))
+    await start()
+    ipc('open', FULL, 'personal', 'personal-main', false)
+    await settle()
+    return viewOn(FULL)!.webContents
+  }
+
+  it('loads the page with them, and keeps them out of the state and tabs.json', async () => {
+    const page = await opened()
+    expect(page.loaded).toEqual([FULL])
+    page.emit('did-navigate', {}, FULL, 200)
+    expect(state().tabs.at(-1)?.url).toBe(CLEAN)
+    expect(kept()).not.toContain('fake-pass')
+  })
+
+  it('takes them from the address bar of a tab that is open', async () => {
+    putTabs(saved('b', B))
+    await start()
+    ipc('activate', 'b')
+    ipc('navigate', 'b', FULL)
+    const page = viewOn(FULL)!.webContents
+    page.emit('did-navigate', {}, FULL, 200)
+    expect(kept()).not.toContain('fake-pass')
+  })
+
+  it('keeps them out of the problem of a page that did not load', async () => {
+    const page = await opened()
+    page.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', FULL, true)
+    expect(state().problem?.url).toBe(CLEAN)
+    expect(kept()).not.toContain('fake-pass')
+  })
+
+  it('wakes a sleeping tab with the history Chromium had, so it stays signed in', async () => {
+    const page = await opened()
+    page.emit('did-navigate', {}, FULL, 200)
+    const id = state().activeTabId
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(page.destroyed).toBe(true)
+    ipc('activate', id)
+    await settle()
+    expect(fake.views.at(-1).webContents.loaded).toEqual([FULL])
+    expect(kept()).not.toContain('fake-pass')
+  })
+
+  it('reopens a closed tab without them', async () => {
+    await opened()
+    ipc('close', state().activeTabId)
+    ipc('reopen', 'personal', 1)
+    await settle()
+    expect(fake.views.at(-1).webContents.loaded).toEqual([CLEAN])
+  })
+
+  it('drops them from a tabs.json that has them, at a restart', async () => {
+    putTabs(saved('a', FULL))
+    await start()
+    ipc('activate', 'a')
+    await settle()
+    expect(viewOn(CLEAN)!.webContents.loaded).toEqual([CLEAN])
+    expect(kept()).not.toContain('fake-pass')
+  })
+})
+
 describe('history', () => {
   const C = 'https://c.com/'
   const visit = (url: string, profileId = 'personal') => ({ url, title: '', profileId })
@@ -1697,7 +4042,7 @@ describe('history', () => {
     expect(onDisk()[0]?.title).toBe('')
     title(page, 'Page B')
     recorded()
-    expect(onDisk()).toEqual([{ url: B, title: 'Page B', profileId: 'personal' }])
+    expect(onDisk()).toEqual([{ url: B, title: 'Page B', profileId: 'personal', at: expect.any(Number) }])
   })
 
   it('keeps the title of a page on the next visit, when Chromium has only the address for it', async () => {
@@ -1875,6 +4220,675 @@ describe('history', () => {
     expect(notices().at(-1)[1]).toContain('Could not clear the history')
     expect(found('.com')).toEqual([B])
   })
+
+  describe('a tab that loads its page again', () => {
+    const then = new Date(2026, 4, 10, 8, 0).getTime()
+    const times = () => {
+      recorded()
+      return onDisk().map((entry: { url: string; at?: number }) => [entry.url, entry.at])
+    }
+    /** Tab a was restored behind tab b, and the user opens it at noon. */
+    async function restarted(...history: object[]) {
+      vi.setSystemTime(new Date(2026, 4, 10, 12, 0))
+      put('history.json', { version: 1, history })
+      putTabs(saved('a', A), saved('b', B))
+      await start()
+      ipc('activate', 'a')
+      return viewOn(A).webContents
+    }
+
+    it('keeps the old time after a restart, also on a second load', async () => {
+      const page = await restarted({ ...visit(A), at: then })
+      go(page, A)
+      go(page, A)
+      title(page, 'Page A')
+      expect(times()).toEqual([[A, then]])
+      expect(onDisk()[0]?.title).toBe('Page A')
+    })
+
+    it('does not bring back a page that is not in the history', async () => {
+      const page = await restarted()
+      go(page, A)
+      expect(times()).toEqual([])
+    })
+
+    it('records the address again once the user went to it', async () => {
+      const page = await restarted({ ...visit(A), at: then })
+      go(page, A)
+      go(page, C)
+      go(page, A)
+      expect(times()[0]![1]).toBeGreaterThan(then)
+    })
+
+    it('records an address that the user enters while the page loads', async () => {
+      const page = await restarted({ ...visit(A), at: then })
+      ipc('navigate', 'a', A)
+      go(page, A)
+      expect(times()[0]![1]).toBeGreaterThan(then)
+    })
+
+    it('keeps the old time when a sleeping tab wakes', async () => {
+      const page = await restarted()
+      go(page, C)
+      const before = times()
+      ipc('activate', 'b')
+      vi.advanceTimersByTime(11 * 60_000)
+      expect(state().tabs[0]!.sleeping).toBe(true)
+      ipc('activate', 'a')
+      await settle()
+      go(fake.views.at(-1).webContents, C)
+      expect(times()).toEqual(before)
+    })
+  })
+
+  describe('view', () => {
+    const list = (limit = 100, query = '', sender?: unknown) =>
+      fake.ipc.get('history:list')!({ sender: sender ?? main().webContents }, 'personal', query, limit)
+    const urls = (): string[] => list().visits.map((entry: { url: string }) => entry.url)
+    const changes = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'history:changed').length
+    /** Picks a range in the menu of the view, and answers its question. */
+    const clearRange = async (label: string, response = 1) => {
+      fake.response = response
+      ipc('history:clear-menu', 'personal')
+      fake.menus.at(-1).find((item: any) => item.label === label).click()
+      await settle()
+    }
+    const at = (url: string, when: Date, profileId = 'personal') => ({ ...visit(url, profileId), at: when.getTime() })
+    const D = 'https://d.com/'
+
+    /** Noon, with a page of ten minutes ago, one of this morning, one of last night and one with no time. */
+    async function atNoon() {
+      vi.setSystemTime(new Date(2026, 4, 10, 12, 0))
+      putHistory(
+        at(B, new Date(2026, 4, 10, 11, 50)),
+        at(C, new Date(2026, 4, 10, 8, 0)),
+        at(D, new Date(2026, 4, 9, 23, 0)),
+        visit(`${D}old`),
+        at(`${B}work`, new Date(2026, 4, 10, 11, 59), 'work')
+      )
+      return shown()
+    }
+
+    it('gives the window a page of one space, and nothing to any other sender', async () => {
+      await atNoon()
+      expect(list(2)).toMatchObject({ visits: [{ url: B }, { url: C }], more: true })
+      expect(list(4).more).toBe(false)
+      expect(list(100, 'c.com').visits).toMatchObject([{ url: C }])
+      expect(list(100, '', viewOn(A).webContents)).toEqual({ visits: [], more: false })
+      expect(list(-1)).toEqual({ visits: [], more: false })
+      expect(JSON.stringify(state())).not.toContain('b.com/work')
+    })
+
+    it('says that the history changed when the user visits a page, and not for a page of an agent', async () => {
+      const page = await shown()
+      go(page, B)
+      vi.advanceTimersByTime(100)
+      expect(changes()).toBeGreaterThan(0)
+      const before = changes()
+      server.shared.set('a', ['bot'])
+      go(page, C)
+      vi.advanceTimersByTime(100)
+      expect(changes()).toBe(before)
+      expect(urls()).toEqual([B])
+    })
+
+    it('removes one page of one space from the file at once, and keeps the file that was set aside', async () => {
+      await atNoon()
+      put('history.json.bad', 'old')
+      ipc('history:remove', 'personal', C)
+      expect(onDisk().map((entry) => entry.url)).toEqual([B, D, `${D}old`, `${B}work`])
+      expect(readFileSync(file('history.json.bad'), 'utf8')).toBe('old')
+      expect(urls()).toEqual([B, D, `${D}old`])
+    })
+
+    it('keeps the page and says so when the removal cannot be written', async () => {
+      await atNoon()
+      mkdirSync(file('history.json.tmp'))
+      ipc('history:remove', 'personal', C)
+      expect(notices().at(-1)[1]).toContain('Could not clear the history')
+      expect(urls()).toContain(C)
+    })
+
+    it.each([
+      ['Last hour in this space...', [C, D, `${D}old`]],
+      ['Today in this space...', [D, `${D}old`]],
+      ['All history of this space...', []]
+    ])('%s removes that time from this space only', async (label, left) => {
+      await atNoon()
+      put('history.json.bad', 'old')
+      await clearRange(label)
+      expect(existsSync(file('history.json.bad'))).toBe(true)
+      expect(urls()).toEqual(left)
+      expect(onDisk().map((entry) => entry.url)).toEqual([...left, `${B}work`])
+      expect(fake.boxes.at(-1).detail).toContain('Other spaces keep their history')
+    })
+
+    it('removes nothing when the question is cancelled', async () => {
+      await atNoon()
+      await clearRange('All history of this space...', 0)
+      expect(urls()).toEqual([B, C, D, `${D}old`])
+    })
+
+    it('shows with Cmd+Y, and brings back a hidden sidebar in place of the Devices list', async () => {
+      await shown()
+      ipc('sidebar', false)
+      ipc('devices-open', true)
+      menuItem('Go', 'Show History').click()
+      expect(menuItem('Go', 'Show History').accelerator).toBe('CmdOrCtrl+Y')
+      expect(state()).toMatchObject({ historyAsked: 1, sidebar: true, devices: false })
+    })
+  })
+})
+
+const startLoad =(page: any, over: object = {}) =>
+  page.emit('did-start-navigation', { url: B, isMainFrame: true, isSameDocument: false, ...over })
+const tabNow = (id = 'a') => state().tabs.find((tab) => tab.id === id)!
+
+describe('a page that loads', () => {
+  async function shown() {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A).webContents
+  }
+  const states = () => main().webContents.sent.filter(([channel]: [string]) => channel === 'state').length
+
+  it('loads from the start of a new document until the page stops', async () => {
+    const page = await shown()
+    startLoad(page)
+    expect(tabNow().loading).toBe(true)
+    page.emit('did-stop-loading')
+    expect(tabNow().loading).toBe(false)
+  })
+
+  it('does not load for a move inside the page or a frame that loads late', async () => {
+    const page = await shown()
+    startLoad(page, { isSameDocument: true })
+    startLoad(page, { isMainFrame: false })
+    expect(tabNow().loading).toBe(false)
+  })
+
+  it('sends nothing when the value stays the same', async () => {
+    const page = await shown()
+    startLoad(page)
+    vi.advanceTimersByTime(100)
+    const before = states()
+    startLoad(page)
+    page.emit('did-finish-load')
+    vi.advanceTimersByTime(100)
+    expect(states()).toBe(before)
+  })
+
+  it('is never written to the saved tabs', async () => {
+    const page = await shown()
+    startLoad(page)
+    fake.app.emit('before-quit', { preventDefault: () => undefined })
+    expect(readFileSync(file('tabs.json'), 'utf8')).not.toContain('loading')
+  })
+
+  it('ends when the process of the page ends', async () => {
+    const page = await shown()
+    startLoad(page)
+    page.emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(tabNow().loading).toBe(false)
+  })
+
+  it('ends when a tab that never finished falls asleep', async () => {
+    const page = await shown()
+    startLoad(page)
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(tabNow()).toMatchObject({ sleeping: true, loading: false })
+  })
+
+  it('stops from the button and from the menu', async () => {
+    const page = await shown()
+    ipc('stop', 'a')
+    menuItem('View', 'Stop').click()
+    expect(page.asked).toEqual(['stop', 'stop'])
+    expect(menuItem('View', 'Stop').accelerator).toBe('CmdOrCtrl+.')
+  })
+
+  it('shows no error page for a load that was stopped', async () => {
+    const page = await shown()
+    page.emit('did-fail-load', {}, -3, 'ERR_ABORTED', B, true)
+    expect(state().problem).toBeNull()
+    expect(tabNow().url).toBe(A)
+  })
+
+  it('keeps the asked address when a first load is stopped, and wakes it with a plain load', async () => {
+    await shown()
+    ipc('open', 'https://never.com/', 'personal', 'personal-main', false)
+    const page = viewOn('https://never.com/').webContents
+    const id = state().activeTabId!
+    startLoad(page)
+    ipc('stop', id)
+    page.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://never.com/', true)
+    page.emit('did-stop-loading')
+    expect(tabNow(id)).toMatchObject({ url: 'https://never.com/', title: '', loading: false })
+    // Nothing committed, as after a real stop. The fake commits at once, so the list is emptied here.
+    page.loaded = []
+    ipc('activate', 'a')
+    vi.advanceTimersByTime(11 * 60_000)
+    ipc('activate', id)
+    expect(fake.views.at(-1).webContents.loaded).toEqual(['https://never.com/'])
+  })
+
+  it('shows a pop-up page that already loads as loading', async () => {
+    const page = await shown()
+    const made = new page.constructor(page.session)
+    made.loadingMain = true
+    page.openHandler({ url: 'about:blank' }).createWindow({ webContents: made })
+    expect(tabNow(state().activeTabId!).loading).toBe(true)
+  })
+})
+
+describe('Back and Forward', () => {
+  const PAGES = Array.from({ length: 14 }, (_, n) => `https://a.com/${n}`)
+
+  async function shown(at = 0) {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    const page = viewOn(A).webContents
+    page.navigationHistory.getAllEntries = () => PAGES.map((url, n) => ({ url, title: n === 1 ? '' : `Page ${n}` }))
+    page.loaded = [...PAGES]
+    page.navigationHistory.getActiveIndex = () => at
+    return page
+  }
+
+  it('says which way the page on screen can go', async () => {
+    const page = await shown()
+    page.emit('did-navigate', {}, A, 200)
+    expect(state().history).toEqual({ back: false, forward: true })
+  })
+
+  it('tells the window after a move inside a frame', async () => {
+    const page = await shown()
+    vi.advanceTimersByTime(100)
+    page.navigationHistory.getActiveIndex = () => 13
+    page.emit('did-navigate-in-page', {}, 'https://ads.test/#2', false)
+    vi.advanceTimersByTime(100)
+    expect(main().webContents.sent.at(-1)[1].history).toEqual({ back: true, forward: false })
+  })
+
+  it('keeps up with a frame after a woken tab drops its doubled entry', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    ipc('home', true)
+    ipc('close', 'b')
+    // An agent's read loads the address again, on top of the restored entry.
+    const page = host().wc('a') as any
+    const told = () => {
+      vi.advanceTimersByTime(100)
+      return main().webContents.sent.filter(([channel]: [string]) => channel === 'state').at(-1)[1].history.back
+    }
+    page.emit('did-frame-navigate')
+    page.emit('did-navigate', {}, A, 200)
+    expect(told()).toBe(false)
+    page.loaded.push('https://ads.test/')
+    page.emit('did-navigate-in-page', {}, 'https://ads.test/', false)
+    expect(told()).toBe(true)
+  })
+
+  it('lists up to 10 pages on one side, nearest first, and goes to the one picked', async () => {
+    const page = await shown(12)
+    ipc('history-menu', 'a', true)
+    const items = fake.menus.at(-1)
+    expect(items.map((item: any) => item.label)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((n) => `Page ${n}`))
+    items[2].click()
+    expect(page.asked).toEqual([9])
+  })
+
+  it('names a page with no title by its address, and cuts a long title', async () => {
+    const page = await shown(2)
+    page.navigationHistory.getAllEntries = () => [
+      { url: A, title: `Long\n${'x'.repeat(100)}` },
+      { url: B, title: '' },
+      { url: A, title: 'now' }
+    ]
+    ipc('history-menu', 'a', true)
+    expect(fake.menus.at(-1).map((item: any) => item.label)).toEqual([B, `Long ${'x'.repeat(54)}…`])
+  })
+
+  it('opens no menu when there is no page on that side', async () => {
+    await shown()
+    ipc('history-menu', 'a', true)
+    expect(fake.menus).toEqual([])
+  })
+
+  it('knows the history of a sleeping tab, and wakes it on the page asked for', async () => {
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    ipc('navigate', 'a', 'https://a.com/second')
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(11 * 60_000)
+    // Closing the tab in front on Home leaves the sleeping one active.
+    ipc('home', true)
+    ipc('close', 'b')
+    expect(state()).toMatchObject({ activeTabId: 'a', history: { back: true, forward: false } })
+    ipc('back', 'a')
+    expect(fake.views.at(-1).webContents.restored).toBe(0)
+    expect(state().home).toBe(false)
+  })
+})
+
+describe('bookmarking the page on screen', () => {
+  type Saved = { title: string; url: string; folder: string[] }
+  const onDisk = (): Saved[] => (existsSync(file('bookmarks.json')) ? JSON.parse(readFileSync(file('bookmarks.json'), 'utf8')).bookmarks : [])
+  const putBookmarks = (...bookmarks: Saved[]) => put('bookmarks.json', { version: 1, bookmarks })
+  const mark = (url: string, folder: string[] = [], title = 'Saved') => ({ title, url, folder })
+  const press = () => ipc('bookmarks:toggle-page')
+  const starred = () => state().bookmarked
+
+  async function shown(url = A): Promise<any> {
+    putTabs(saved('a', url))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(url).webContents
+  }
+
+  it('adds the page with its title at the top level, and takes it away again', async () => {
+    await shown()
+    expect(starred()).toBe(false)
+    press()
+    expect(onDisk()).toEqual([mark(A, [], 'a')])
+    expect(starred()).toBe(true)
+    press()
+    expect(onDisk()).toEqual([])
+    expect(starred()).toBe(false)
+  })
+
+  it('does the same from the menu', async () => {
+    await shown()
+    menuItem('Go', 'Bookmark This Page').click()
+    expect(onDisk().map((bookmark) => bookmark.url)).toEqual([A])
+  })
+
+  it('removes each bookmark of the page, and puts them back in their folders and places', async () => {
+    const before = [mark('https://www.a.com', ['Work']), mark(B), mark(A, [], 'Again')]
+    putBookmarks(...before)
+    await shown()
+    expect(starred()).toBe(true)
+    press()
+    expect(onDisk()).toEqual([mark(B)])
+    expect(notices().at(-1)[1]).toBe('Removed 2 bookmarks of this page. Press the star again to undo')
+    press()
+    expect(onDisk()).toEqual([mark('https://www.a.com/', ['Work']), mark(B), mark(A, [], 'Again')])
+    expect(notices().at(-1)[1]).toBe('2 bookmarks restored')
+  })
+
+  it('names the removed bookmark, with a long title cut', async () => {
+    putBookmarks(mark(A, [], 'x'.repeat(100)))
+    await shown()
+    press()
+    expect(notices().at(-1)[1]).toBe(`Removed bookmark "${'x'.repeat(40)}...". Press the star again to undo`)
+  })
+
+  it('never saves a name or a password from the address', async () => {
+    const page = await shown()
+    page.emit('did-navigate', {}, 'https://ann:secret@a.com/', 200)
+    press()
+    expect(onDisk().map((bookmark) => bookmark.url)).toEqual([A])
+    expect(readFileSync(file('bookmarks.json'), 'utf8')).not.toContain('secret')
+    expect(starred()).toBe(true)
+  })
+
+  it('follows a move inside the page, where only a route in the hash is another page', async () => {
+    putBookmarks(mark(A))
+    const page = await shown()
+    const move = (url: string) => page.emit('did-navigate-in-page', {}, url, true)
+    move(`${A}#part`)
+    expect(starred()).toBe(true)
+    move(`${A}#/inbox`)
+    expect(starred()).toBe(false)
+    move(`${A}next`)
+    expect(starred()).toBe(false)
+  })
+
+  it('follows the tab in front, and edits in the panel', async () => {
+    putBookmarks(mark(B))
+    putTabs(saved('a', A), saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    expect(starred()).toBe(false)
+    ipc('activate', 'b')
+    expect(starred()).toBe(true)
+    ipc('bookmarks:edit', JSON.stringify([[], B]), 'Saved', A)
+    expect(starred()).toBe(false)
+  })
+
+  it.each(['about:blank', 'blob:https://a.com/1', 'file:///tmp/plan.html'])('does nothing for %s', async (url) => {
+    const page = await shown()
+    page.emit('did-navigate', {}, url, 200)
+    expect(starred()).toBeNull()
+    press()
+    expect(onDisk()).toEqual([])
+    expect(notices().at(-1)[1]).toBe('Open a web page to bookmark it')
+  })
+
+  it('does nothing behind Home, and for a page that did not load', async () => {
+    const page = await shown()
+    ipc('home', true)
+    expect(starred()).toBeNull()
+    press()
+    ipc('home', false)
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)
+    expect(starred()).toBeNull()
+    press()
+    expect(onDisk()).toEqual([])
+  })
+
+  it('keeps the star and says why when the list cannot be saved, and undo still works later', async () => {
+    putBookmarks(mark(A, ['Work']))
+    await shown()
+    mkdirSync(file('bookmarks.json.tmp'))
+    press()
+    expect(starred()).toBe(true)
+    expect(notices().at(-1)[1]).toContain('Could not save the bookmarks')
+    rmSync(file('bookmarks.json.tmp'), { recursive: true })
+    press()
+    mkdirSync(file('bookmarks.json.tmp'))
+    press()
+    rmSync(file('bookmarks.json.tmp'), { recursive: true })
+    press()
+    expect(onDisk()).toEqual([mark(A, ['Work'])])
+  })
+
+  it('takes no press from a web page', async () => {
+    const page = await shown()
+    fake.ipc.get('bookmarks:toggle-page')!({ sender: page })
+    expect(onDisk()).toEqual([])
+  })
+})
+
+describe('open a file, save a page and view its source', () => {
+  const openFile = () => menuItem('File', 'Open File...').click()
+  const save = () => menuItem('File', 'Save Page As...').click()
+  const source = () => menuItem('View', 'View Source').click()
+  const urls = () => state().tabs.map((tab) => tab.url)
+
+  async function shown(url = A, title = 'a'): Promise<any> {
+    putTabs({ ...saved('a', url), title }, saved('b', B))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(url)!.webContents
+  }
+  /** Saves and gives what the save box offered. */
+  async function offered(): Promise<string> {
+    save()
+    await settle()
+    return fake.boxes.at(-1).defaultPath
+  }
+  const startDownload = async (page: any, url: string) => {
+    const item = new FakeDownload(url, 'file')
+    page.session.emit('will-download', {}, item, page)
+    await settle()
+    return item
+  }
+
+  it('opens each chosen file in a tab, and says where one that no tab can show went', async () => {
+    await shown()
+    fake.openPaths = ['/tmp/notes/plan #1.html', '/tmp/notes/all.zip', '/tmp/notes/photo.PNG']
+    openFile()
+    await settle()
+    expect(urls()).toEqual([A, B, 'file:///tmp/notes/plan%20%231.html', 'file:///tmp/notes/photo.PNG'])
+    expect(notices().at(-1)[1]).toBe('all.zip cannot open in a tab. Shown in Finder')
+  })
+
+  it('saves a web page complete, under a clean name from its title', async () => {
+    const page = await shown(A, '../Plan: a/b')
+    fake.savePath = file('plan.html')
+    expect(await offered()).toBe(join(dir, 'downloads', '_Plan_ a_b.html'))
+    expect(page.saves).toEqual([file('plan.html')])
+    expect(state().toast).toMatchObject({ name: 'plan.html', ok: true, page: true })
+  })
+
+  it('cuts a long title so that the name fits on the disk', async () => {
+    await shown(A, '雪'.repeat(200))
+    expect(basename(await offered())).toBe(`${'雪'.repeat(80)}.html`)
+  })
+
+  it('says so when the page could not be written', async () => {
+    await shown()
+    fake.savePath = file('missing/plan.html')
+    await offered()
+    expect(state().toast).toMatchObject({ ok: false, page: true })
+  })
+
+  it('does not take the old file for a new save when the page could not be written over it', async () => {
+    const page = await shown()
+    fake.savePath = file('plan.html')
+    writeFileSync(fake.savePath, 'old')
+    utimesSync(fake.savePath, 0, 0)
+    await offered()
+    expect(state().toast).toMatchObject({ ok: true, page: true })
+    // Chromium resolves and leaves the file as it was.
+    page.savePage = async () => {}
+    await offered()
+    expect(state().toast).toMatchObject({ ok: false, page: true })
+  })
+
+  it('saves nothing after Cancel, or when the page moved on while the box was open', async () => {
+    const page = await shown()
+    await offered()
+    fake.savePath = file('plan.html')
+    save()
+    page.loaded.push(`${A}next`)
+    await settle()
+    expect(page.saves).toEqual([])
+    expect(notices().at(-1)[1]).toBe('The page changed, so nothing was saved')
+  })
+
+  it.each([
+    ['application/pdf', 'https://a.com/files/report%202.pdf?key=1#page=2', 'report 2.pdf', 'https://a.com/files/report%202.pdf?key=1'],
+    ['image/png', 'https://a.com/image', 'image.png', 'https://a.com/image']
+  ])('downloads a %s as the file itself, to the chosen path', async (type, url, name, fetched) => {
+    const page = await shown(url)
+    page.contentType = type
+    fake.savePath = file('chosen')
+    expect(basename(await offered())).toBe(name)
+    expect(page.downloads).toEqual([fetched])
+    expect(page.saves).toEqual([])
+    const item = await startDownload(page, fetched)
+    expect(item.path).toBe(file('chosen'))
+    item.finish('completed')
+    expect(state().toast).toMatchObject({ name: 'chosen', ok: true, page: true })
+  })
+
+  it('opens the source in a new tab right after the page', async () => {
+    await shown()
+    source()
+    expect(urls()).toEqual([A, `view-source:${A}`, B])
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(`view-source:${A}`)
+  })
+
+  it('opens the source of a page with a password in its address without the password', async () => {
+    const page = await shown()
+    page.loaded.push('https://ada:fake-pass@a.com/x')
+    source()
+    expect(urls()[1]).toBe('view-source:https://a.com/x')
+  })
+
+  it('keeps the source address when Chromium reports the page address, and keeps no history or saved tab', async () => {
+    await shown()
+    source()
+    const page = viewOn(`view-source:${A}`)!.webContents
+    page.emit('did-navigate', {}, A, 200)
+    expect(urls()[1]).toBe(`view-source:${A}`)
+    // Again for a source tab: it has no source of its own.
+    source()
+    expect(urls()).toHaveLength(3)
+    vi.advanceTimersByTime(5000)
+    expect(JSON.parse(readFileSync(file('tabs.json'), 'utf8')).tabs.map((tab: { url: string }) => tab.url)).toEqual([A, B])
+    // Chromium reported the page's own address, and the source view is no visit of it.
+    expect(existsSync(file('history.json')) ? readFileSync(file('history.json'), 'utf8') : '').not.toContain(A)
+    ipc('close', state().activeTabId)
+    expect(state().closedCount['personal'] ?? 0).toBe(0)
+  })
+
+  it('saves the source as the file the server sends', async () => {
+    await shown()
+    source()
+    const page = viewOn(`view-source:${A}`)!.webContents
+    fake.savePath = file('a.html')
+    expect(basename(await offered())).toBe('download.html')
+    expect(page.downloads).toEqual([A])
+  })
+
+  it('gives no agent a source, also in a shared tab', async () => {
+    await shown()
+    source()
+    const id = state().activeTabId!
+    expect(host().wc(id)).toBeUndefined()
+    expect(host().tabs(['a', id]).map((tab) => tab.id)).toEqual(['a'])
+    server.agents = [agent()]
+    ipc('tab-menu', id)
+    const items: any[] = fake.menus.at(-1)
+    expect(items.at(-1)).toMatchObject({ label: 'No agent can read a page source', enabled: false })
+    expect(items.filter((item) => item.label?.startsWith('Share with'))).toEqual([])
+  })
+
+  it('opens a file from Home, from Devices and with no tab open', async () => {
+    await shown()
+    const opened = async (name: string) => {
+      fake.openPaths = [`/tmp/${name}`]
+      openFile()
+      await settle()
+      return state().tabs.find((tab) => tab.id === state().activeTabId)?.url
+    }
+    ipc('home', true)
+    expect(await opened('home.html')).toBe('file:///tmp/home.html')
+    expect(state().home).toBe(false)
+    ipc('devices-open', true)
+    expect(await opened('devices.html')).toBe('file:///tmp/devices.html')
+    expect(state().devices).toBe(false)
+    for (const { id } of state().tabs) ipc('close', id)
+    expect(state().tabs).toEqual([])
+    expect(await opened('alone.html')).toBe('file:///tmp/alone.html')
+  })
+
+  it('saves and shows no source behind Home or for a page that did not load', async () => {
+    const page = await shown()
+    fake.savePath = file('plan.html')
+    const all = async () => {
+      save()
+      source()
+      await settle()
+    }
+    ipc('home', true)
+    await all()
+    ipc('home', false)
+    page.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', A, true)
+    await all()
+    expect(urls()).toEqual([A, B])
+    expect(page.saves).toEqual([])
+    expect(fake.boxes).toEqual([])
+  })
 })
 
 describe('links from other apps', () => {
@@ -1938,5 +4952,407 @@ describe('links from other apps', () => {
   it('offers it only in the packaged app', async () => {
     await start()
     expect(menuItem('snowy', 'Set as Default Browser...').enabled).toBe(false)
+  })
+})
+
+describe('the menu of a tab', () => {
+  const urls = (profileId = 'personal') => state().tabs.filter((tab) => tab.profileId === profileId).map((tab) => tab.url)
+  const items = () => fake.menus.at(-1)
+  async function pick(id: string, label: string) {
+    ipc('tab-menu', id)
+    items().find((item: any) => item.label === label).click()
+    await settle()
+  }
+  const at = (n: number) => `https://a.com/${n}`
+  /** Tabs t0 to tn of one group, with `front` on screen. */
+  async function open(n: number, front: string) {
+    putTabs(...Array.from({ length: n }, (_, i) => saved(`t${i}`, at(i))))
+    await start()
+    ipc('activate', front)
+  }
+
+  it('opens a new tab right below, in front', async () => {
+    await open(3, 't2')
+    await pick('t0', 'New Tab Below')
+    expect(urls()).toEqual([at(0), NEW_TAB_URL, at(1), at(2)])
+    expect(state().activeTabId).toBe(state().tabs[1]!.id)
+  })
+
+  it('duplicates right below, in front, with the back history', async () => {
+    await open(2, 't0')
+    ipc('navigate', 't0', B)
+    await pick('t0', 'Duplicate')
+    const copy = state().tabs[1]!
+    expect(urls()).toEqual([B, B, at(1)])
+    expect(state().activeTabId).toBe(copy.id)
+    expect(fake.views.at(-1).webContents.loaded).toEqual([at(0), B])
+  })
+
+  it('duplicates a sleeping tab with the history it slept with, and leaves it asleep', async () => {
+    await open(2, 't0')
+    ipc('navigate', 't0', B)
+    ipc('activate', 't1')
+    vi.advanceTimersByTime(11 * 60_000)
+    await pick('t0', 'Duplicate')
+    expect(state().tabs[0]!.sleeping).toBe(true)
+    expect(fake.views.at(-1).webContents.loaded).toEqual([at(0), B])
+  })
+
+  it('duplicates a tab that still loads with a plain load', async () => {
+    await open(1, 't0')
+    // Nothing has committed yet.
+    viewOn(at(0)).webContents.loaded.length = 0
+    await pick('t0', 'Duplicate')
+    expect(fake.views.at(-1).webContents.loaded).toEqual([at(0)])
+  })
+
+  it('does not share the copy of a shared tab', async () => {
+    server.agents = [agent()]
+    server.shared.set('t0', ['bot'])
+    await open(1, 't0')
+    await pick('t0', 'Duplicate')
+    ipc('tab-menu', state().tabs[1]!.id)
+    expect(items().at(-1).label).toBe('Share with bot')
+  })
+
+  it('offers an agent tab no duplicate and no new tab, and reloads it without focus', async () => {
+    await open(1, 't0')
+    const id = host().newTab('personal', B, 'bot')!
+    ipc('tab-menu', id)
+    const labels = items().map((item: any) => item.label)
+    expect(labels).not.toContain('Duplicate')
+    expect(labels).not.toContain('New Tab Below')
+    await pick(id, 'Reload')
+    const page = viewOn(B).webContents
+    expect(page.reloads).toBe(1)
+    expect(page.focused).toBe(0)
+    expect(state().activeTabId).toBe('t0')
+  })
+
+  it.each([
+    ['another agent with access', [agent(), agent({ client: 'helper' })], 'Share with helper'],
+    ['no other one', [agent()], 'No other agent has access to this profile']
+  ])('does not offer to share an agent tab with its owner, beside %s', async (_name, agents, label) => {
+    server.agents = agents
+    await open(1, 't0')
+    const id = host().newTab('personal', B, 'bot')!
+    // The server counts the owner among the agents that can use its tab.
+    server.shared.set(id, ['bot'])
+    ipc('tab-menu', id)
+    const labels = items().map((item: any) => item.label)
+    expect(labels.slice(labels.lastIndexOf(undefined) + 1)).toEqual([label])
+  })
+
+  it('wakes a sleeping tab behind to reload it', async () => {
+    await open(2, 't1')
+    await pick('t0', 'Reload')
+    expect(state().tabs[0]!.sleeping).toBe(false)
+    expect(state().activeTabId).toBe('t1')
+    expect(viewOn(at(0)).visible).toBe(false)
+  })
+
+  it('mutes a sleeping tab, and its page is muted when it wakes', async () => {
+    await open(2, 't1')
+    await pick('t0', 'Mute')
+    expect(state().tabs[0]).toMatchObject({ muted: true, sleeping: true })
+    ipc('activate', 't0')
+    expect(viewOn(at(0)).webContents.audioMuted).toBe(true)
+  })
+
+  it('copies the address', async () => {
+    await open(1, 't0')
+    await pick('t0', 'Copy Address')
+    expect(fake.copied).toEqual([{ text: at(0) }])
+  })
+
+  it('closes the others, shows the kept tab and wakes none on the way', async () => {
+    await open(4, 't3')
+    const views = fake.views.length
+    await pick('t1', 'Close Others')
+    expect(urls()).toEqual([at(1)])
+    expect(state().activeTabId).toBe('t1')
+    expect(fake.views.slice(views).map((view) => view.webContents?.loaded)).toEqual([[at(1)]])
+    expect(fake.boxes).toEqual([])
+  })
+
+  it('closes the tabs below, and keeps the tab in front when it is not one of them', async () => {
+    await open(4, 't0')
+    await pick('t1', 'Close Tabs Below')
+    expect(urls()).toEqual([at(0), at(1)])
+    expect(state().activeTabId).toBe('t0')
+  })
+
+  it('asks before it closes more tabs than Reopen can bring back', async () => {
+    await open(7, 't0')
+    fake.response = 1
+    await pick('t0', 'Close Others')
+    expect(fake.boxes[0]).toMatchObject({ message: 'Close 6 tabs?', defaultId: 1 })
+    expect(urls()).toHaveLength(7)
+    fake.response = 0
+    await pick('t0', 'Close Others')
+    expect(urls()).toEqual([at(0)])
+  })
+
+  /** Gives each tab a page, puts t0 in front, and leaves half-written work in the named ones. */
+  async function withDrafts(n: number, ...drafts: number[]) {
+    await open(n, 't0')
+    for (let i = 1; i < n; i++) ipc('activate', `t${i}`)
+    ipc('activate', 't0')
+    for (const i of drafts) viewOn(at(i)).webContents.unsaved = true
+  }
+
+  it('asks the page before Close, as Cmd+W does', async () => {
+    await withDrafts(2, 1)
+    fake.response = 1
+    await pick('t1', 'Close')
+    expect(fake.boxes).toMatchObject([{ message: 'Leave this site?' }])
+    expect(urls()).toEqual([at(0), at(1)])
+  })
+
+  it.each(['Close Others', 'Close Tabs Below'])('asks once about all the unsaved work before %s', async (label) => {
+    await withDrafts(3, 1, 2)
+    fake.response = 1
+    await pick('t0', label)
+    expect(fake.boxes).toMatchObject([{ message: 'Close 2 tabs?', detail: '2 tabs have unsaved changes.', defaultId: 1, cancelId: 1 }])
+    expect(urls()).toEqual([at(0), at(1), at(2)])
+    fake.response = 0
+    await pick('t0', label)
+    expect(fake.boxes).toHaveLength(2)
+    expect(urls()).toEqual([at(0)])
+  })
+
+  it('still counts the unsaved work of a tab with open developer tools', async () => {
+    await withDrafts(2, 1)
+    viewOn(at(1)).webContents.openDevTools()
+    fake.response = 1
+    await pick('t0', 'Close Others')
+    expect(fake.boxes).toMatchObject([{ detail: '1 tab has unsaved changes.' }])
+    expect(urls()).toEqual([at(0), at(1)])
+  })
+
+  it('reopens the last closed tab', async () => {
+    await open(2, 't0')
+    await pick('t1', 'Close')
+    expect(urls()).toEqual([at(0)])
+    await pick('t0', 'Reopen Closed Tab')
+    expect(urls()).toEqual([at(0), at(1)])
+  })
+})
+
+describe('a page in full screen', () => {
+  const whole = { x: 0, y: 0, width: 1280, height: 800 }
+  const tile = { x: 248, y: 56, width: 1024, height: 736 }
+  const EXIT = expect.stringContaining('document.exitFullscreen()')
+  const unanswered = () => new Promise<never>(() => undefined)
+
+  async function watching(): Promise<any> {
+    putTabs(saved('b', B), saved('a', A))
+    await start()
+    ipc('activate', 'a')
+    return viewOn(A)
+  }
+
+  async function full(): Promise<any> {
+    const view = await watching()
+    view.webContents.emit('enter-html-full-screen')
+    await settle()
+    return view
+  }
+
+  it('gets the whole window with square corners, and its tile back when it leaves', async () => {
+    const view = await full()
+    expect(view.bounds).toEqual(whole)
+    expect(view.radius).toBe(0)
+    expect(main().isFullScreen()).toBe(true)
+    view.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(view.bounds).toEqual(tile)
+    expect(view.radius).toBe(12)
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('leaves the sidebar hidden when it was hidden before', async () => {
+    const view = await watching()
+    ipc('sidebar', false)
+    view.webContents.emit('enter-html-full-screen')
+    await settle()
+    expect(view.bounds).toEqual(whole)
+    view.webContents.emit('leave-html-full-screen')
+    expect(view.bounds).toMatchObject({ x: 8 })
+    expect(state().sidebar).toBe(false)
+  })
+
+  it('leaves a window in full screen that was there before', async () => {
+    const view = await watching()
+    main().fullScreen = true
+    view.webContents.emit('enter-html-full-screen')
+    view.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    expect(view.bounds).toEqual(tile)
+  })
+
+  it.each([
+    ['another tab', () => ipc('activate', 'b')],
+    ['the next tab', () => menuItem('Go', 'Next Tab').click()],
+    ['Home', () => ipc('home', true)],
+    ['Devices', () => ipc('devices-open', true)],
+    ['a new tab', () => menuItem('File', 'New Tab').click()],
+    ['a link from another app', () => fake.app.emit('open-url', { preventDefault: () => undefined }, 'https://c.com/')],
+    ['the address field', () => menuItem('File', 'Open Address').click()],
+    ['find', () => menuItem('View', 'Find in Page').click()],
+    ['the history list', () => menuItem('Go', 'Show History').click()],
+    ['the downloads list', () => menuItem('View', 'Downloads').click()],
+    ['a failed load', () => viewOn(A).webContents.emit('did-fail-load', {}, -105, 'ERR_FAILED', A, true)],
+    ['a crash', () => viewOn(A).webContents.emit('render-process-gone', {}, { reason: 'crashed' })]
+  ])('leaves full screen for %s', async (_name, act) => {
+    const view = await full()
+    act()
+    await settle()
+    expect(view.webContents.scripts).toEqual([EXIT])
+    expect(view.bounds).not.toEqual(whole)
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it.each([
+    ['the tab closes', () => ipc('close', 'a')],
+    ['the page closes itself', () => viewOn(A).webContents.close()]
+  ])('leaves full screen when %s', async (_name, act) => {
+    await full()
+    act()
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('takes the page out when the user takes the window out', async () => {
+    const view = await full()
+    main().setFullScreen(false)
+    await settle()
+    expect(view.webContents.scripts).toEqual([EXIT])
+    expect(view.bounds).toEqual(tile)
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('hides a window closed in full screen, with the page back in its tile', async () => {
+    const view = await full()
+    server.agents = [agent()]
+    main().close()
+    await settle()
+    expect(main().isVisible()).toBe(false)
+    expect(main().isFullScreen()).toBe(false)
+    expect(view.bounds).toEqual(tile)
+  })
+
+  it.each([
+    ['the tab of an agent the user watches', () => void ipc('activate', host().newTab('personal', 'https://c.com/', 'bot'))],
+    ['the tab of an agent behind', () => void host().newTab('personal', 'https://c.com/', 'bot')],
+    ['a tab of the user behind', () => ipc('activate', 'b')],
+    ['a page under Home', () => ipc('home', true)]
+  ])('never moves the window for %s', async (name, arrange) => {
+    await watching()
+    arrange()
+    const view = name.includes('agent') ? viewOn('https://c.com/') : viewOn(A)
+    const before = view.bounds
+    const move = vi.spyOn(main(), 'setFullScreen')
+    view.webContents.emit('enter-html-full-screen')
+    expect(move).not.toHaveBeenCalled()
+    expect(view.bounds).toEqual(before)
+    expect(view.webContents.scripts).toEqual([EXIT])
+  })
+
+  // Chromium has told the page yes already, so a refusal at the permission leaves its button dead.
+  it('answers yes to the request of every page', async () => {
+    await watching()
+    host().newTab('personal', 'https://c.com/', 'bot')
+    main().focused = false
+    vi.advanceTimersByTime(2000)
+    for (const url of [A, 'https://c.com/', NEW_TAB_URL]) {
+      const wc = viewOn(url).webContents
+      expect(await new Promise((resolve) => wc.session.request(wc, 'fullscreen', resolve, {}))).toBe(true)
+    }
+  })
+
+  it.each([
+    ['the window has no keyboard', () => void (main().focused = false)],
+    [
+      'an agent that has the tab runs a step',
+      () => {
+        server.agents = [agent({ step: 'Clicking' })]
+        server.shared.set('a', ['bot'])
+      }
+    ]
+  ])('takes the page straight out, and keeps the window, when %s', async (_name, arrange) => {
+    const view = await watching()
+    arrange()
+    const move = vi.spyOn(main(), 'setFullScreen')
+    view.webContents.emit('enter-html-full-screen')
+    await settle()
+    expect(move).not.toHaveBeenCalled()
+    expect(view.bounds).toEqual(tile)
+    expect(view.webContents.scripts).toEqual([EXIT])
+  })
+
+  it('takes the window when the agent that has the tab is idle', async () => {
+    const view = await watching()
+    server.agents = [agent({ step: null }), agent({ client: 'other', step: 'Clicking' })]
+    server.shared.set('a', ['bot'])
+    view.webContents.emit('enter-html-full-screen')
+    expect(view.bounds).toEqual(whole)
+  })
+
+  it('takes the window out only after the page is out', async () => {
+    const view = await full()
+    view.webContents.scriptDone = unanswered()
+    ipc('activate', 'b')
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    view.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('takes the window out when the page never answers', async () => {
+    const view = await full()
+    view.webContents.scriptDone = unanswered()
+    ipc('activate', 'b')
+    vi.advanceTimersByTime(999)
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    vi.advanceTimersByTime(1)
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  it('keeps the window for the next page when the one before has not answered yet', async () => {
+    const view = await full()
+    view.webContents.scriptDone = unanswered()
+    ipc('activate', 'b')
+    const next = viewOn(B)
+    next.webContents.emit('enter-html-full-screen')
+    view.webContents.emit('leave-html-full-screen')
+    vi.advanceTimersByTime(1000)
+    await settle()
+    expect(main().isFullScreen()).toBe(true)
+    next.webContents.emit('leave-html-full-screen')
+    await settle()
+    expect(main().isFullScreen()).toBe(false)
+  })
+
+  // Blink refuses exitFullscreen until the page is in full screen, and the script can get there first.
+  it('exits a page that is not in full screen yet once it is', async () => {
+    const view = await full()
+    ipc('activate', 'b')
+    let changed = () => {}
+    const page = {
+      fullscreenElement: null as object | null,
+      exitFullscreen: vi.fn(async () => undefined),
+      addEventListener: (_name: string, listener: () => void) => void (changed = listener)
+    }
+    const done = new Function('document', `return ${view.webContents.scripts[0]}`)(page)
+    expect(page.exitFullscreen).not.toHaveBeenCalled()
+    page.fullscreenElement = {}
+    changed()
+    await done
+    expect(page.exitFullscreen).toHaveBeenCalledOnce()
   })
 })

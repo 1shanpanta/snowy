@@ -104,6 +104,9 @@ export class FakePage extends EventEmitter {
   getTitle = () => this.title
   getZoomFactor = () => 1
   executeJavaScript = async () => false
+  /** The developer tools of the page, while the user has them open. */
+  devToolsWebContents: { executeJavaScript: (script: string) => Promise<unknown> } | null = null
+  isDevToolsOpened = () => this.devToolsWebContents !== null
   loadURL = async (url: string) => {
     this.url = url
     this.loaderId++

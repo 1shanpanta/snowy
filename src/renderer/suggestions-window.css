@@ -1,0 +1,14 @@
+:root {
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+body { user-select: none; }
+/* The margin is the room for the shadow. It matches main/suggestions.ts. */
+/* No limit on the height here: the page reports it while the window is still smaller. */
+.suggestions { display: flow-root; }
+.suggestions .suggestion-list {
+  max-height: calc(100vh - 16px);
+  margin: 2px 10px 14px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}

@@ -1,22 +1,23 @@
 import { randomUUID } from 'node:crypto'
 import type { ClosedTab, Group, Profile, Tab, TabState } from '../shared/types'
-import { canLoadAgain, sameUrl } from '../shared/url'
+import { canLoadAgain, hashRoute, sameUrl, withoutLogin } from '../shared/url'
 import type { SavedState, SavedTab } from './persist'
 import { mainGroups } from './spaces'
 
 export const CLOSED_LIMIT = 5
 
-type Closed = ClosedTab & { agent: boolean }
+type Closed = ClosedTab & { agent: boolean; pinned: boolean }
 
-/** A hash that names a page, such as #/inbox. sameUrl drops every hash, so this keeps two routes apart. */
-const hashRoute = (url: string): string => /#[!/].*/.exec(url)?.[0] ?? ''
+/** The tab to show when the one in front goes, the user's before an agent's. Never a pinned one, so no pin wakes unasked. */
+const fallback = (tabs: Tab[]): Tab | undefined =>
+  tabs.findLast((tab) => !tab.pinned && tab.owner === null) ?? tabs.findLast((tab) => !tab.pinned)
 
 const MAX_NAME = 40
 
 /** A space name: trimmed, one line, at most 40 characters. Empty text gives null. */
 const cleanName = (name: string): string | null => name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) || null
 
-type TabPatch = Partial<Pick<Tab, 'url' | 'title' | 'favicon' | 'sleeping' | 'audible' | 'muted' | 'source'>>
+type TabPatch = Partial<Pick<Tab, 'url' | 'title' | 'favicon' | 'sleeping' | 'loading' | 'audible' | 'muted' | 'source'>>
 
 /** Pure tab model: no Electron imports, so it can be tested alone. */
 export class TabStore {
@@ -25,6 +26,10 @@ export class TabStore {
   /** The space of the tab whose close left no tab on screen. */
   private lastProfileId: string | null = null
   private closed = new Map<string, Closed[]>()
+  /** The full address of a tab that was opened with a name and password. Only its load gets it. */
+  private logins = new Map<string, string>()
+  /** For each tab left behind, the ids of its opener and of the openers before that one. */
+  private openers = new WeakMap<Tab, string[]>()
 
   private profiles: Profile[]
   private groups: Group[]
@@ -67,11 +72,12 @@ export class TabStore {
     if (this.profiles.length < 2 || !this.profiles.some((p) => p.id === id)) return null
     const gone = this.tabs.filter((tab) => tab.profileId === id).map((tab) => tab.id)
     this.tabs = this.tabs.filter((tab) => tab.profileId !== id)
+    for (const tabId of gone) this.logins.delete(tabId)
     this.profiles = this.profiles.filter((p) => p.id !== id)
     this.groups = this.groups.filter((g) => g.profileId !== id)
     this.closed.delete(id)
     this.retired.add(id)
-    if (this.activeTabId && gone.includes(this.activeTabId)) this.activeTabId = this.tabs.at(-1)?.id ?? null
+    if (this.activeTabId && gone.includes(this.activeTabId)) this.activeTabId = fallback(this.tabs)?.id ?? null
     return gone
   }
 
@@ -90,13 +96,13 @@ export class TabStore {
     return active?.profileId ?? last?.id ?? this.profiles[0]?.id ?? ''
   }
 
-  /** An agent opens with `activate: false` so it never takes focus from the user. */
+  /** An agent opens with `activate: false` so it never takes focus from the user. A new tab with an `opener` goes next to it. */
   open(
     url: string,
     profileId: string,
     groupId: string,
     reuse: boolean,
-    opts: { activate?: boolean; owner?: string } = {}
+    opts: { activate?: boolean; owner?: string; opener?: string } = {}
   ): Tab | null {
     const activate = opts.activate ?? true
     if (reuse) {
@@ -115,7 +121,19 @@ export class TabStore {
     }
     const tab = this.create(url, profileId, groupId, '', opts.owner ?? null)
     if (tab && activate) this.activeTabId = tab.id
+    // A pinned opener stands in no group, so its link goes last.
+    if (tab && opts.opener && !this.get(opts.opener)?.pinned) this.placeAfter(tab, opts.opener)
     return tab
+  }
+
+  /** Moves the newest tab behind its opener, and behind all that came from the opener before, so they keep their order. */
+  private placeAfter(tab: Tab, opener: string): void {
+    const from = this.tabs.findIndex((other) => other.id === opener)
+    this.openers.set(tab, [opener, ...(this.openers.get(this.tabs[from]!) ?? [])])
+    this.tabs.pop()
+    let at = from + 1
+    while (at < this.tabs.length && this.openers.get(this.tabs[at]!)?.includes(opener)) at++
+    this.tabs.splice(at, 0, tab)
   }
 
   /** Finds a group by name inside a profile, or adds it. */
@@ -138,27 +156,49 @@ export class TabStore {
   close(id: string, keep = true): Tab | null {
     const tab = this.get(id)
     if (!tab) return null
-    const siblings = this.tabs.filter((other) => other.groupId === tab.groupId)
+    // A pinned tab of the group stands elsewhere, so it is no neighbor.
+    const siblings = this.tabs.filter((other) => other.groupId === tab.groupId && (other === tab || !other.pinned))
     const at = siblings.indexOf(tab)
     this.tabs = this.tabs.filter((other) => other.id !== id)
+    this.logins.delete(id)
     if (keep) this.remember(tab)
     if (this.activeTabId === id) {
       const next =
-        siblings[at + 1] ?? siblings[at - 1] ?? this.tabs.filter((o) => o.profileId === tab.profileId).at(-1)
+        siblings[at + 1] ?? siblings[at - 1] ?? fallback(this.tabs.filter((o) => o.profileId === tab.profileId))
       this.activeTabId = next?.id ?? null
       if (!next) this.lastProfileId = tab.profileId
     }
     return tab
   }
 
-  /** Closes every tab of a group. A group other than Main goes too. Returns the ids of its tabs, or null. */
+  /**
+   * Closes the tabs of a group, but no pinned one. A group other than Main goes too, and its pinned
+   * tabs move to Main. Returns the ids of the closed tabs, or null.
+   */
   closeGroup(id: string): string[] | null {
     const group = this.groups.find((g) => g.id === id)
     if (!group) return null
-    const gone = this.tabs.filter((tab) => tab.groupId === id).map((tab) => tab.id)
+    const gone = this.tabs.filter((tab) => tab.groupId === id && !tab.pinned).map((tab) => tab.id)
     for (const tabId of gone) this.close(tabId)
-    if (id !== `${group.profileId}-main`) this.groups = this.groups.filter((g) => g.id !== id)
+    const main = `${group.profileId}-main`
+    if (id !== main) {
+      this.groups = this.groups.filter((g) => g.id !== id)
+      for (const tab of this.tabs) if (tab.groupId === id) tab.groupId = main
+    }
     return gone
+  }
+
+  /**
+   * Pins a tab of the user at the end of the row of its space, or unpins it to the top of its group.
+   * An agent's tab cannot be pinned.
+   */
+  pin(id: string, pinned: boolean): boolean {
+    const tab = this.get(id)
+    if (!tab || tab.owner !== null || tab.pinned === pinned) return false
+    tab.pinned = pinned
+    const rest = this.tabs.filter((other) => other !== tab)
+    this.tabs = pinned ? [...rest, tab] : [tab, ...rest]
+    return true
   }
 
   /** Restores the newest `count` closed tabs of a profile, oldest first. */
@@ -167,6 +207,7 @@ export class TabStore {
     const taken = stack.splice(0, count).reverse()
     const created = taken.flatMap((entry) => {
       const tab = this.create(entry.url, profileId, entry.groupId, entry.title)
+      if (tab) tab.pinned = entry.pinned
       return tab ? [tab] : []
     })
     const last = created.at(-1)
@@ -176,11 +217,13 @@ export class TabStore {
     return created
   }
 
-  /** Puts a tab before another one of its group, or last when `beforeId` is null. */
+  /** Puts a tab before another one of its group (a pinned tab: of its row), or last when `beforeId` is null. */
   move(id: string, beforeId: string | null): boolean {
     const tab = this.get(id)
     const before = beforeId === null ? undefined : this.get(beforeId)
-    if (!tab || tab === before || (beforeId !== null && before?.groupId !== tab.groupId)) return false
+    const sameList = (other: Tab, moved: Tab) =>
+      other.pinned === moved.pinned && (moved.pinned ? other.profileId === moved.profileId : other.groupId === moved.groupId)
+    if (!tab || tab === before || (beforeId !== null && !(before && sameList(before, tab)))) return false
     const rest = this.tabs.filter((other) => other !== tab)
     rest.splice(before ? rest.indexOf(before) : rest.length, 0, tab)
     this.tabs = rest
@@ -190,15 +233,25 @@ export class TabStore {
   update(id: string, patch: TabPatch): boolean {
     const tab = this.get(id)
     if (!tab) return false
-    Object.assign(tab, patch)
+    Object.assign(tab, patch, patch.url === undefined ? {} : { url: withoutLogin(patch.url) })
     return true
+  }
+
+  /** What a tab with no page yet loads: its address, with the name and password it was opened with. */
+  loadAddress({ id, url }: Tab): string {
+    const full = this.logins.get(id)
+    return full && withoutLogin(full) === url ? full : url
   }
 
   /** What to write to disk: the user's tabs only, and the extra groups they sit in. */
   saveState(): SavedState {
     const tabs: SavedTab[] = this.tabs
       .filter((tab) => tab.owner === null && canLoadAgain(tab.url))
-      .map(({ id, profileId, groupId, url, title, favicon }) => ({ id, profileId, groupId, url, title, favicon }))
+      // Pins first: a file over its limit of tabs loses the last ones.
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+      .map(({ id, profileId, groupId, url, title, favicon, pinned }) => ({
+        id, profileId, groupId, url, title, favicon, ...(pinned && { pinned })
+      }))
     const used = new Set(tabs.map((tab) => tab.groupId))
     const groups = this.groups.filter((g) => g.id !== `${g.profileId}-main` && used.has(g.id))
     const active = tabs.some((tab) => tab.id === this.activeTabId) ? this.activeTabId : null
@@ -219,7 +272,11 @@ export class TabStore {
         this.groups.find((g) => g.id === tab.groupId && g.profileId === tab.profileId) ??
         this.groups.find((g) => g.profileId === tab.profileId)
       if (!group || this.get(tab.id)) continue
-      this.tabs.push({ ...tab, groupId: group.id, sleeping: true, owner: null, audible: false, muted: false, source: null })
+      const url = withoutLogin(tab.url)
+      this.tabs.push({
+        ...tab, url, groupId: group.id, sleeping: true, loading: false, pinned: tab.pinned === true,
+        owner: null, audible: false, muted: false, source: null
+      })
     }
     const active = saved.activeTabId ? this.get(saved.activeTabId) : undefined
     this.activeTabId = active?.id ?? this.tabs.at(-1)?.id ?? null
@@ -252,15 +309,18 @@ export class TabStore {
       id: randomUUID(),
       profileId,
       groupId: group.id,
-      url,
+      url: withoutLogin(url),
       title,
       favicon: null,
       sleeping: false,
+      loading: false,
+      pinned: false,
       owner,
       audible: false,
       muted: owner !== null,
       source: null
     }
+    if (tab.url !== url) this.logins.set(tab.id, url)
     this.tabs.push(tab)
     return tab
   }
@@ -268,7 +328,7 @@ export class TabStore {
   private remember(tab: Tab): void {
     if (!canLoadAgain(tab.url)) return
     const stack = this.closed.get(tab.profileId) ?? []
-    stack.unshift({ url: tab.url, title: tab.title, groupId: tab.groupId, agent: tab.owner !== null })
+    stack.unshift({ url: tab.url, title: tab.title, groupId: tab.groupId, agent: tab.owner !== null, pinned: tab.pinned })
     if (stack.length > CLOSED_LIMIT) {
       // A tab of an agent goes first, so agents never push out what the user closed.
       const oldestAgent = stack.findLastIndex((entry) => entry.agent)

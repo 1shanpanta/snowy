@@ -11,13 +11,13 @@
 .bookmark-row .delete:hover { color: #e0836a; }
 .bookmark-edit { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; padding: 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); }
 .bookmark-edit input { min-width: 0; padding: 4px 6px; border-radius: 6px; color: var(--text); background: rgba(255, 255, 255, 0.08); border: 1px solid transparent; outline: none; font: inherit; }
-.bookmark-edit input:focus { border-color: rgba(143, 194, 255, 0.4); }
+.bookmark-edit input:focus { border-color: var(--edge); }
 .bookmark-edit .buttons { display: flex; justify-content: flex-end; gap: 6px; }
 .bookmark-edit .buttons button { height: 26px; padding: 0 10px; border-radius: 6px; }
 .bookmark-edit .buttons button:hover { background: rgba(255, 255, 255, 0.08); }
-.bookmark-edit .buttons .save { color: #0b1220; background: var(--ice); font-weight: 600; }
-.bookmark-edit .buttons .save:hover { background: #a9d1ff; }
+.bookmark-edit .buttons .save { color: var(--ink); background: var(--ice); font-weight: 600; }
+.bookmark-edit .buttons .save:hover { background: var(--ice-up); }
 .bookmarks-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 14px 8px; color: var(--dim); }
 .bookmarks-empty p { margin: 0; }
-.bookmarks-empty .import { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; color: #0b1220; background: var(--ice); font-weight: 600; }
-.bookmarks-empty .import:hover { background: #a9d1ff; }
+.bookmarks-empty .import { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; color: var(--ink); background: var(--ice); font-weight: 600; }
+.bookmarks-empty .import:hover { background: var(--ice-up); }

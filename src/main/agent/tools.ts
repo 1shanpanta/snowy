@@ -7,7 +7,7 @@ import { FIND_DEFAULT, OUTLINE_MAX, type ToolName } from '../../shared/tools'
 import type { Mention } from '../../shared/mentions'
 import type { RecipeRun } from '../../shared/recipes'
 import type { Reply } from '../../shared/types'
-import { httpUrl } from '../../shared/url'
+import { httpUrl, withoutLogin } from '../../shared/url'
 import { DeviceError } from '../devices/types'
 import { AttachError, readAttachmentText, verifyAttached } from './attachment-files'
 import type { Attachment } from './attachments'
@@ -313,24 +313,24 @@ export async function callTool(
       // Again, because the user can close the tab while the card waits.
       const { wc } = tabArg()
       await navigateAndWait(wc, url)
-      return { url: wc.getURL(), title: wc.getTitle() }
+      return { url: withoutLogin(wc.getURL()), title: wc.getTitle() }
     }
     case 'read_page': {
       const { id, wc } = tabArg()
       // The read waits for a page that loads, so the address and title are taken after it.
       const { rest, lines } = linesOf(await outlineFor(id, wc), OUTLINE_MAX)
-      return { url: wc.getURL(), title: wc.getTitle(), ...rest, outline: lines }
+      return { url: withoutLogin(wc.getURL()), title: wc.getTitle(), ...rest, outline: lines }
     }
     case 'get_page_text': {
       const { wc } = tabArg()
       const limit = args['limit'] === undefined ? undefined : Number(args['limit'])
       const page = await pageText(wc, offset, limit, args['hidden'] === true)
-      return { url: wc.getURL(), ...page }
+      return { url: withoutLogin(wc.getURL()), ...page }
     }
     case 'screenshot': {
       const { id, wc } = tabArg()
       const shot = await screenshotPage(wc, host.keepDrawing, await shotTarget(id, wc))
-      return { url: wc.getURL(), title: wc.getTitle(), ...shot }
+      return { url: withoutLogin(wc.getURL()), title: wc.getTitle(), ...shot }
     }
     case 'find': {
       const { id, wc } = tabArg()

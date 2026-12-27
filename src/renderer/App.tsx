@@ -1,23 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import {
-  ArrowLeft,
-  ArrowRight,
   BookmarkIcon,
   ChevronDown,
   Download,
   ChevronRight,
   Folder,
   FolderSearch,
-  Globe,
   Hand,
   House,
   Layers,
+  LoaderCircle,
+  Paintbrush,
   PanelLeft,
   Pause,
   Plus,
   RotateCw,
   Smartphone,
   Snowflake,
+  Star,
   Trash2,
   Undo2,
   Volume2,
@@ -26,20 +27,31 @@ import {
 } from 'lucide-react'
 import type { AppState, Tab } from '../shared/types'
 import { localLabel, localPort } from '../shared/local'
+import { paletteOf } from '../shared/look'
 import { googleSearch, NEW_TAB_URL } from '../shared/url'
+import { behindClicks } from './behind'
 import BookmarksPanel from './BookmarksPanel'
+import { colorVars } from './colors'
 import DeviceScreen from './DeviceScreen'
 import DevicesPanel from './DevicesPanel'
+import DownloadsPanel, { DownloadsButton, useDownloads } from './DownloadsPanel'
 import DownloadToast from './DownloadToast'
 import ErrorPage from './ErrorPage'
 import FilesPanel from './FilesPanel'
 import FindBar from './FindBar'
+import HistoryButton from './HistoryButton'
+import HistoryPanel from './HistoryPanel'
 import Home, { type Drafts } from './Home'
 import { composing } from './ime'
 import { InspectBar, InspectButton } from './Inspect'
+import LookPanel from './LookPanel'
+import PinnedTab, { Favicon } from './PinnedTab'
 import RecordButton from './RecordButton'
+import SiteButton from './SiteButton'
 import { getSnapshot, subscribe } from './state'
 import Toast from './Toast'
+import { useSuggestions } from './useSuggestions'
+import Wallpaper from './Wallpaper'
 
 export default function App() {
   const state = useSyncExternalStore(subscribe, getSnapshot)
@@ -56,13 +68,15 @@ function Shell({ state }: { state: AppState }) {
     if (!state.sidebar && sidebar.current?.contains(document.activeElement)) window.snowy.focusPage()
   }, [state.sidebar])
   return (
-    <div className={state.sidebar ? 'app' : 'app no-sidebar'}>
+    <div className={state.sidebar ? 'app' : 'app no-sidebar'} style={colorVars(paletteOf(state.look))}>
+      <Wallpaper look={state.look} />
       {/* Hidden with CSS, so open folders and collapsed spaces are still there when it shows again. */}
       <Sidebar state={state} ref={sidebar} />
       <Toolbar state={state} active={active} profileId={state.activeProfileId} />
       {state.home && <Home state={state} drafts={drafts} onDrafts={setDrafts} />}
       {state.devices && <DeviceScreen />}
-      {active && state.problem && !state.home && !state.devices && <ErrorPage problem={state.problem} tabId={active.id} />}
+      {!state.home && !state.devices && <div className="page-frame" />}
+      {active && state.problem && !state.home && !state.devices && <ErrorPage problem={state.problem} tabId={active.id} loading={active.loading} />}
       <Toast />
       <DownloadToast toast={state.toast} />
     </div>
@@ -106,18 +120,47 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [view, setView] = useState<'tabs' | 'bookmarks' | 'files'>('tabs')
-  const show = (next: 'tabs' | 'bookmarks' | 'files') => {
+  const [view, setView] = useState<'tabs' | 'bookmarks' | 'files' | 'look' | 'history' | 'downloads'>('tabs')
+  const [asked, setAsked] = useState(state.historyAsked)
+  if (state.historyAsked !== asked) {
+    setAsked(state.historyAsked)
+    setView('history')
+  }
+  const downloads = useDownloads()
+  const looking = !state.devices && view === 'look'
+  const downloading = !state.devices && view === 'downloads'
+  const show = (next: typeof view) => {
     setView(next)
     if (state.devices) window.snowy.setDevices(false)
   }
+  useEffect(
+    () =>
+      window.snowy.onShowDownloads(() => {
+        setView('downloads')
+        // Closing Devices gives the keyboard to the page, so only when it is open.
+        if (state.devices) window.snowy.setDevices(false)
+      }),
+    [state.devices]
+  )
   // A bookmark opens in the current space.
   const activeTab = state.tabs.find((tab) => tab.id === state.activeTabId)
   const bookmarkProfile = state.activeProfileId
   const bookmarkGroup = activeTab?.groupId ?? `${bookmarkProfile}-main`
   return (
-    <aside className="sidebar" ref={ref}>
+    <aside className="sidebar tile" ref={ref}>
       <div className="sidebar-top">
+        <button
+          className={looking ? 'icon on' : 'icon'}
+          aria-label="Wallpaper and colors"
+          title="Wallpaper and colors"
+          aria-pressed={looking}
+          onClick={() => show(looking ? 'tabs' : 'look')}
+        >
+          <Paintbrush size={15} />
+        </button>
+        {(downloads.length > 0 || downloading) && (
+          <DownloadsButton list={downloads} open={downloading} onClick={() => show(downloading ? 'tabs' : 'downloads')} />
+        )}
         <button className="icon" aria-label="Hide sidebar" title="Hide sidebar" onClick={() => window.snowy.setSidebar(false)}>
           <PanelLeft size={16} />
         </button>
@@ -132,15 +175,34 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
       </div>
       {state.devices ? (
         <DevicesPanel />
+      ) : view === 'downloads' ? (
+        <DownloadsPanel list={downloads} onClose={() => show('tabs')} />
+      ) : view === 'look' ? (
+        <LookPanel look={state.look} />
       ) : view === 'files' ? (
         <FilesPanel />
       ) : view === 'bookmarks' ? (
-        <BookmarksPanel where={{ profileId: bookmarkProfile, groupId: bookmarkGroup }} />
+        <BookmarksPanel where={{ profileId: bookmarkProfile, groupId: bookmarkGroup }} onHistory={() => setView('history')} />
+      ) : view === 'history' ? (
+        <HistoryPanel key={bookmarkProfile} where={{ profileId: bookmarkProfile, groupId: bookmarkGroup }} asked={asked} />
       ) : (
-      <nav className="tree">
+      <nav
+        className="tree"
+        // A middle click closes a tab, so it must not start autoscroll.
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault()
+        }}
+        // Only the empty part of the list, not a row or a button in it.
+        onDoubleClick={(e) => {
+          if (e.target !== e.currentTarget) return
+          const group = state.groups.find((g) => g.profileId === state.activeProfileId)
+          window.snowy.open(NEW_TAB_URL, state.activeProfileId, group?.id ?? '', false)
+        }}
+      >
         {state.profiles.map((profile) => {
           const groups = state.groups.filter((g) => g.profileId === profile.id)
           const count = state.tabs.filter((t) => t.profileId === profile.id).length
+          const pins = state.tabs.filter((t) => t.profileId === profile.id && t.pinned)
           const closed = collapsed[profile.id] === true
           const Chevron = closed ? ChevronRight : ChevronDown
           return (
@@ -177,20 +239,31 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
                 <button
                   className="icon"
                   aria-label={`New tab in ${profile.name}`}
-                  onClick={() => window.snowy.open(NEW_TAB_URL, profile.id, groups[0]?.id ?? '', false)}
+                  {...behindClicks((behind) => window.snowy.open(NEW_TAB_URL, profile.id, groups[0]?.id ?? '', false, behind))}
                 >
                   <Plus size={14} />
                 </button>
               </div>
+              {!closed && pins.length > 0 && (
+                <div className="pins">
+                  <TabList pinned tabs={pins} activeId={state.activeTabId} />
+                </div>
+              )}
               {!closed &&
-                groups.map((group) => (
-                  <div key={group.id} className="group">
-                    <div className="group-name" onContextMenu={() => window.snowy.groupMenu(group.id)}>
-                      {group.name}
+                groups.map((group) => {
+                  const all = state.tabs.filter((t) => t.groupId === group.id)
+                  const rows = all.filter((t) => !t.pinned)
+                  // A heading over nothing: every tab of the group is in the pinned row. Main always shows.
+                  if (group.id !== `${profile.id}-main` && all.length > 0 && rows.length === 0) return null
+                  return (
+                    <div key={group.id} className="group">
+                      <div className="group-name" onContextMenu={() => window.snowy.groupMenu(group.id)}>
+                        {group.name}
+                      </div>
+                      <TabList tabs={rows} activeId={state.activeTabId} />
                     </div>
-                    <TabList tabs={state.tabs.filter((t) => t.groupId === group.id)} activeId={state.activeTabId} />
-                  </div>
-                ))}
+                  )
+                })}
             </section>
           )
         })}
@@ -248,8 +321,11 @@ function Sidebar({ state, ref }: { state: AppState; ref: RefObject<HTMLElement |
   )
 }
 
-/** The tabs of one group. Each list knows only its own drag, so a tab cannot land in another group or space. */
-function TabList({ tabs, activeId }: { tabs: Tab[]; activeId: string | null }) {
+/**
+ * The tabs of one group, or the pinned row of a space. Each list knows only its own drag, so a tab
+ * cannot land in another group or space. In the row, `below` means right of the icon.
+ */
+function TabList({ tabs, activeId, pinned = false }: { tabs: Tab[]; activeId: string | null; pinned?: boolean }) {
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ id: string; below: boolean } | null>(null)
   const end = () => {
@@ -259,7 +335,7 @@ function TabList({ tabs, activeId }: { tabs: Tab[]; activeId: string | null }) {
   return tabs.map((tab, index) => (
     <div
       key={tab.id}
-      className={`tab-slot${tab.id === dragged ? ' dragged' : ''}${drop?.id === tab.id ? (drop.below ? ' below' : ' above') : ''}`}
+      className={`${pinned ? 'pin-slot' : 'tab-slot'}${tab.id === dragged ? ' dragged' : ''}${drop?.id === tab.id ? (drop.below ? ' below' : ' above') : ''}`}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = 'move'
@@ -270,8 +346,8 @@ function TabList({ tabs, activeId }: { tabs: Tab[]; activeId: string | null }) {
       onDragOver={(e) => {
         if (!dragged) return
         e.preventDefault()
-        const { top, height } = e.currentTarget.getBoundingClientRect()
-        const below = e.clientY > top + height / 2
+        const { left, top, width, height } = e.currentTarget.getBoundingClientRect()
+        const below = pinned ? e.clientX > left + width / 2 : e.clientY > top + height / 2
         if (drop?.id !== tab.id || drop.below !== below) setDrop({ id: tab.id, below })
       }}
       onDragLeave={() => setDrop(null)}
@@ -282,13 +358,12 @@ function TabList({ tabs, activeId }: { tabs: Tab[]; activeId: string | null }) {
       }}
       onDragEnd={end}
     >
-      <TabRow tab={tab} active={tab.id === activeId} />
+      {pinned ? <PinnedTab tab={tab} active={tab.id === activeId} /> : <TabRow tab={tab} active={tab.id === activeId} />}
     </div>
   ))
 }
 
 function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
-  const [brokenIcon, setBrokenIcon] = useState<string | null>(null)
   const port = localPort(tab.url)
   const where = port === null ? null : localLabel(port, tab.source)
   return (
@@ -296,13 +371,16 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
       className={`tab${active ? ' active' : ''}${tab.sleeping ? ' sleeping' : ''}`}
       onClick={() => window.snowy.activate(tab.id)}
       onContextMenu={() => window.snowy.tabMenu(tab.id)}
+      onAuxClick={(e) => {
+        if (e.button === 1) window.snowy.close(tab.id)
+      }}
     >
-      {tab.sleeping ? (
+      {tab.loading ? (
+        <LoaderCircle size={14} className="spin" aria-label="Loading" />
+      ) : tab.sleeping ? (
         <Snowflake size={14} />
-      ) : tab.favicon && tab.favicon !== brokenIcon ? (
-        <img src={tab.favicon} alt="" width={14} height={14} draggable={false} onError={() => setBrokenIcon(tab.favicon)} />
       ) : (
-        <Globe size={14} />
+        <Favicon tab={tab} size={14} />
       )}
       <span className="title">{tab.title || tab.url}</span>
       {where && (
@@ -362,6 +440,14 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
     setDraft(shownAddress(active))
     setTyping(false)
   }
+  // A load that was stopped, or became a download, leaves the page the tab had, so the typed text goes.
+  const [wasLoading, setWasLoading] = useState(active?.loading)
+  if (wasLoading !== active?.loading) {
+    setWasLoading(active?.loading)
+    if (!active?.loading && !typing) setDraft(shownAddress(active))
+  }
+  // Home and Devices cover the page, so there the button stays Reload.
+  const stoppable = !!active?.loading && !state.home && !state.devices
   const address = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (!state.addressFocus) return
@@ -372,38 +458,93 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   const closedCount = state.closedCount[profileId] ?? 0
   const filePath = active ? localPath(active.url) : null
 
-  const go = (text: string) => {
+  // Esc, or a click in the page, closes the list. The next keystroke opens it again.
+  const [dismissed, setDismissed] = useState(false)
+  const covered = state.home || state.devices
+  const list = useSuggestions(
+    typing && !dismissed && !state.find && state.inspect.phase === 'off' ? draft : '',
+    // No line for the tab the user already looks at.
+    state.tabs.filter((tab) => tab.profileId === profileId && (covered || tab.id !== state.activeTabId))
+  )
+
+  // A new tab goes to the group of the tab in front.
+  const groupId = active?.groupId ?? state.groups.find((g) => g.profileId === profileId)?.id ?? ''
+  const go = (text: string, newTab = false) => {
     setTyping(false)
-    if (active) window.snowy.navigate(active.id, text)
-    else window.snowy.open(text, profileId, state.groups.find((g) => g.profileId === profileId)?.id ?? '', false)
+    if (active && !newTab) window.snowy.navigate(active.id, text)
+    else window.snowy.open(text, profileId, groupId, false)
   }
+  // The shown address of a file tab is its plain path, so an unchanged one loads the tab's own URL.
+  const entered = () => (active && draft === shownAddress(active) ? active.url : draft)
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    // The shown address of a file tab is its plain path, so an unchanged one loads the tab's own URL.
-    go(active && draft === shownAddress(active) ? active.url : draft)
+    go(entered())
   }
+  /** A click with Cmd opens the line behind the page, and Cmd+Enter in front of it. */
+  const take = (id: string, newTab: boolean, behind = false) => {
+    const index = list.indexOf(id)
+    const action = list.items[index]?.action
+    if (!action || action.type === 'command') return
+    setTyping(false)
+    if (action.type === 'activate') {
+      setDraft(shownAddress(active))
+      return window.snowy.activate(action.tabId)
+    }
+    const input = index === 0 ? entered() : action.input
+    if (newTab) return window.snowy.open(input, profileId, groupId, false, behind)
+    if (index > 0) setDraft(input)
+    go(input)
+  }
+  useEffect(() =>
+    window.snowy.onSuggestion((event) => {
+      if (event.type === 'hover') list.select(event.id)
+      else if (event.type === 'pick') take(event.id, event.newTab, true)
+      else setDismissed(true)
+    })
+  )
+
+  // The list is a window of its own, so it gets the place of the field and follows its width. The field
+  // is the whole form, with the site button and the star beside the text.
+  const box = useRef<HTMLFormElement>(null)
+  const drawn = JSON.stringify([list.rows, list.pick])
+  useLayoutEffect(() => {
+    const field = box.current
+    if (!field || list.rows.length === 0) return window.snowy.hideSuggestions()
+    const show = () => {
+      const { left, bottom, width } = field.getBoundingClientRect()
+      window.snowy.showSuggestions(list.rows, list.pick, { x: left, y: bottom + 4, width })
+    }
+    show()
+    const observer = new ResizeObserver(show)
+    observer.observe(field)
+    return () => observer.disconnect()
+    // `drawn` stands for the rows and the mark.
+  }, [drawn])
 
   return (
-    <header className="toolbar">
+    <header className="toolbar tile">
       {!state.sidebar && (
         <button className="icon show-sidebar" aria-label="Show sidebar" title="Show sidebar" onClick={() => window.snowy.setSidebar(true)}>
           <PanelLeft size={16} />
           {state.questions.length > 0 && <span className="badge">{state.questions.length}</span>}
         </button>
       )}
-      <button className="icon" aria-label="Back" disabled={!active} onClick={() => active && window.snowy.back(active.id)}>
-        <ArrowLeft size={16} />
-      </button>
-      <button className="icon" aria-label="Forward" disabled={!active} onClick={() => active && window.snowy.forward(active.id)}>
-        <ArrowRight size={16} />
-      </button>
-      <button className="icon" aria-label="Reload" disabled={!active} onClick={() => active && window.snowy.reload(active.id)}>
-        <RotateCw size={16} />
+      <HistoryButton back tabId={active?.id} disabled={!state.history.back} />
+      <HistoryButton back={false} tabId={active?.id} disabled={!state.history.forward} />
+      <button
+        className="icon"
+        aria-label={stoppable ? 'Stop' : 'Reload'}
+        title={stoppable ? 'Stop' : undefined}
+        disabled={!active}
+        onClick={() => active && (stoppable ? window.snowy.stop(active.id) : window.snowy.reload(active.id))}
+      >
+        {stoppable ? <X size={16} /> : <RotateCw size={16} />}
       </button>
       {state.find ? (
         <FindBar find={state.find} />
       ) : state.inspect.phase === 'off' ? (
-        <form className="address" onSubmit={submit}>
+        <form ref={box} className="address" onSubmit={submit}>
+          {state.connection && <SiteButton connection={state.connection} edited={typing || draft !== shownAddress(active)} />}
           <input
             ref={address}
             value={draft}
@@ -412,17 +553,57 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
             onChange={(e) => {
               setDraft(e.target.value)
               setTyping(true)
+              setDismissed(false)
+              list.select(null)
             }}
             onFocus={(e) => e.target.select()}
             // Once the user leaves the field, the next page must show its own address.
             onBlur={() => setTyping(false)}
             onKeyDown={(e) => {
-              // Enter searches Perplexity. Shift+Enter searches Google.
-              if (e.key !== 'Enter' || !e.shiftKey || composing(e)) return
+              if (composing(e)) return
+              const open = list.items.length > 0
+              // Enter searches Perplexity. Shift+Enter searches Google. With Cmd, either one opens in a new tab.
+              // A plain Enter on the first line submits the form.
+              if (e.key === 'Enter' && e.shiftKey) go(googleSearch(draft), e.metaKey)
+              else if (e.key === 'Enter' && list.pick > 0) take(list.items[list.pick]!.id, e.metaKey)
+              else if (e.key === 'Enter' && e.metaKey) go(entered(), true)
+              else if (open && e.key === 'ArrowDown') list.step(1)
+              else if (open && e.key === 'ArrowUp') list.step(-1)
+              else if (open && e.key === 'Escape') setDismissed(true)
+              else if (e.key === 'Escape') {
+                const field = e.currentTarget
+                // Now, so the address is in the field before it is selected.
+                flushSync(() => {
+                  setDraft(shownAddress(active))
+                  setTyping(false)
+                })
+                field.select()
+              } else return
               e.preventDefault()
-              go(googleSearch(draft))
             }}
           />
+          {state.zoom !== 100 && (
+            <button
+              type="button"
+              className="zoom"
+              aria-label={`Zoom ${state.zoom}%, set to 100%`}
+              title="Actual size (Cmd+0)"
+              onClick={() => window.snowy.resetZoom()}
+            >
+              {state.zoom}%
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon star"
+            aria-label="Bookmark this page"
+            title={`${state.bookmarked ? 'Remove bookmark' : 'Bookmark this page'} (Cmd+D)`}
+            aria-pressed={state.bookmarked === true}
+            disabled={state.bookmarked === null}
+            onClick={() => window.snowy.toggleBookmark()}
+          >
+            <Star size={14} fill={state.bookmarked ? 'currentColor' : 'none'} />
+          </button>
         </form>
       ) : (
         <InspectBar inspect={state.inspect} />
@@ -437,21 +618,24 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       {state.control && (
         <button
           className={`reopen${state.control === 'user' ? ' on' : ''}`}
+          aria-label={state.control === 'user' ? 'Hand back' : 'Take over'}
           title={`${state.control === 'user' ? 'Hand back' : 'Take over'} (Cmd+Shift+H)`}
           onClick={() => window.snowy.toggleTakeover()}
         >
           <Hand size={14} />
-          {state.control === 'user' ? 'Hand back' : 'Take over'}
+          <span className="label">{state.control === 'user' ? 'Hand back' : 'Take over'}</span>
         </button>
       )}
       <RecordButton recording={state.recording} canRecord={active !== undefined && !active.sleeping} />
       <button
         className="reopen"
+        aria-label={`Reopen ${closedCount}`}
+        title="Reopen closed tabs"
         disabled={closedCount === 0}
         onClick={() => window.snowy.reopen(profileId, 5)}
       >
         <Undo2 size={14} />
-        Reopen
+        <span className="label">Reopen</span>
         <span className="count">{closedCount}</span>
       </button>
       {!state.sidebar && state.agentsStopped && (

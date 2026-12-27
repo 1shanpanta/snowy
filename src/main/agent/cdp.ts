@@ -3,6 +3,8 @@ import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { clip } from '../../shared/clip'
 import { TEXT_MAX } from '../../shared/tools'
+import { withoutLogin } from '../../shared/url'
+import { stopPicker } from '../page-tools'
 import { plain } from '../plain'
 import { outlineFromAx, type AxNode, type OutlineEntry } from './outline'
 import { emitAgentEvent, isWatched } from './pointer'
@@ -22,6 +24,25 @@ export type Confirm = (send: Send) => Promise<void>
 const chains = new Map<number, Promise<unknown>>()
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+const COMMAND_TIMEOUT_MS = 30_000
+/** Input is answered only after the page handled it, and a confirm() box of the page waits for the user. */
+const INPUT_TIMEOUT_MS = 5 * 60_000
+
+/**
+ * A page in an endless loop answers no command. The call would hold the tab's CDP slot for good, and an
+ * attached debugger keeps Chromium from saying that the page hangs.
+ */
+function answered(method: string, command: Promise<unknown>): Promise<unknown> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise((_resolve, reject) => {
+    const message =
+      'The page does not answer: it hangs, or it shows a box. The action may already have happened. Read the page before you try again.'
+    const ms = method.startsWith('Input.') ? INPUT_TIMEOUT_MS : COMMAND_TIMEOUT_MS
+    timer = setTimeout(() => reject(new ToolError(message)), ms)
+  })
+  return Promise.race([command, late]).finally(() => clearTimeout(timer))
+}
+
 /**
  * Runs one CDP session at a time per tab and attaches only while it works.
  * A closed debugger port or an always-attached debugger would be visible to the page.
@@ -32,7 +53,8 @@ export function withCdp<T>(wc: WebContents, fn: (send: Send) => Promise<T>): Pro
     debuggerApi.attach('1.3')
     emitAgentEvent(wc, { kind: 'busy', on: true })
     try {
-      const send: Send = (method, params, sessionId) => debuggerApi.sendCommand(method, params, sessionId)
+      const send: Send = (method, params, sessionId) =>
+        answered(method, debuggerApi.sendCommand(method, params, sessionId))
       return await fn(send)
     } finally {
       if (debuggerApi.isAttached()) debuggerApi.detach()
@@ -327,7 +349,7 @@ export async function pageState(
 ): Promise<{ url: string; title: string; outlineHash: string }> {
   const outline = hide((await readOutline(wc)).entries)
   const outlineHash = createHash('sha1').update(JSON.stringify(outline)).digest('hex').slice(0, 8)
-  return { url: wc.getURL(), title: wc.getTitle(), outlineHash }
+  return { url: withoutLogin(wc.getURL()), title: wc.getTitle(), outlineHash }
 }
 
 /** A handle on the element behind a node id. The debugger refuses an id that is no longer in the page. */
@@ -406,6 +428,9 @@ export async function clickRef(wc: WebContents, ref: number, who: string, confir
     if (!point) throw new ToolError('That element is not visible, so nothing was clicked. Call read_page for fresh refs.')
     const { x, y } = point
     await showPointer(wc, point, who)
+    await stopPicker(wc).catch(() => {
+      throw new ToolError('Nothing was clicked. The developer tools are open on this tab, and snowy could not check its element picker.')
+    })
     await confirm(send)
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
     // Again, because the page can change while the pointer moves.

@@ -41,6 +41,62 @@ describe('typeRef', () => {
   })
 })
 
+describe('a page that answers no command', () => {
+  it('fails the call, detaches, and frees the tab for the next one', async () => {
+    vi.useFakeTimers()
+    const page = new FakePage()
+    const send = page.debugger.sendCommand
+    let hung = true
+    page.debugger.sendCommand = (method, params) => (hung ? new Promise(() => undefined) : send(method, params))
+    const detach = vi.spyOn(page.debugger, 'detach')
+    const first = expect(readOutline(page.wc)).rejects.toThrow('does not answer')
+    const next = readOutline(page.wc)
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(detach).not.toHaveBeenCalled()
+    hung = false
+    await vi.advanceTimersByTimeAsync(1_000)
+    await first
+    expect((await next).entries).toHaveLength(1)
+    expect(detach).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
+  })
+})
+
+describe('input that opens a box in the page', () => {
+  /** The release of a click answers only after `ms`, as when its handler shows confirm(). */
+  function boxFor(ms: number) {
+    const page = new FakePage()
+    const send = page.debugger.sendCommand
+    page.debugger.sendCommand = async (method, params) => {
+      const out = await send(method, params)
+      if (params?.['type'] === 'mouseReleased') await new Promise((resolve) => setTimeout(resolve, ms))
+      return out
+    }
+    return page
+  }
+  const click = (page: FakePage) =>
+    clickRef(page.wc, 7, 'bot', async () => undefined).then(
+      () => 'clicked',
+      (error: Error) => error.message
+    )
+
+  it('waits for a user who answers late', async () => {
+    vi.useFakeTimers()
+    const done = click(boxFor(4 * 60_000))
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(await done).toBe('clicked')
+    vi.useRealTimers()
+  })
+
+  it('gives up after a long while, and says to read the page before a second try', async () => {
+    vi.useFakeTimers()
+    const done = click(boxFor(60 * 60_000))
+    await vi.advanceTimersByTimeAsync(6 * 60_000)
+    expect(await done).toMatch(/may already have happened.*Read the page/)
+    vi.useRealTimers()
+  })
+})
+
 describe('clickRef', () => {
   const click = (page: FakePage) => clickRef(page.wc, 7, 'bot', async () => undefined)
 
@@ -59,6 +115,28 @@ describe('clickRef', () => {
     page.cover = hit(page)
     await click(page)
     expect(page.writes).toHaveLength(1)
+  })
+
+  it('turns off the element picker of open tools before the pointer moves', async () => {
+    const page = new FakePage()
+    const before: string[][] = []
+    page.devToolsWebContents = {
+      executeJavaScript: async (script) => {
+        expect(script).toContain('elements.toggle-element-search')
+        before.push(page.calls.map((call) => String(call.params?.['type'])))
+      }
+    }
+    await click(page)
+    expect(before).toHaveLength(1)
+    expect(before[0]).not.toContain('mouseMoved')
+    expect(page.writes).toHaveLength(1)
+  })
+
+  it('presses nothing, and says why, when the picker cannot be checked', async () => {
+    const page = new FakePage()
+    page.devToolsWebContents = { executeJavaScript: () => Promise.reject(new Error('no such action')) }
+    await expect(click(page)).rejects.toThrow('could not check its element picker')
+    expect(page.writes).toEqual([])
   })
 })
 

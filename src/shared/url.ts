@@ -40,6 +40,19 @@ export function googleSearch(input: string): string {
 /** False for a blank or `blob:` page. It lives only as long as its tab, so nothing can load it again. */
 export const canLoadAgain = (url: string): boolean => /^(https?|file):/i.test(url)
 
+/** A tab of View Source. Typed text and pages cannot open one, and no agent gets it. */
+export const isViewSource = (url: string): boolean => /^view-source:/i.test(url)
+
+/** The address without a name and password, for all that is kept, shown or given to an agent. */
+export function withoutLogin(address: string): string {
+  if (!URL.canParse(address)) return address
+  const url = new URL(address)
+  if (!url.username && !url.password) return address
+  url.username = ''
+  url.password = ''
+  return url.href
+}
+
 /** The normalized URL when the text is a full http or https URL, else null. */
 export function httpUrl(input: string): string | null {
   try {
@@ -50,19 +63,22 @@ export function httpUrl(input: string): string | null {
   }
 }
 
-/** Two URLs count as the same page when only the hash, a trailing slash or a leading www differs. */
-export function sameUrl(a: string, b: string): boolean {
-  const norm = (value: string) => {
-    try {
-      const url = new URL(value)
-      url.hash = ''
-      url.hostname = url.hostname.replace(/^www\./, '')
-      // Only the path: a slash at the end of a query value is part of the value.
-      url.pathname = url.pathname.replace(/\/$/, '')
-      return url.href
-    } catch {
-      return value
-    }
+/** One text for all the addresses that sameUrl counts as the same page. */
+export function pageKey(value: string): string {
+  try {
+    const url = new URL(value)
+    url.hash = ''
+    url.hostname = url.hostname.replace(/^www\./, '')
+    // Only the path: a slash at the end of a query value is part of the value.
+    url.pathname = url.pathname.replace(/\/$/, '')
+    return url.href
+  } catch {
+    return value
   }
-  return norm(a) === norm(b)
 }
+
+/** Two URLs count as the same page when only the hash, a trailing slash or a leading www differs. */
+export const sameUrl = (a: string, b: string): boolean => pageKey(a) === pageKey(b)
+
+/** A hash that names a page, such as #/inbox. sameUrl drops every hash, so this keeps two routes apart. */
+export const hashRoute = (url: string): string => /#[!/].*/.exec(url)?.[0] ?? ''
