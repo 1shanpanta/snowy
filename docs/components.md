@@ -26,6 +26,7 @@
 | `sign-in.ts` | Asks for the name and password of a site or a proxy that uses HTTP sign-in. Only the page on screen of the user asks. |
 | `local.ts` | Finds the repo and branch behind a localhost port, and stops that server on request. |
 | `downloads.ts`, `downloads-plan.ts` | Downloads, toast, agent folders, save media. |
+| `page-menu.ts` | The right-click menu of a page. |
 | `download-list.ts` | The list of downloads and its actions. |
 | `file-actions.ts` | Open File, Save Page As and View Source. No agent gets a source tab, and it is not saved, slept or reopened. |
 | `send.ts`, `inspect.ts` | Send a tab or a picked element to an agent. |

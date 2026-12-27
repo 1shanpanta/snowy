@@ -46,6 +46,7 @@ flowchart LR
 | **Link address** | Point at a link, or move to it with Tab, to see where it goes, at the bottom left of the page. |
 | **Developer tools** | Cmd+Option+I opens them beside the page. Cmd+Option+C inspects an element, and Cmd+Option+J opens the console. |
 | **Default browser** | snowy, Set as Default Browser. Links and HTML files from other apps then open in the space in front. Only the packaged app can do it. |
+| **Right-click** | Open or copy a link. Copy or search the selected text. Fix a spelling mistake. Copy or save an image. Elsewhere on a page: Back, Forward and Reload. |
 | **Print** | Cmd+P prints the page. To get a PDF, choose Save as PDF in the print window. |
 | **Site button** | The address field shows a lock, Not secure or Not trusted. Click it to change what you allowed the site, or to delete its cookies and data. |
 | **Open and save** | Cmd+O opens files in tabs. Cmd+S saves the page, or the PDF or image on screen. Option+Cmd+U shows the source in a new tab. |

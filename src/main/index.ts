@@ -49,6 +49,7 @@ import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
 import { exitPage, PageFullScreen } from './page-fullscreen'
+import { pageMenu } from './page-menu'
 import { inspectElement, openOwnTools, showConsole, toggleTools } from './page-tools'
 import { Palette } from './palette'
 import { FileActions } from './file-actions'
@@ -311,7 +312,6 @@ const downloads = new Downloads({
   downloadsDir,
   // A download in a tab the user took over is the user's.
   ownerOf: (wc) => ([...views].some(([id, view]) => view.webContents === wc && agentServer?.isTaken(id)) ? null : ownerOf(wc)),
-  window: () => win,
   onChange: () => emit(),
   openTab: (path) => openFileTab(path),
   notify,
@@ -846,6 +846,11 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     if (store.update(id, { audible })) emit()
   })
   downloads.watch(wc)
+  wc.on('context-menu', (_e, params) => {
+    if (wc !== frontPage()) return
+    const items = pageMenu(wc, params, downloads.mediaMenu(wc, params), openUrlTab, (text) => clipboard.writeText(text))
+    Menu.buildFromTemplate(items).popup({ window: win })
+  })
   siteInfo.watch(wc)
   signIn.watch(wc)
   pageLogs.watch(wc, () => agentServer?.activeClients(id) ?? [])

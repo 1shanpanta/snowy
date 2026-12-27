@@ -4,12 +4,8 @@ import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const menus = vi.hoisted(() => ({ clicks: [] as (() => void)[] }))
 const finder = vi.hoisted(() => [] as string[])
 vi.mock('electron', () => ({
-  Menu: {
-    buildFromTemplate: (items: { click: () => void }[]) => ({ popup: () => menus.clicks.push(items[0]!.click) })
-  },
   shell: { showItemInFolder: (path: string) => void finder.push(path) }
 }))
 
@@ -20,7 +16,6 @@ import { FakeDownload } from './fake-electron'
 let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'snowy-dl-'))
-  menus.clicks = []
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -36,7 +31,6 @@ function setup(owner: string | null) {
   const downloads = new Downloads({
     downloadsDir: () => dir,
     ownerOf: () => owner,
-    window: () => ({}) as never,
     onChange: () => changes.push(true),
     openTab: (path) => opened.push(path),
     notify: (text) => notices.push(text),
@@ -51,7 +45,9 @@ function setup(owner: string | null) {
   }
   const begin = (url: string, name: string, source: object = wc): string => start(url, name, source).path
   const rows = () => downloads.list.entries()
-  return { wc, begin, start, rows, downloads, asked, opened, notices, sent, changes }
+  /** Right-clicks an image, and returns the click on Save image. */
+  const rightClick = (url: string) => downloads.mediaMenu(wc as never, { mediaType: 'image', srcURL: url } as never)[0]!.click
+  return { wc, begin, start, rows, downloads, asked, opened, notices, sent, changes, rightClick }
 }
 
 it('holds the path picked in a save box, so no other download gets it', () => {
@@ -76,12 +72,11 @@ it('dismisses a toast by id and ignores a stale id', () => {
 })
 
 it('treats two quick saves of one image both as saves by the user', () => {
-  const { wc, begin } = setup('claude-code')
+  const { begin, rightClick } = setup('claude-code')
   const url = 'https://a.test/cat.png'
   // The server is slow, so the user saves again before the first answer arrives.
-  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
-  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
-  menus.clicks.forEach((click) => click())
+  const clicks = [rightClick(url), rightClick(url)]
+  clicks.forEach((click) => click())
   expect(relative(dir, begin(url, 'cat.png'))).toBe('cat.png')
   expect(relative(dir, begin(url, 'cat.png'))).toBe('cat (1).png')
   // Both saves started, so the next download of the address belongs to the agent again.
@@ -89,10 +84,9 @@ it('treats two quick saves of one image both as saves by the user', () => {
 })
 
 it("does not give a save that never started to another page's download", () => {
-  const { wc, begin } = setup('claude-code')
+  const { begin, rightClick } = setup('claude-code')
   const url = 'https://a.test/cat.png'
-  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
-  menus.clicks.forEach((click) => click())
+  rightClick(url)()
   expect(relative(dir, begin(url, 'cat.png', {}))).toBe(join('snowy', 'claude-code', 'cat.png'))
 })
 
@@ -147,10 +141,9 @@ it('forgets a save that never started once the page moves on', () => {
 })
 
 it('writes no name or password to the source file of a saved image', () => {
-  const { wc, start } = setup(null)
+  const { start, rightClick } = setup(null)
   const url = 'http://ada:fake-pass@a.test/cat.png'
-  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
-  menus.clicks.forEach((click) => click())
+  rightClick(url)()
   const item = start(url, 'cat.png')
   item.finish('completed')
   expect(readFileSync(`${item.path}.source.txt`, 'utf8')).toBe('http://a.test/cat.png')
@@ -323,10 +316,9 @@ it('sends a burst of downloads as few lists, and keeps at most 100 when they end
 })
 
 it('keeps the source file when a saved image is retried', () => {
-  const { wc, start, rows, downloads } = setup('bot')
+  const { start, rows, downloads, rightClick } = setup('bot')
   const url = 'https://a.test/cat.png'
-  wc.emit('context-menu', {}, { mediaType: 'image', srcURL: url })
-  menus.clicks.forEach((click) => click())
+  rightClick(url)()
   start(url, 'cat.png').finish('interrupted')
   downloads.list.run(rows()[0]!.id, 'retry')
   const again = start(url, 'cat.png', null)
