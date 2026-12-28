@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { Power, Smartphone } from 'lucide-react'
 import type { DeviceInfo, Platform } from '../shared/devices'
 import { getView, power, select, subscribeView } from './devices-state'
+import { onRowEnter } from './row'
 import './devices.css'
 
 const GROUPS: { platform: Platform; title: string }[] = [
@@ -14,7 +15,12 @@ const STATE_TEXT = { shutdown: 'Off', booting: 'Starting', booted: 'On' } as con
 function DeviceRow({ device, active }: { device: DeviceInfo; active: boolean }) {
   const on = device.state !== 'shutdown'
   return (
-    <div className={`device-row${active ? ' active' : ''}`} onClick={() => select(device.id)}>
+    <div
+      className={`device-row${active ? ' active' : ''}`}
+      tabIndex={0}
+      onClick={() => select(device.id)}
+      onKeyDown={onRowEnter(() => select(device.id))}
+    >
       <Smartphone size={14} />
       <span className="title">{device.name}</span>
       <span className={`device-state ${device.state}`}>{STATE_TEXT[device.state]}</span>

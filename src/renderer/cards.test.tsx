@@ -9,6 +9,28 @@ const rows = async (card: React.ReactNode) => findAll((await mount(card)).contai
 describe('approval cards', () => {
   const write = { kind: 'write', client: 'codex', what: 'Click "Send"', minutes: 10, guard: null, device: null, from: null, sensitive: null } as const
 
+  it('approves after a key is held, and not after a short press or a key that was already down', async () => {
+    vi.useFakeTimers()
+    const answer = vi.fn()
+    Object.assign(window, { snowyPrompt: { answer }, setTimeout: globalThis.setTimeout })
+    const { container, act } = await mount(<WriteCard data={{ ...write, sites: ['a.example'] }} />)
+    const hold = () => propsOf(findAll(container, (n) => n.nodeName === 'BUTTON' && n.textContent === 'Hold to allow')[0]!)
+    const press = (extra: object = {}) => act(() => hold().onKeyDown(event({ key: ' ', repeat: false, ...extra })))
+    await press()
+    expect(hold().className).toContain('held')
+    vi.advanceTimersByTime(599)
+    await act(() => hold().onKeyUp())
+    vi.advanceTimersByTime(1000)
+    await press({ repeat: true })
+    await press({ key: 'a' })
+    vi.advanceTimersByTime(1000)
+    expect([answer.mock.calls, hold().className]).toEqual([[], 'primary hold'])
+    await press({ key: 'Enter' })
+    vi.advanceTimersByTime(600)
+    expect(answer.mock.calls).toEqual([[true]])
+    vi.useRealTimers()
+  })
+
   it('shows a link with its long address last, and clipped', async () => {
     const link = `https://evil.example/?d=${'a'.repeat(600)}`
     const data = { ...write, what: link, sites: ['evil.example'], from: ['a.example', 'b.example', 'c.example', 'd.example'] }

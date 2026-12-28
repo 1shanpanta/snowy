@@ -11,18 +11,15 @@ export default function FindBar({ find }: { find: FindState }) {
     input.current?.select()
   }, [find.opened])
   return (
-    <div className="address find">
+    // Here and not on the field, so Escape also works after a click on an arrow.
+    <div className="address find" onKeyDown={(e) => !composing(e) && e.key === 'Escape' && window.snowy.closeFind()}>
       <input
         ref={input}
         aria-label="Find in page"
         placeholder="Find in page"
         spellCheck={false}
         onChange={(e) => window.snowy.find(e.target.value)}
-        onKeyDown={(e) => {
-          if (composing(e)) return
-          if (e.key === 'Escape') window.snowy.closeFind()
-          if (e.key === 'Enter') window.snowy.findStep(!e.shiftKey)
-        }}
+        onKeyDown={(e) => !composing(e) && e.key === 'Enter' && window.snowy.findStep(!e.shiftKey)}
       />
       <span className="find-count" role="status">
         {find.of === null ? '' : find.of === 0 ? 'No matches' : `${find.at} of ${find.of}`}

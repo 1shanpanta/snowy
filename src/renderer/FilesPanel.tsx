@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, File, FolderPlus, FolderSearch, Search, X } from 'lucide-react'
 import { LIST_LIMIT } from '../shared/files'
 import type { FileEntry } from '../shared/types'
+import { onRowEnter } from './row'
 import './files.css'
 
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/'))
@@ -146,12 +147,15 @@ function Branch(props: BranchProps) {
   const rows = entries.map((entry) => {
     const Chevron = open[entry.path] ? ChevronDown : ChevronRight
     const hint = hinted ? folderOf(entry.path) : undefined
+    const run = () => (entry.dir ? void toggle(entry.path) : window.snowy.openFile(entry.path))
     return (
       <div key={entry.path}>
         <div
           className="file"
           style={{ paddingLeft: 6 + depth * 12 }}
-          onClick={() => (entry.dir ? void toggle(entry.path) : window.snowy.openFile(entry.path))}
+          tabIndex={0}
+          onClick={run}
+          onKeyDown={onRowEnter(run)}
           draggable={!entry.dir}
           onDragStart={(e) => {
             // The page-level drag is replaced by a native file drag that main starts.

@@ -66,4 +66,8 @@ it('takes the keyboard when the row that had it goes, and leaves it anywhere els
   field.focus()
   await render(<DownloadsPanel list={[entry({})]} onClose={close} />)
   expect(document.activeElement).toBe(field)
+  // Only bytes arrived, so nothing took the keyboard from the text the user reads.
+  document.body.focus()
+  await render(<DownloadsPanel list={[entry({ received: 13_000_000 })]} onClose={close} />)
+  expect(document.activeElement).toBe(document.body)
 })

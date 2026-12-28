@@ -3,7 +3,7 @@ import {
   type LoadURLOptions, type NavigationEntry, type PostBody, type Rectangle, type Session, type Size, type WebContents, type WebPreferences
 } from 'electron'
 import { randomInt } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -602,10 +602,10 @@ const covered = (): boolean => homeOpen || devicesOpen
 const frontPage = (): WebContents | undefined =>
   covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
 
-/** True while an agent that has this tab of the user runs a step. */
+/** True while an agent that can use this tab runs a step. One that waits for the user moves nothing. */
 function agentWorksIn(id: string): boolean {
-  const busy = new Set(agentServer?.agents().filter((agent) => agent.step).map((agent) => agent.client))
-  return agentServer?.sharedWith(id).some((client) => busy.has(client)) ?? false
+  const busy = new Set(agentServer?.agents().filter((agent) => agent.step && !agent.waiting).map((agent) => agent.client))
+  return agentServer?.activeClients(id).some((client) => busy.has(client)) ?? false
 }
 
 const hostOf = (address: string): string => (URL.canParse(address) ? new URL(address).host : '')
@@ -973,10 +973,13 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     const closes = closing.settle(id)
     if (store.get(id)?.owner !== null) return event.preventDefault()
     const host = hostOf(wc.getURL())
-    // Nothing an agent does may open a window, so its step leaves the page where it is.
-    if (!closes && agentWorksIn(id)) return notify(`${host || 'A page'} has unsaved changes, so it stayed open`)
-    // The user must see the page that the question is about.
     const behind = covered() || store.activeId !== id
+    // Only a close takes the user to its page. A page that moves by itself, or an agent that moves it, must
+    // not take the screen or open a window, so the page stays.
+    if (!closes && (behind || !win.isFocused() || agentWorksIn(id))) {
+      return notify(`${host || 'A page'} has unsaved changes, so it did not move on`)
+    }
+    // The user must see the page that the question is about.
     const front = { id: store.activeId, home: homeOpen, devices: devicesOpen }
     if (behind) showTab(store.get(id))
     const response = dialog.showMessageBoxSync(win, {
@@ -1486,7 +1489,7 @@ async function loadRoots(): Promise<void> {
   fileRoots = await Promise.all(wanted.map((path) => realpath(path).catch(() => path)))
 }
 
-const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
+const saveRoots = () => writeFileAtomic(rootsFile(), JSON.stringify(fileRoots))
 
 /** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front, unless all stay `behind`. */
 function openMention(mention: Mention, behind: boolean): void {
@@ -2651,7 +2654,7 @@ function askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | 
 
 async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
-  const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
+  const saveGrants = () => writeFileAtomic(grantsFile(), JSON.stringify(grants.list()))
   const stopsFile = join(app.getPath('userData'), 'stops.json')
   const stops = loadStops(stopsFile)
   // Before the server starts, so the window shows the stop even when the server cannot start.
@@ -2663,7 +2666,7 @@ async function startAgent(): Promise<void> {
       grants,
       saveGrants,
       stops,
-      saveStops: (next) => writeFileSync(stopsFile, JSON.stringify(next), { mode: 0o600 }),
+      saveStops: (next) => writeFileAtomic(stopsFile, JSON.stringify(next)),
       confirmConnect,
       confirmWrite,
       askSecret,

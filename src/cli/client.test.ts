@@ -157,6 +157,20 @@ it.each([[['--profile', 'work']], [['--profiles']], [['--profiles=']]])(
   30_000
 )
 
+it.each([[['connect', 'my', 'agent']], [['revoke', 'a', 'b']], [['click', '5']]])(
+  'sends nothing and exits with 2 for %j',
+  async (words) => {
+    const { code } = await runCli(words)
+    expect([code, opened]).toEqual([2, 0])
+  },
+  30_000
+)
+
+it('lists the keys of each tool, and marks those it can leave out', async () => {
+  const { out } = await runCli(['tools'])
+  expect(out.split('\n').find((line) => line.startsWith('type '))).toMatch(/\(tabId, ref, text, submit\?.*\)$/)
+}, 30_000)
+
 it('takes a flag written with an equals sign', async () => {
   await runCli(['list_tabs', '--session=joined'])
   expect(sessions).toEqual(['joined'])

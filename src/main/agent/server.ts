@@ -464,7 +464,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       stillGranted()
       if (!isTool(request.tool)) return fail(`Unknown tool. Known tools: ${Object.keys(TOOLS).join(', ')}`)
       const args = z.object(TOOLS[request.tool].input).strict().safeParse(request.args ?? {})
-      if (!args.success) return fail(`Bad arguments: ${args.error.issues.map((i) => i.message).join('; ')}`)
+      if (!args.success) return fail(`Bad arguments: ${args.error.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; ')}`)
       const actionId = randomUUID()
       const state = stateFor(current.client)
       const session = useSession(state, current.id)

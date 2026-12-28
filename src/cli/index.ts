@@ -3,10 +3,11 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { z } from 'zod'
 import { parseToolArgs } from '../shared/args'
 import { splitImage } from '../shared/image'
 import { clientKeyPath, CWD_MAX } from '../shared/socket'
-import { isTool, TOOLS } from '../shared/tools'
+import { isTool, toolDef, TOOLS, type ToolName } from '../shared/tools'
 import { runMcp } from '../mcp'
 import { requestOnce, SnowyClient } from './client'
 
@@ -51,6 +52,20 @@ function refuseFlags(words: string[]): void {
   if (flag) throw new UsageError(`Unknown flag ${flag}. Run: snowy help`)
 }
 
+/** The keys a tool takes, such as `(tabId, url, wait?)`. */
+function keysOf(name: string): string {
+  const keys = Object.entries(toolDef(name as ToolName).input).map(([key, field]) => (z.safeParse(field, undefined).success ? `${key}?` : key))
+  return keys.length > 0 ? ` (${keys.join(', ')})` : ''
+}
+
+function readArgs(tool: ToolName, words: string[]): Record<string, unknown> {
+  try {
+    return parseToolArgs(tool, words)
+  } catch (error) {
+    throw new UsageError((error as Error).message)
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const words = [...argv]
   const command = words.shift()
@@ -64,13 +79,14 @@ async function main(argv: string[]): Promise<number> {
   refuseFlags(words)
 
   if (command === 'tools') {
-    for (const [name, def] of Object.entries(TOOLS)) console.log(`${name.padEnd(18)}${def.description}`)
+    for (const [name, def] of Object.entries(TOOLS)) console.log(`${name.padEnd(18)}${def.description}${keysOf(name)}`)
     return 0
   }
 
   if (command === 'connect') {
-    const name = words[0]
-    if (!name) {
+    const [name, ...more] = words
+    // A name with a space would else ask for access as its first word.
+    if (!name || more.length > 0) {
       console.error('Usage: snowy connect <client> [--profiles work,personal]')
       return 2
     }
@@ -95,8 +111,8 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (command === 'revoke') {
-    const name = words[0]
-    if (!name) {
+    const [name, ...more] = words
+    if (!name || more.length > 0) {
       console.error('Usage: snowy revoke <client>')
       return 2
     }
@@ -125,9 +141,10 @@ async function main(argv: string[]): Promise<number> {
   }
   // The ids an agent puts in its shell. Both are set when one agent started the other.
   const agentIds = [process.env['CLAUDE_CODE_SESSION_ID'], process.env['CODEX_THREAD_ID']].filter(Boolean).join('.')
+  const args = readArgs(command, words)
   const snowy = new SnowyClient(client, session ?? (agentIds || undefined))
   try {
-    const response = await snowy.call(command, parseToolArgs(command, words))
+    const response = await snowy.call(command, args)
     if (!response.ok) {
       console.log(JSON.stringify({ error: response.error }, null, 2))
       return 1

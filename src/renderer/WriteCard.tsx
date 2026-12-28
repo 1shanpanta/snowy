@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { MousePointerClick } from 'lucide-react'
 import { clip } from '../shared/clip'
 import type { PromptData } from '../shared/types'
@@ -15,19 +15,28 @@ const siteList = (sites: string[]) =>
 /** Press and hold, so a stray click cannot approve. Letting go early cancels. */
 function HoldButton({ onDone }: { onDone: () => void }) {
   const timer = useRef<number | undefined>(undefined)
+  const [held, setHeld] = useState(false)
   const start = () => {
     clearTimeout(timer.current)
     timer.current = window.setTimeout(onDone, HOLD_MS)
+    setHeld(true)
   }
-  const stop = () => clearTimeout(timer.current)
+  const stop = () => {
+    clearTimeout(timer.current)
+    setHeld(false)
+  }
   return (
     <button
-      className="primary hold"
+      className={`primary hold${held ? ' held' : ''}`}
       style={{ '--hold': `${HOLD_MS}ms` } as React.CSSProperties}
       onPointerDown={start}
       onPointerUp={stop}
       onPointerLeave={stop}
       onPointerCancel={stop}
+      // A key that was down before the button got the keyboard only repeats, so it approves nothing.
+      onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && !e.repeat && start()}
+      onKeyUp={stop}
+      onBlur={stop}
     >
       <span>Hold to allow</span>
     </button>

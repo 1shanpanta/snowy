@@ -94,7 +94,8 @@ describe('what one call leaves', () => {
 
   it('is not made for hello, connect, bad arguments or an unknown tool', async () => {
     const live = await rig.agent()
-    await live.send('click', { tabId: 'tab' })
+    // The answer names the argument that is wrong.
+    expect(await live.send('click', { tabId: 'tab' })).toMatchObject({ error: expect.stringMatching(/^Bad arguments: ref: /) })
     await live.send('nothing')
     expect(log()).toEqual([])
   })

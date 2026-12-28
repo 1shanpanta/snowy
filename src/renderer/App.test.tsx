@@ -116,15 +116,16 @@ describe('address bar', () => {
   })
 
   it.each(['home', 'devices'])('is empty over the hidden tab while %s is open, and opens a new tab', async (cover) => {
-    const page = await openApp(appState({ [cover]: true }))
-    const reload = () => findAll(page.container, (n) => n.getAttribute('aria-label') === 'Reload')[0]!
-    expect([propsOf(addressInput(page.container)).value, propsOf(reload()).disabled]).toEqual(['', true])
+    const history = { back: true, forward: true }
+    const page = await openApp(appState({ [cover]: true, history }))
+    const off = () => ['Back', 'Forward', 'Reload'].map((name) => propsOf(findAll(page.container, (n) => n.getAttribute('aria-label') === name)[0]!).disabled)
+    expect([propsOf(addressInput(page.container)).value, ...off()]).toEqual(['', true, true, true])
     await page.act(() => propsOf(addressInput(page.container)).onChange(type('example.org')))
     await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
     expect(open).toHaveBeenCalledWith('example.org', 'personal', 'personal-main', false)
     expect(navigate).not.toHaveBeenCalled()
-    await page.act(() => publish(appState({})))
-    expect([propsOf(addressInput(page.container)).value, propsOf(reload()).disabled]).toEqual(['https://example.com/', false])
+    await page.act(() => publish(appState({ history })))
+    expect([propsOf(addressInput(page.container)).value, ...off()]).toEqual(['https://example.com/', false, false, false])
   })
 })
 
@@ -637,7 +638,8 @@ describe('find bar', () => {
     const key = (key: string, shiftKey = false) => page.act(() => propsOf(addressInput(page.container)).onKeyDown(event({ key, shiftKey })))
     await key('Enter')
     await key('Enter', true)
-    await key('Escape')
+    // On the bar and not on the field, so it also comes from the arrows.
+    await page.act(() => propsOf(addressForm(page.container)).onKeyDown(event({ key: 'Escape' })))
     expect(findStep.mock.calls).toEqual([[true], [false]])
     expect(closeFind).toHaveBeenCalledOnce()
     await page.act(() => publish(appState({ find: { at: 0, of: 0, opened: 1 } })))

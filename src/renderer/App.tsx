@@ -43,6 +43,7 @@ import HistoryButton from './HistoryButton'
 import HistoryPanel from './HistoryPanel'
 import Home, { type Drafts } from './Home'
 import { composing } from './ime'
+import { onRowEnter } from './row'
 import { InspectBar, InspectButton } from './Inspect'
 import LookPanel from './LookPanel'
 import PinnedTab, { Favicon } from './PinnedTab'
@@ -372,10 +373,7 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
       title={tab.title || tab.url}
       tabIndex={0}
       onClick={() => window.snowy.activate(tab.id)}
-      // Not from the buttons in the row, which have their own Enter.
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && e.target === e.currentTarget) window.snowy.activate(tab.id)
-      }}
+      onKeyDown={onRowEnter(() => window.snowy.activate(tab.id))}
       onContextMenu={() => window.snowy.tabMenu(tab.id)}
       onAuxClick={(e) => {
         if (e.button === 1) window.snowy.close(tab.id)
@@ -538,8 +536,8 @@ function Toolbar({ state, tab, profileId }: { state: AppState; tab: Tab | undefi
           {state.questions.length > 0 && <span className="badge">{state.questions.length}</span>}
         </button>
       )}
-      <HistoryButton back tabId={active?.id} disabled={!state.history.back} />
-      <HistoryButton back={false} tabId={active?.id} disabled={!state.history.forward} />
+      <HistoryButton back tabId={active?.id} disabled={!active || !state.history.back} />
+      <HistoryButton back={false} tabId={active?.id} disabled={!active || !state.history.forward} />
       <button
         className="icon"
         aria-label={active?.loading ? 'Stop' : 'Reload'}

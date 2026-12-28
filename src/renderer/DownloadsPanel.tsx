@@ -91,10 +91,11 @@ function Row({ entry }: { entry: DownloadEntry }) {
 export default function DownloadsPanel({ list, onClose }: { list: DownloadEntry[]; onClose(): void }) {
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => panel.current?.focus(), [])
-  // A row that goes takes the keyboard with it, and Escape must still work.
+  // A button that goes takes the keyboard with it, and Escape must still work. Bytes that arrive move no button.
+  const buttons = list.map(({ id, state, waiting, canRetry }) => [id, state, waiting, canRetry].join()).join()
   useEffect(() => {
     if (document.hasFocus() && document.activeElement === document.body) panel.current?.focus()
-  }, [list])
+  }, [buttons])
   return (
     <div
       className="panel downloads"

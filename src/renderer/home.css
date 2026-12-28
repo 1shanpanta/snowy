@@ -149,4 +149,4 @@
 .error-page .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .error-page .choices button + button { background: var(--soft); color: var(--text); }
 .error-page .choices button + button:hover { background: color-mix(in srgb, var(--ice) 28%, transparent); }
-.error-page .code { margin-top: 28px; font-size: 12px; opacity: 0.7; }
+.error-page .code { margin-top: 28px; font-size: 12px; }

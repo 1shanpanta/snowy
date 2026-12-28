@@ -127,7 +127,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .tab .where { flex: 0 1 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 12px; }
 .tab .close { opacity: 0; width: 22px; height: 22px; }
 .tab:hover .close, .tab .close:focus-visible, .tab:focus-visible .close { opacity: 1; }
-.tab:focus-visible { outline: 2px solid var(--ice); outline-offset: -2px; }
+:is(.tab, .file, .device-row):focus-visible { outline: 2px solid var(--ice); outline-offset: -2px; }
 .tab .sound { width: 22px; height: 22px; color: var(--ice); }
 
 /* The pinned row: five to a line, lined up with the tab rows under it. */

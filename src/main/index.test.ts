@@ -2708,34 +2708,47 @@ describe('closing a tab with unsaved work', () => {
     expect(state().closedCount['personal']).toBe(closed)
   })
 
-  it.each([
-    ['Stay', STAY, 'a', false],
-    ['Leave', LEAVE, 'b', true]
-  ])('shows a tab behind that leaves by itself, and after %s the right tab is in front', async (_name, response, front, left) => {
-    await open()
-    let shown: string | null = null
-    fake.response = response
-    const boxes = fake.boxes
-    const push = boxes.push.bind(boxes)
-    boxes.push = (box) => ((shown = state().activeTabId), push(box))
+  /** The page moves to another address. True when it may go. */
+  const moves = (url: string): boolean => {
     const preventDefault = vi.fn()
-    page(A).emit('will-prevent-unload', { preventDefault })
-    expect([boxes[0].message, shown, state().activeTabId, preventDefault.mock.calls.length > 0]).toEqual(['Leave a.com?', 'a', front, left])
+    page(url).emit('will-prevent-unload', { preventDefault })
+    return preventDefault.mock.calls.length > 0
+  }
+
+  it.each<[string, string, () => void]>([
+    ['is behind another tab', A, () => undefined],
+    ['is behind Home', B, () => ipc('home', true)],
+    ['is in front while the user is in another app', B, () => (main().isFocused = () => false)],
+    ['is moved by an agent', B, () => {
+      server.shared.set('b', ['bot'])
+      server.agents = [agent({ step: 'navigate' })]
+    }]
+  ])('keeps a page that %s, with a notice and no box, and the user stays where they are', async (_name, url, set) => {
+    await open()
+    set()
+    fake.response = LEAVE
+    const { activeTabId, home } = state()
+    expect(moves(url)).toBe(false)
+    expect(fake.boxes).toEqual([])
+    expect(notices().at(-1)[1]).toBe(`${new URL(url).host} has unsaved changes, so it did not move on`)
+    expect(state()).toMatchObject({ activeTabId, home })
+    // A close by the user still asks.
+    page(url).unsaved = true
+    ipc('close', url === A ? 'a' : 'b')
+    expect(fake.boxes).toHaveLength(1)
   })
 
-  it('opens no box when an agent moves a shared page with unsaved work, and says that the page stayed', async () => {
+  it.each<[string, object, () => void]>([
+    ['the user took the tab over', { step: 'waiting on you: help' }, () => server.taken.add('b')],
+    ['the agent waits for an answer', { step: 'waiting on you: question', waiting: 'question' }, () => undefined]
+  ])('lets the user leave a shared page while %s', async (_name, work, set) => {
     await open()
     server.shared.set('b', ['bot'])
-    server.agents = [agent({ step: 'navigate' })]
-    const preventDefault = vi.fn()
-    page(B).emit('will-prevent-unload', { preventDefault })
-    expect([fake.boxes, preventDefault.mock.calls]).toEqual([[], []])
-    expect(notices().at(-1)[1]).toBe('b.com has unsaved changes, so it stayed open')
-    // A close by the user still asks.
-    page(B).unsaved = true
-    fake.response = STAY
-    closeKey()
-    expect(fake.boxes).toHaveLength(1)
+    server.agents = [agent(work)]
+    set()
+    fake.response = LEAVE
+    expect(moves(B)).toBe(true)
+    expect(fake.boxes).toMatchObject([{ message: 'Leave b.com?' }])
   })
 
   it('brings a tab behind to the front before it asks', async () => {
