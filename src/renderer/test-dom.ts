@@ -119,6 +119,7 @@ function makeDocument(): Any {
   doc.createElementNS = (_ns: string, tag: string) => own(new FakeElement(tag))
   doc.createTextNode = (text: string) => own(Object.assign(new FakeNode(3, '#text'), { nodeValue: text }))
   doc.querySelector = () => null
+  doc.hasFocus = () => true
   doc.documentElement = doc.appendChild(doc.createElement('html'))
   doc.head = doc.documentElement.appendChild(doc.createElement('head'))
   doc.body = doc.documentElement.appendChild(doc.createElement('body'))

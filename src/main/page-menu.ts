@@ -1,5 +1,5 @@
 import type { ContextMenuParams, MenuItemConstructorOptions, WebContents } from 'electron'
-import { canLoadAgain, SEARCH } from '../shared/url'
+import { canLoadAgain, searchUrl } from '../shared/url'
 import { plain } from './plain'
 
 const SHOWN = 30
@@ -43,7 +43,7 @@ export function pageMenu(
         { label: 'Paste', enabled: editFlags.canPaste, click: () => wc.paste() }
       ]
     : selected
-      ? [copy, { label: `Search for "${shorten(selected)}"`, click: () => openTab(SEARCH + encodeURIComponent(selected)) }]
+      ? [copy, { label: `Search for "${shorten(selected)}"`, click: () => openTab(searchUrl(selected)) }]
       : []
 
   const groups: Item[][] = [link, media, spelling, text].filter((group) => group.length > 0)

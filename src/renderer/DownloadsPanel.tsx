@@ -91,8 +91,21 @@ function Row({ entry }: { entry: DownloadEntry }) {
 export default function DownloadsPanel({ list, onClose }: { list: DownloadEntry[]; onClose(): void }) {
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => panel.current?.focus(), [])
+  // A row that goes takes the keyboard with it, and Escape must still work.
+  useEffect(() => {
+    if (document.hasFocus() && document.activeElement === document.body) panel.current?.focus()
+  }, [list])
   return (
-    <div className="panel downloads" ref={panel} tabIndex={-1} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    <div
+      className="panel downloads"
+      ref={panel}
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        onClose()
+        window.snowy.focusPage()
+      }}
+    >
       <div className="downloads-head">
         <h2>Downloads</h2>
         {list.some((entry) => entry.state !== 'running' && entry.state !== 'paused') && (

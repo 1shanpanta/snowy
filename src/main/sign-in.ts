@@ -76,12 +76,13 @@ export function guardSignIn(deps: SignInDeps) {
     // A tab that an agent opened stays its own after the agent is gone, until the user takes it.
     if (tab.owner !== null && !deps.taken(tab.id)) return null
     const server = auth.isProxy ? `proxy ${auth.host}:${auth.port}` : url.origin
-    const key = `${tab.profileId} ${server} ${auth.realm}`
+    const key = `${server} ${auth.realm}`
     // One question at a time. A request for the same place waits for its answer.
     if (open) return open.key === key && open.wc === wc ? open.answer : null
-    const tries = page.tries.get(key) ?? 0
-    if (!details.firstAuthAttempt && tries >= MAX_TRIES) page.refused.add(key)
-    if (page.refused.has(key)) return null
+    // By server: it picks the realm, so a new realm each time would bring the card back after every Cancel.
+    const tries = page.tries.get(server) ?? 0
+    if (!details.firstAuthAttempt && tries >= MAX_TRIES) page.refused.add(server)
+    if (page.refused.has(server)) return null
 
     const gone = new AbortController()
     const window = deps.window()
@@ -99,9 +100,9 @@ export function guardSignIn(deps: SignInDeps) {
       gone.signal
     )
       .then((found) => {
-        if (found) page.tries.set(key, tries + 1)
+        if (found) page.tries.set(server, tries + 1)
         // A question that snowy took away is not a no of the user.
-        else if (!gone.signal.aborted) page.refused.add(key)
+        else if (!gone.signal.aborted) page.refused.add(server)
         return found
       })
       .finally(() => {

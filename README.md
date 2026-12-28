@@ -41,7 +41,7 @@ flowchart LR
 | **History** | Cmd+Y lists the visited pages of the space by day, with a search. Remove one page, or clear the last hour, today or all of this space. Go, Clear History removes the visited pages of all spaces. |
 | **Find in page** | Cmd+F searches the page. Enter or Cmd+G goes to the next match, and Shift goes back. |
 | **Loading and history** | A tab shows a spinner while its page loads. Stop it with the X button or Cmd+. Right-click or hold Back or Forward to see the pages on that side. |
-| **Full screen** | The full screen button of a video fills the screen with the video alone. Esc goes back. |
+| **Full screen** | The full screen button of a video fills the screen with the video alone. A line names the site for a moment. Esc goes back. |
 | **Zoom** | Cmd+Plus and Cmd+- zoom a page from 25% to 500%, and each site keeps its level. Away from 100%, the address field shows the level. Click it or press Cmd+0 for the actual size. |
 | **Link address** | Point at a link, or move to it with Tab, to see where it goes, at the bottom left of the page. |
 | **Developer tools** | Cmd+Option+I opens them beside the page. Cmd+Option+C inspects an element, and Cmd+Option+J opens the console. |

@@ -2135,6 +2135,7 @@ describe('the site in the address field', () => {
     ])
     expect(page.session.cleared).toEqual([expect.objectContaining({ origin: 'https://shop.a.co.uk' })])
     expect(page.session.cleared[0].storages).not.toContain('cookies')
+    expect(page.session.signInsForgotten).toBe(1)
     expect(loads.mock.calls).toEqual([['https://shop.a.co.uk/']])
   })
 
@@ -2403,8 +2404,10 @@ describe('an HTTP sign-in', () => {
     await cancel()
     expect(asked.calls).toEqual([[]])
     const again = login(page, 'http://a.test/favicon.ico')
+    // The server names the realm, so a new name must not bring the card back.
+    const renamed = login(page, SITE, { auth: { realm: 'Other' } })
     await settle()
-    expect([again.calls, cards()]).toEqual([[[]], []])
+    expect([again.calls, renamed.calls, cards()]).toEqual([[[]], [[]], []])
     navigate(page, SITE)
     login(page)
     await settle()
@@ -2700,9 +2703,39 @@ describe('closing a tab with unsaved work', () => {
     await open(B)
     fake.response = response
     closeKey()
-    expect(fake.boxes).toMatchObject([{ message: 'Leave this site?' }])
+    expect(fake.boxes).toMatchObject([{ message: 'Leave b.com?' }])
     expect(tabIds()).toEqual(tabs)
     expect(state().closedCount['personal']).toBe(closed)
+  })
+
+  it.each([
+    ['Stay', STAY, 'a', false],
+    ['Leave', LEAVE, 'b', true]
+  ])('shows a tab behind that leaves by itself, and after %s the right tab is in front', async (_name, response, front, left) => {
+    await open()
+    let shown: string | null = null
+    fake.response = response
+    const boxes = fake.boxes
+    const push = boxes.push.bind(boxes)
+    boxes.push = (box) => ((shown = state().activeTabId), push(box))
+    const preventDefault = vi.fn()
+    page(A).emit('will-prevent-unload', { preventDefault })
+    expect([boxes[0].message, shown, state().activeTabId, preventDefault.mock.calls.length > 0]).toEqual(['Leave a.com?', 'a', front, left])
+  })
+
+  it('opens no box when an agent moves a shared page with unsaved work, and says that the page stayed', async () => {
+    await open()
+    server.shared.set('b', ['bot'])
+    server.agents = [agent({ step: 'navigate' })]
+    const preventDefault = vi.fn()
+    page(B).emit('will-prevent-unload', { preventDefault })
+    expect([fake.boxes, preventDefault.mock.calls]).toEqual([[], []])
+    expect(notices().at(-1)[1]).toBe('b.com has unsaved changes, so it stayed open')
+    // A close by the user still asks.
+    page(B).unsaved = true
+    fake.response = STAY
+    closeKey()
+    expect(fake.boxes).toHaveLength(1)
   })
 
   it('brings a tab behind to the front before it asks', async () => {
@@ -3655,6 +3688,38 @@ describe('tab and address shortcuts', () => {
     const shown = fake.menus.length
     rightClick(A)
     expect(fake.menus).toHaveLength(shown)
+  })
+
+  it('opens a link to a part of the same page in a new tab, not in the tab it is on', async () => {
+    await openTabs()
+    ipc('activate', 'a')
+    const before = state().tabs.length
+    viewOn(A).webContents.emit('context-menu', {}, { linkURL: `${A}#install`, selectionText: '', editFlags: {} })
+    fake.menus.at(-1).find((item: any) => item.label === 'Open link in new tab').click()
+    expect(state().tabs).toHaveLength(before + 1)
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(`${A}#install`)
+  })
+
+  it('Cmd+W closes nothing that Home or Devices hides', async () => {
+    await openTabs()
+    ipc('activate', 'a')
+    const before = state().tabs
+    for (const cover of ['home', 'devices-open']) {
+      ipc(cover, true)
+      menuItem('File', 'Close Tab').click()
+      expect(state().tabs).toEqual(before)
+      ipc(cover, false)
+    }
+    menuItem('File', 'Close Tab').click()
+    expect(state().tabs).toHaveLength(before.length - 1)
+  })
+
+  it('says when it does not open a typed address', async () => {
+    await openTabs()
+    ipc('navigate', 'a', 'ftp://a.com')
+    ipc('open', 'ftp://a.com', 'personal', 'personal-main', false)
+    ipc('navigate', 'a', '  ')
+    expect(notices().map(([, text]: [string, string]) => text)).toEqual(Array(2).fill('snowy cannot open this address'))
   })
 })
 
@@ -5105,7 +5170,7 @@ describe('the menu of a tab', () => {
     await withDrafts(2, 1)
     fake.response = 1
     await pick('t1', 'Close')
-    expect(fake.boxes).toMatchObject([{ message: 'Leave this site?' }])
+    expect(fake.boxes).toMatchObject([{ message: `Leave ${new URL(at(1)).host}?` }])
     expect(urls()).toEqual([at(0), at(1)])
   })
 
@@ -5169,6 +5234,41 @@ describe('a page in full screen', () => {
     expect(view.bounds).toEqual(tile)
     expect(view.radius).toBe(12)
     expect(main().isFullScreen()).toBe(false)
+  })
+
+  describe('the line that names the site', () => {
+    // The link box and this line load the same file.
+    const line = () => fake.windows.find((win) => win.file.endsWith('link-status.html'))
+
+    it('shows once the window fills the screen, without the keyboard, and goes after 4 seconds', async () => {
+      const view = await watching()
+      view.webContents.emit('enter-html-full-screen')
+      expect(line()).toBeUndefined()
+      await settle()
+      expect(line().webContents.sent.at(-1)[1]).toMatchObject({ site: 'a.com', rest: ' is full screen. Hold Esc to leave.', notice: true })
+      expect([line().isVisible(), line().options.focusable, line().bounds]).toEqual([true, false, { x: 380, y: 24, width: 520, height: 40 }])
+      vi.advanceTimersByTime(4000)
+      expect(line().isVisible()).toBe(false)
+      main().emit('focus')
+      expect(line().isVisible()).toBe(false)
+    })
+
+    it('goes at once when the page leaves', async () => {
+      const view = await full()
+      view.webContents.emit('leave-html-full-screen')
+      expect(line().isVisible()).toBe(false)
+    })
+
+    it('waits for the user to come back when another app is in front', async () => {
+      const view = await watching()
+      view.webContents.emit('enter-html-full-screen')
+      main().isFocused = () => false
+      await settle()
+      expect(line()).toBeUndefined()
+      main().isFocused = () => true
+      main().emit('focus')
+      expect(line().isVisible()).toBe(true)
+    })
   })
 
   it('leaves the sidebar hidden when it was hidden before', async () => {

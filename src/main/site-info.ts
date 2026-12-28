@@ -159,13 +159,15 @@ export class SiteInfo {
       const shared = new Set((await cookiesOf(session, hostname)).flatMap(({ domain = '' }) => (domain.startsWith('.') && domain !== `.${hostname}` ? [domain.slice(1)] : [])))
       const wider = shared.size ? ` Some cookies belong to all of ${[...shared].join(' and ')}, so you can be signed out of other addresses there.` : ''
       const ports = port ? ` Cookies do not keep ports apart, so this removes them for every port of ${host}.` : ''
-      const detail = `This removes the cookies that ${host} receives and the data it saved, in the space "${this.deps.spaceName(profileId)}" only.${ports}${wider}`
+      const detail = `This removes the cookies that ${host} receives and the data it saved, in the space "${this.deps.spaceName(profileId)}" only.${ports}${wider} Sites in this space that asked for a name and password in a snowy card ask again.`
       if (!(await this.deps.confirmDelete(`Delete cookies and data of ${host}?`, detail))) return
       // Cookies are left out: Chromium does not limit them to the origin here.
       await session.clearStorageData({ origin, storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'serviceworkers', 'cachestorage'] })
       // Through this host, so a cookie of the same name that only a parent host receives stays.
       for (const { name, path } of await cookiesOf(session, hostname)) await session.cookies.remove(`https://${hostname}${path}`, name)
       await session.cookies.flushStore()
+      // Chromium can only forget the HTTP sign-ins of a whole session.
+      await session.clearAuthCache()
       // Every open page of the site, so none writes its data back from memory.
       this.reloadSite(session, siteOf(address))
     } catch (error) {

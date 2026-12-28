@@ -20,6 +20,8 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: transparent;
   border-radius: 0 8px 0 12px;
 }
 .status.right { left: auto; right: 0; border-radius: 8px 0 12px 0; }
+.status.notice { left: 50%; translate: -50%; height: 40px; padding: 0 18px; border-radius: 12px; font-size: 14px; }
+.notice .site { font-weight: 600; }
 .status[hidden] { display: none; }
 /* Left to right whatever the letters are, so no part of an address changes place. */
 .text { min-width: 0; overflow: hidden; direction: ltr; unicode-bidi: bidi-override; }

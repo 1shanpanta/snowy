@@ -13,6 +13,7 @@ function draw(): void {
   if (!data) return
   for (const [name, value] of Object.entries(colorVars(data.colors))) status.style.setProperty(name, String(value))
   status.classList.toggle('right', data.right)
+  status.classList.toggle('notice', !!data.notice)
   status.hidden = false
   const put = (start: string, end: string): void => {
     site!.textContent = start

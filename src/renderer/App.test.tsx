@@ -24,6 +24,7 @@ const siteMenu = vi.fn()
 const setDevices = vi.fn()
 const download = vi.fn()
 const clearDownloads = vi.fn()
+const downloads = vi.fn<() => Promise<DownloadEntry[]>>(async () => [])
 let showDownloads: () => void
 let publishDownloads: (list: DownloadEntry[]) => void
 const resetZoom = vi.fn()
@@ -39,7 +40,7 @@ async function openApp(state: AppState) {
       commandState: async () => ({ kind: 'ready' }), setSidebar, resumeAgents, focusPage, findStep, closeFind, moveTab, close, resetZoom,
       open, activate, suggest, showSuggestions, hideSuggestions, siteMenu,
       onSuggestion: (cb: typeof fromList) => ((fromList = cb), () => undefined),
-      setDevices, download, clearDownloads, downloads: async () => [],
+      setDevices, download, clearDownloads, downloads,
       onDownloads: (cb: typeof publishDownloads) => ((publishDownloads = cb), () => undefined),
       onShowDownloads: (cb: typeof showDownloads) => ((showDownloads = cb), () => undefined)
     },
@@ -113,6 +114,37 @@ describe('address bar', () => {
     await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
     expect(navigate).toHaveBeenCalledWith('t1', url)
   })
+
+  it.each(['home', 'devices'])('is empty over the hidden tab while %s is open, and opens a new tab', async (cover) => {
+    const page = await openApp(appState({ [cover]: true }))
+    const reload = () => findAll(page.container, (n) => n.getAttribute('aria-label') === 'Reload')[0]!
+    expect([propsOf(addressInput(page.container)).value, propsOf(reload()).disabled]).toEqual(['', true])
+    await page.act(() => propsOf(addressInput(page.container)).onChange(type('example.org')))
+    await page.act(() => propsOf(addressForm(page.container)).onSubmit(event()))
+    expect(open).toHaveBeenCalledWith('example.org', 'personal', 'personal-main', false)
+    expect(navigate).not.toHaveBeenCalled()
+    await page.act(() => publish(appState({})))
+    expect([propsOf(addressInput(page.container)).value, propsOf(reload()).disabled]).toEqual(['https://example.com/', false])
+  })
+})
+
+it('switches to a tab with Enter on its row, and not with Enter on a button in the row', async () => {
+  const page = await openApp(appState({}))
+  const row = byClass(page.container, 'tab')[0]!
+  const press = (target: FakeNode) => page.act(() => propsOf(row).onKeyDown(event({ key: 'Enter', target, currentTarget: row })))
+  await press(byClass(row, 'close')[0]!)
+  expect(activate).not.toHaveBeenCalled()
+  await press(row)
+  expect(activate).toHaveBeenCalledWith('t1')
+})
+
+it('keeps a list of downloads that came before the first answer', async () => {
+  let first!: (list: DownloadEntry[]) => void
+  downloads.mockReturnValueOnce(new Promise((done) => (first = done)))
+  const page = await openApp(appState({}))
+  await page.act(() => publishDownloads([{ id: 1, name: 'a.zip', state: 'running', received: 1, total: 4, by: null, canRetry: false }]))
+  await page.act(() => first([]))
+  expect(byClass(page.container, 'downloads-button')).toHaveLength(1)
 })
 
 describe('the list under the address field', () => {
@@ -188,6 +220,18 @@ describe('the list under the address field', () => {
     await page.act(() => fromList({ type: 'pick', id: idOf('Docs changelog'), newTab: true }))
     expect(open).toHaveBeenCalledWith('https://docs.example/changes', 'personal', 'personal-main', false, true)
     expect(navigate).toHaveBeenCalledTimes(1)
+    // The page stays, so its address comes back.
+    expect(propsOf(addressInput(page.container)).value).toBe('https://example.com/')
+  })
+
+  it('drops the answer for text that is not in the field anymore', async () => {
+    const page = await openWithMatches()
+    let late!: (matches: PaletteMatches) => void
+    suggest.mockReturnValueOnce(new Promise((done) => (late = done)))
+    await type(page, 'doc')
+    await type(page, 'docs')
+    await page.act(() => late({ bookmarks: [], history: [{ title: 'Docs of old', url: 'https://old.example/', profileId: 'personal' }] }))
+    expect(listed()).toEqual(['[Search for "docs"]', 'Docs search', 'Docs guide', 'Docs changelog'])
   })
 
   it('opens a marked line in a new tab in front on Cmd+Enter', async () => {

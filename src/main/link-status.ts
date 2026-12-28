@@ -15,6 +15,27 @@ const NEAR = 16
 
 type Deps = { window: () => BrowserWindow; area: () => Rectangle; colors: () => Palette }
 
+/** A line of text over the page, in a window that no click or keyboard reaches. */
+export function statusWindow(parent: BrowserWindow): BrowserWindow {
+  const win = new BrowserWindow({
+    parent,
+    show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    // The style sheet rounds the box. macOS would round all four corners of the window.
+    roundedCorners: false,
+    focusable: false,
+    resizable: false,
+    skipTaskbar: true,
+    backgroundColor: '#00000000',
+    webPreferences: chromePrefs('link-status')
+  })
+  win.setIgnoreMouseEvents(true)
+  void loadPage(win, 'link-status')
+  return win
+}
+
 /**
  * The address of the link under the mouse, at the bottom left of the page. A page view lies on top
  * of the window UI, so this is a window of its own that no click or keyboard reaches.
@@ -131,25 +152,10 @@ export class LinkStatus {
 
   /** One window for the whole app, made for the first link. */
   private make(parent: BrowserWindow): BrowserWindow {
-    const win = new BrowserWindow({
-      parent,
-      show: false,
-      frame: false,
-      transparent: true,
-      hasShadow: false,
-      // The style sheet rounds the box. macOS would round all four corners of the window.
-      roundedCorners: false,
-      focusable: false,
-      resizable: false,
-      skipTaskbar: true,
-      backgroundColor: '#00000000',
-      webPreferences: chromePrefs('link-status')
-    })
-    win.setIgnoreMouseEvents(true)
+    const win = statusWindow(parent)
     this.win = win
     // The first address is sent before the page listens.
     win.webContents.once('did-finish-load', () => this.send())
-    void loadPage(win, 'link-status')
     parent.on('blur', this.clear)
     parent.on('move', this.clear)
     parent.on('resize', this.clear)

@@ -72,7 +72,7 @@ function Shell({ state }: { state: AppState }) {
       <Wallpaper look={state.look} />
       {/* Hidden with CSS, so open folders and collapsed spaces are still there when it shows again. */}
       <Sidebar state={state} ref={sidebar} />
-      <Toolbar state={state} active={active} profileId={state.activeProfileId} />
+      <Toolbar state={state} tab={active} profileId={state.activeProfileId} />
       {state.home && <Home state={state} drafts={drafts} onDrafts={setDrafts} />}
       {state.devices && <DeviceScreen />}
       {!state.home && !state.devices && <div className="page-frame" />}
@@ -369,7 +369,13 @@ function TabRow({ tab, active }: { tab: Tab; active: boolean }) {
   return (
     <div
       className={`tab${active ? ' active' : ''}${tab.sleeping ? ' sleeping' : ''}`}
+      title={tab.title || tab.url}
+      tabIndex={0}
       onClick={() => window.snowy.activate(tab.id)}
+      // Not from the buttons in the row, which have their own Enter.
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.target === e.currentTarget) window.snowy.activate(tab.id)
+      }}
       onContextMenu={() => window.snowy.tabMenu(tab.id)}
       onAuxClick={(e) => {
         if (e.button === 1) window.snowy.close(tab.id)
@@ -426,7 +432,10 @@ const localPath = (url: string): string | null => {
 
 const shownAddress = (tab: Tab | undefined): string => (tab ? (localPath(tab.url) ?? tab.url) : '')
 
-function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | undefined; profileId: string }) {
+function Toolbar({ state, tab, profileId }: { state: AppState; tab: Tab | undefined; profileId: string }) {
+  const covered = state.home || state.devices
+  // Home and Devices hide the tab, so there the field is empty and opens a new tab, as the field of Home does.
+  const active = covered ? undefined : tab
   const key = active ? `${active.id}|${active.url}` : ''
   const [draft, setDraft] = useState(shownAddress(active))
   const [draftKey, setDraftKey] = useState(key)
@@ -446,8 +455,6 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
     setWasLoading(active?.loading)
     if (!active?.loading && !typing) setDraft(shownAddress(active))
   }
-  // Home and Devices cover the page, so there the button stays Reload.
-  const stoppable = !!active?.loading && !state.home && !state.devices
   const address = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (!state.addressFocus) return
@@ -460,7 +467,6 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
 
   // Esc, or a click in the page, closes the list. The next keystroke opens it again.
   const [dismissed, setDismissed] = useState(false)
-  const covered = state.home || state.devices
   const list = useSuggestions(
     typing && !dismissed && !state.find && state.inspect.phase === 'off' ? draft : '',
     // No line for the tab the user already looks at.
@@ -468,7 +474,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
   )
 
   // A new tab goes to the group of the tab in front.
-  const groupId = active?.groupId ?? state.groups.find((g) => g.profileId === profileId)?.id ?? ''
+  const groupId = tab?.groupId ?? state.groups.find((g) => g.profileId === profileId)?.id ?? ''
   const go = (text: string, newTab = false) => {
     setTyping(false)
     if (active && !newTab) window.snowy.navigate(active.id, text)
@@ -491,7 +497,10 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       return window.snowy.activate(action.tabId)
     }
     const input = index === 0 ? entered() : action.input
-    if (newTab) return window.snowy.open(input, profileId, groupId, false, behind)
+    if (newTab) {
+      setDraft(shownAddress(active))
+      return window.snowy.open(input, profileId, groupId, false, behind)
+    }
     if (index > 0) setDraft(input)
     go(input)
   }
@@ -533,12 +542,12 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       <HistoryButton back={false} tabId={active?.id} disabled={!state.history.forward} />
       <button
         className="icon"
-        aria-label={stoppable ? 'Stop' : 'Reload'}
-        title={stoppable ? 'Stop' : undefined}
+        aria-label={active?.loading ? 'Stop' : 'Reload'}
+        title={active?.loading ? 'Stop' : undefined}
         disabled={!active}
-        onClick={() => active && (stoppable ? window.snowy.stop(active.id) : window.snowy.reload(active.id))}
+        onClick={() => active && (active.loading ? window.snowy.stop(active.id) : window.snowy.reload(active.id))}
       >
-        {stoppable ? <X size={16} /> : <RotateCw size={16} />}
+        {active?.loading ? <X size={16} /> : <RotateCw size={16} />}
       </button>
       {state.find ? (
         <FindBar find={state.find} />
@@ -608,7 +617,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       ) : (
         <InspectBar inspect={state.inspect} />
       )}
-      <InspectButton inspect={state.inspect} disabled={!active || state.home || state.devices} />
+      <InspectButton inspect={state.inspect} disabled={!active} />
       {filePath && (
         <button className="reopen finder" aria-label="Show in Finder" title="Show in Finder" onClick={() => window.snowy.reveal(filePath)}>
           <FolderSearch size={14} />
@@ -636,7 +645,7 @@ function Toolbar({ state, active, profileId }: { state: AppState; active: Tab | 
       >
         <Undo2 size={14} />
         <span className="label">Reopen</span>
-        <span className="count">{closedCount}</span>
+        {closedCount > 0 && <span className="count">{closedCount}</span>}
       </button>
       {!state.sidebar && state.agentsStopped && (
         <button className="reopen on" title="Agents are stopped" onClick={() => window.snowy.resumeAgents()}>

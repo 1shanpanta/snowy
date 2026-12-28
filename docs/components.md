@@ -34,6 +34,7 @@
 | `tab-menu.ts` | The right-click menu of a tab. No Electron at run time. |
 | `navigation.ts` | Follows the load of a page, and lists its history for the Back and Forward menus. |
 | `page-fullscreen.ts` | A page in full screen: takes the window with it, and puts the window back. |
+| `fullscreen-notice.ts` | The line that names the site when a page fills the screen. |
 | `page-bookmark.ts` | The star in the address field and Cmd+D. A removed bookmark goes back to its folder on the next press. |
 | `history-view.ts` | Gives the History view its pages, and removes one page or a time range. |
 | `unsaved.ts` | Asks a page before its tab closes, with a limit for one that hangs. |
