@@ -625,13 +625,17 @@ function fillsScreen(wc: WebContents): boolean {
 /** When the user last sent a page somewhere, so unsaved work in it gets a question also behind another tab. */
 const sentByUser = new WeakMap<WebContents, number>()
 
-const markSent = (wc: WebContents | undefined): void => void (wc && sentByUser.set(wc, Date.now()))
+/** An open box stops main, so the time it takes is not time that a page had to answer. */
+let boxTime = 0
+const answerClock = () => Date.now() - boxTime
+
+const markSent = (wc: WebContents | undefined): void => void (wc && sentByUser.set(wc, answerClock()))
 
 /** True once, and only while the page can still answer. No event tells that a reload or a step did nothing. */
 function wasSent(wc: WebContents): boolean {
   const at = sentByUser.get(wc)
   sentByUser.delete(wc)
-  return at !== undefined && Date.now() - at < ANSWER_MS
+  return at !== undefined && answerClock() - at < ANSWER_MS
 }
 
 /** A page that does not answer ignores a reload, so it gets a new process. */
@@ -1004,6 +1008,7 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     // The user must see the page that the question is about.
     const front = { id: store.activeId, home: homeOpen, devices: devicesOpen }
     if (behind) showTab(store.get(id))
+    const opened = Date.now()
     const response = dialog.showMessageBoxSync(win, {
       type: 'question',
       message: `Leave ${host || 'this page'}?`,
@@ -1012,6 +1017,7 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
       defaultId: 1,
       cancelId: 1
     })
+    boxTime += Date.now() - opened
     if (response !== 0) return
     event.preventDefault()
     // What the user was on before the question comes back.

@@ -2778,6 +2778,22 @@ describe('closing a tab with unsaved work', () => {
     expect(fake.boxes).toHaveLength(1)
   })
 
+  it('does not count the time of an open box, so a second page still asks', async () => {
+    await open()
+    ipc('activate', 'a')
+    ipc('home', true)
+    ipc('reload', 'a')
+    ipc('reload', 'b')
+    const push = fake.boxes.push.bind(fake.boxes)
+    // The user reads the first box for 5 seconds.
+    fake.boxes.push = (box) => (vi.setSystemTime(Date.now() + 5000), push(box))
+    fake.response = STAY
+    moves(A)
+    ipc('home', true)
+    moves(B)
+    expect(fake.boxes.map((box) => box.message)).toEqual(['Leave a.com?', 'Leave b.com?'])
+  })
+
   it('forgets a reload of the user once the page had time to answer', async () => {
     await open()
     ipc('reload', 'a')
