@@ -66,6 +66,8 @@ export type AgentInfo = {
   /** Session ids that are connected now. */
   sessions: number
   step: string | null
+  /** True while any call runs that does not only wait for the user. */
+  working: boolean
   tabs: number
   lastAt: number
   stopped: boolean
@@ -321,7 +323,10 @@ export type AgentEvent =
 
 export type OverlayApi = { onEvent(cb: (event: AgentEvent) => void): void }
 
-/** What the box for the link under the mouse draws. `right` is true when it moved out of the pointer's way. */
-export type LinkStatusData = LinkParts & { right: boolean; colors: Palette }
+/**
+ * What the box for the link under the mouse draws. `right` is true when it moved out of the pointer's way.
+ * `notice` is for the line at the top of a page in full screen.
+ */
+export type LinkStatusData = LinkParts & { right: boolean; notice?: boolean; colors: Palette }
 
 export type LinkStatusApi = { onStatus(cb: (data: LinkStatusData) => void): void }

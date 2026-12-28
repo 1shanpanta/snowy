@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitAddress, linkParts } from './link-status'
+import { fitAddress, fitSite, linkParts } from './link-status'
 
 const whole = (url: string) => {
   const { site, rest } = linkParts(url)
@@ -27,6 +27,19 @@ describe('linkParts', () => {
     const { rest } = linkParts(`data:text/plain,${'x'.repeat(2_000_000)}end`)
     expect(rest.length).toBeLessThan(700)
     expect(rest.endsWith('end')).toBe(true)
+  })
+})
+
+describe('fitSite', () => {
+  const words = ' is full screen. Hold Esc to leave.'
+  const fit = (site: string, width: number) => fitSite(site, (start) => (start + words).length <= width) + words
+
+  it('leaves a site that fits', () => {
+    expect(fit('film.test', 60)).toBe(`film.test${words}`)
+  })
+
+  it('keeps the words after a long site, and the end of the site', () => {
+    expect(fit(`${'login.bank.example.'.repeat(4)}evil.test`, 50)).toBe(`…mple.evil.test${words}`)
   })
 })
 

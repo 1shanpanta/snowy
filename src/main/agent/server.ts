@@ -68,12 +68,19 @@ function noteRead(read: Set<string>, tool: ToolName, tabUrl: string | undefined,
   }
 }
 
+/** The calls that touch no page and only wait for the user. */
+const WAITS: Record<string, string | undefined> = {
+  ask_user: 'asking you a question',
+  wait_for_signin: 'waiting on you: sign in',
+  request_secret: 'waiting on you: secret',
+  request_human: 'waiting on you: help'
+}
+const isWait = (step: string): boolean => Object.values(WAITS).includes(step)
+
 /** A short line for Home: what the agent is doing right now. */
 function stepText(tool: string, args: Record<string, unknown>): string {
-  if (tool === 'ask_user') return 'asking you a question'
-  if (tool === 'wait_for_signin') return 'waiting on you: sign in'
-  if (tool === 'request_secret') return 'waiting on you: secret'
-  if (tool === 'request_human') return 'waiting on you: help'
+  const wait = WAITS[tool]
+  if (wait) return wait
   if (tool === 'new_tab' || tool === 'navigate') {
     try {
       return `${tool} ${new URL(String(args['url'])).hostname}`
@@ -464,7 +471,7 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
       stillGranted()
       if (!isTool(request.tool)) return fail(`Unknown tool. Known tools: ${Object.keys(TOOLS).join(', ')}`)
       const args = z.object(TOOLS[request.tool].input).strict().safeParse(request.args ?? {})
-      if (!args.success) return fail(`Bad arguments: ${args.error.issues.map((i) => i.message).join('; ')}`)
+      if (!args.success) return fail(`Bad arguments: ${args.error.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; ')}`)
       const actionId = randomUUID()
       const state = stateFor(current.client)
       const session = useSession(state, current.id)
@@ -795,6 +802,8 @@ export function startAgentServer(deps: ServerDeps, path: string): Promise<AgentS
                 connected: sessions > 0,
                 sessions,
                 step: activity.get(grant.client)?.steps.at(-1) ?? null,
+                // Every step, because one session can wait while another one clicks.
+                working: activity.get(grant.client)?.steps.some((step) => !isWait(step)) ?? false,
                 tabs: deps.host.tabs(tabs).length,
                 lastAt: activity.get(grant.client)?.lastAt ?? 0,
                 stopped: stopped.has(grant.client),

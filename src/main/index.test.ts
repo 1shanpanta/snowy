@@ -2071,6 +2071,12 @@ describe('the site in the address field', () => {
     expect(loads.flatMap((spy) => spy.mock.calls)).toEqual([])
     choose('Camera: Allowed', 'Deny')
     expect(loads.map((spy) => spy.mock.calls)).toEqual([[[A]], [[`${A}two`]], []])
+    // The page behind has unsaved work. It must not keep the camera without a word.
+    fake.boxes.length = 0
+    fake.response = 0
+    const preventDefault = vi.fn()
+    second.emit('will-prevent-unload', { preventDefault })
+    expect([fake.boxes.length, preventDefault.mock.calls.length]).toEqual([1, 1])
   })
 
   // `reload` does nothing on a page that came from a form, and a load of an address with a fragment only scrolls.
@@ -2135,6 +2141,7 @@ describe('the site in the address field', () => {
     ])
     expect(page.session.cleared).toEqual([expect.objectContaining({ origin: 'https://shop.a.co.uk' })])
     expect(page.session.cleared[0].storages).not.toContain('cookies')
+    expect(page.session.signInsForgotten).toBe(1)
     expect(loads.mock.calls).toEqual([['https://shop.a.co.uk/']])
   })
 
@@ -2403,8 +2410,10 @@ describe('an HTTP sign-in', () => {
     await cancel()
     expect(asked.calls).toEqual([[]])
     const again = login(page, 'http://a.test/favicon.ico')
+    // The server names the realm, so a new name must not bring the card back.
+    const renamed = login(page, SITE, { auth: { realm: 'Other' } })
     await settle()
-    expect([again.calls, cards()]).toEqual([[[]], []])
+    expect([again.calls, renamed.calls, cards()]).toEqual([[[]], [[]], []])
     navigate(page, SITE)
     login(page)
     await settle()
@@ -2700,9 +2709,97 @@ describe('closing a tab with unsaved work', () => {
     await open(B)
     fake.response = response
     closeKey()
-    expect(fake.boxes).toMatchObject([{ message: 'Leave this site?' }])
+    expect(fake.boxes).toMatchObject([{ message: 'Leave b.com?' }])
     expect(tabIds()).toEqual(tabs)
     expect(state().closedCount['personal']).toBe(closed)
+  })
+
+  /** The page moves to another address. True when it may go. */
+  const moves = (url: string): boolean => {
+    const preventDefault = vi.fn()
+    page(url).emit('will-prevent-unload', { preventDefault })
+    return preventDefault.mock.calls.length > 0
+  }
+
+  it.each<[string, string, () => void]>([
+    ['is behind another tab', A, () => undefined],
+    ['is behind Home', B, () => ipc('home', true)],
+    ['is in front while the user is in another app', B, () => (main().isFocused = () => false)],
+    ['is moved by an agent', B, () => {
+      server.shared.set('b', ['bot'])
+      server.agents = [agent({ working: true })]
+    }]
+  ])('keeps a page that %s, with a notice and no box, and the user stays where they are', async (_name, url, set) => {
+    await open()
+    set()
+    fake.response = LEAVE
+    const { activeTabId, home } = state()
+    expect(moves(url)).toBe(false)
+    expect(fake.boxes).toEqual([])
+    expect(notices().at(-1)[1]).toBe(`${new URL(url).host} has unsaved changes, so it did not move on`)
+    expect(state()).toMatchObject({ activeTabId, home })
+    // A close by the user still asks.
+    page(url).unsaved = true
+    ipc('close', url === A ? 'a' : 'b')
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it.each<[string, object, () => void]>([
+    ['the user took the tab over', { working: true }, () => server.taken.add('b')],
+    ['the agent only waits for an answer', { step: 'asking you a question', working: false }, () => undefined]
+  ])('lets the user leave a shared page while %s', async (_name, work, set) => {
+    await open()
+    server.shared.set('b', ['bot'])
+    server.agents = [agent(work)]
+    set()
+    fake.response = LEAVE
+    expect(moves(B)).toBe(true)
+    expect(fake.boxes).toMatchObject([{ message: 'Leave b.com?' }])
+  })
+
+  it.each<[string, () => void]>([
+    ['Reload', () => ipc('reload', 'b')],
+    ['Back', () => ipc('back', 'b')],
+    ['Cmd+[', () => menuItem('Go', 'Back').click()],
+    ['Reload in the right-click menu', () => {
+      page(B).emit('context-menu', {}, { linkURL: '', selectionText: '', editFlags: {} })
+      fake.menus.at(-1).find((item: any) => item.label === 'Reload').click()
+    }],
+    ['a typed address', () => ipc('navigate', 'b', 'c.com')]
+  ])('asks for %s of the user also while an agent works in the tab, and only once', async (_name, act) => {
+    await open()
+    server.shared.set('b', ['bot'])
+    server.agents = [agent({ working: true })]
+    fake.response = STAY
+    act()
+    expect(moves(B)).toBe(false)
+    expect(fake.boxes).toHaveLength(1)
+    expect(moves(B)).toBe(false)
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it('does not count the time of an open box, so a second page still asks', async () => {
+    await open()
+    ipc('activate', 'a')
+    ipc('home', true)
+    ipc('reload', 'a')
+    ipc('reload', 'b')
+    const push = fake.boxes.push.bind(fake.boxes)
+    // The user reads the first box for 5 seconds.
+    fake.boxes.push = (box) => (vi.setSystemTime(Date.now() + 5000), push(box))
+    fake.response = STAY
+    moves(A)
+    ipc('home', true)
+    moves(B)
+    expect(fake.boxes.map((box) => box.message)).toEqual(['Leave a.com?', 'Leave b.com?'])
+  })
+
+  it('forgets a reload of the user once the page had time to answer', async () => {
+    await open()
+    ipc('reload', 'a')
+    vi.advanceTimersByTime(1500)
+    expect(moves(A)).toBe(false)
+    expect(fake.boxes).toEqual([])
   })
 
   it('brings a tab behind to the front before it asks', async () => {
@@ -3655,6 +3752,38 @@ describe('tab and address shortcuts', () => {
     const shown = fake.menus.length
     rightClick(A)
     expect(fake.menus).toHaveLength(shown)
+  })
+
+  it('opens a link to a part of the same page in a new tab, not in the tab it is on', async () => {
+    await openTabs()
+    ipc('activate', 'a')
+    const before = state().tabs.length
+    viewOn(A).webContents.emit('context-menu', {}, { linkURL: `${A}#install`, selectionText: '', editFlags: {} })
+    fake.menus.at(-1).find((item: any) => item.label === 'Open link in new tab').click()
+    expect(state().tabs).toHaveLength(before + 1)
+    expect(state().tabs.find((tab) => tab.id === state().activeTabId)?.url).toBe(`${A}#install`)
+  })
+
+  it('Cmd+W closes nothing that Home or Devices hides', async () => {
+    await openTabs()
+    ipc('activate', 'a')
+    const before = state().tabs
+    for (const cover of ['home', 'devices-open']) {
+      ipc(cover, true)
+      menuItem('File', 'Close Tab').click()
+      expect(state().tabs).toEqual(before)
+      ipc(cover, false)
+    }
+    menuItem('File', 'Close Tab').click()
+    expect(state().tabs).toHaveLength(before.length - 1)
+  })
+
+  it('says when it does not open a typed address', async () => {
+    await openTabs()
+    ipc('navigate', 'a', 'ftp://a.com')
+    ipc('open', 'ftp://a.com', 'personal', 'personal-main', false)
+    ipc('navigate', 'a', '  ')
+    expect(notices().map(([, text]: [string, string]) => text)).toEqual(Array(2).fill('snowy cannot open this address'))
   })
 })
 
@@ -5105,7 +5234,7 @@ describe('the menu of a tab', () => {
     await withDrafts(2, 1)
     fake.response = 1
     await pick('t1', 'Close')
-    expect(fake.boxes).toMatchObject([{ message: 'Leave this site?' }])
+    expect(fake.boxes).toMatchObject([{ message: `Leave ${new URL(at(1)).host}?` }])
     expect(urls()).toEqual([at(0), at(1)])
   })
 
@@ -5169,6 +5298,41 @@ describe('a page in full screen', () => {
     expect(view.bounds).toEqual(tile)
     expect(view.radius).toBe(12)
     expect(main().isFullScreen()).toBe(false)
+  })
+
+  describe('the line that names the site', () => {
+    // The link box and this line load the same file.
+    const line = () => fake.windows.find((win) => win.file.endsWith('link-status.html'))
+
+    it('shows once the window fills the screen, without the keyboard, and goes after 4 seconds', async () => {
+      const view = await watching()
+      view.webContents.emit('enter-html-full-screen')
+      expect(line()).toBeUndefined()
+      await settle()
+      expect(line().webContents.sent.at(-1)[1]).toMatchObject({ site: 'a.com', rest: ' is full screen. Hold Esc to leave.', notice: true })
+      expect([line().isVisible(), line().options.focusable, line().bounds]).toEqual([true, false, { x: 380, y: 24, width: 520, height: 40 }])
+      vi.advanceTimersByTime(4000)
+      expect(line().isVisible()).toBe(false)
+      main().emit('focus')
+      expect(line().isVisible()).toBe(false)
+    })
+
+    it('goes at once when the page leaves', async () => {
+      const view = await full()
+      view.webContents.emit('leave-html-full-screen')
+      expect(line().isVisible()).toBe(false)
+    })
+
+    it('waits for the user to come back when another app is in front', async () => {
+      const view = await watching()
+      view.webContents.emit('enter-html-full-screen')
+      main().isFocused = () => false
+      await settle()
+      expect(line()).toBeUndefined()
+      main().isFocused = () => true
+      main().emit('focus')
+      expect(line().isVisible()).toBe(true)
+    })
   })
 
   it('leaves the sidebar hidden when it was hidden before', async () => {
@@ -5277,7 +5441,7 @@ describe('a page in full screen', () => {
     [
       'an agent that has the tab runs a step',
       () => {
-        server.agents = [agent({ step: 'Clicking' })]
+        server.agents = [agent({ working: true })]
         server.shared.set('a', ['bot'])
       }
     ]
@@ -5294,7 +5458,7 @@ describe('a page in full screen', () => {
 
   it('takes the window when the agent that has the tab is idle', async () => {
     const view = await watching()
-    server.agents = [agent({ step: null }), agent({ client: 'other', step: 'Clicking' })]
+    server.agents = [agent({ working: false }), agent({ client: 'other', working: true })]
     server.shared.set('a', ['bot'])
     view.webContents.emit('enter-html-full-screen')
     expect(view.bounds).toEqual(whole)

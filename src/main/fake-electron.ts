@@ -124,6 +124,8 @@ export function fakeElectron(fake: FakeElectron) {
         },
         cleared: [] as unknown[],
         clearStorageData: (options?: unknown) => (found.cleared.push(options), fake.clearStorage()),
+        signInsForgotten: 0,
+        clearAuthCache: async () => void found.signInsForgotten++,
         getStoragePath: () => `${fake.dir}/Partitions/${partition.replace('persist:', '')}`,
         flushStorageData: () => undefined,
         jar: [] as any[],

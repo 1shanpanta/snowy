@@ -87,6 +87,7 @@ describe('cleanItem', () => {
 describe('eligibleAgents', () => {
   const agent = (client: string, profiles: string[], stopped = false): AgentInfo => ({
     client,
+    working: false,
     profiles,
     connected: true,
     sessions: 1,

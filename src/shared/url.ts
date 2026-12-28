@@ -8,6 +8,9 @@ const IP_ADDRESS = /^(\d{1,3}(\.\d{1,3}){3}|\[.+\])$/
 /** An address snowy does not open. Other words with a colon, such as `std::vector` or `site:a.com`, are a search. */
 const OTHER_SCHEME = /^([a-z][a-z0-9+.-]*:\/\/|(about|blob|facetime|mailto|sms|tel|vbscript|view-source):)\S*$/i
 
+/** A page can cut an emoji in half, and encodeURIComponent throws for the half that is left. */
+export const searchUrl = (text: string): string => SEARCH + encodeURIComponent(text.replace(/\p{Surrogate}/gu, '\uFFFD'))
+
 /** Turns address-bar text into a loadable URL. Returns null for blocked schemes. */
 export function toUrl(input: string): string | null {
   const text = input.trim()
@@ -27,7 +30,7 @@ export function toUrl(input: string): string | null {
   } else if (OTHER_SCHEME.test(text)) {
     return null
   }
-  return SEARCH + encodeURIComponent(text)
+  return searchUrl(text)
 }
 
 /** The text as a Google search when it is a search or a search address. Any other address is left as it is. */

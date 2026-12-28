@@ -79,6 +79,8 @@ A page that asks for full screen gets the whole window, and the window goes to f
 
 Page views have `disableHtmlFullscreenWindowResize`, so only snowy moves the window. It does so only for the page in front of a focused window, never for an agent tab, and not while an agent that has the tab runs a step. Every other page leaves full screen at once. snowy cannot refuse at the permission, because Chromium has told the page yes by then, and the page would stay stuck. A card for an agent floats over a full-screen window.
 
+For 4 seconds, a line at the top names the site and says how to leave (`fullscreen-notice.ts`). Without it, a page could draw a false toolbar or a false macOS box. It shows only over a focused window, so it waits when another app is in front.
+
 ## Pop-ups
 
 A pop-up of a user's page opens as a tab next to it. An agent tab opens none.
@@ -96,11 +98,11 @@ Main keeps at most 5000 visits, one for each address in a space. The History vie
 
 The button in the address field gets its state from main (`site-info.ts`), from the page that Chromium committed and never from the field's text. It is gone for a page that did not load, on Home and Devices, and while the page moves to another site. A host that the user or snowy opened with an untrusted certificate shows as not trusted until quit, because Chromium keeps that yes.
 
-A click opens a native menu, because a panel of the window would be behind the page. A change that takes back the camera, the microphone or the location reloads the pages of the site, because a running stream goes on until then. Delete cookies and data covers one space: the storage of the page's origin, and each cookie that its host receives, those of a parent domain too.
+A click opens a native menu, because a panel of the window would be behind the page. A change that takes back the camera, the microphone or the location reloads the pages of the site, because a running stream goes on until then. Delete cookies and data covers one space: the storage of the page's origin, and each cookie that its host receives, those of a parent domain too. It also ends every HTTP sign-in of the space, because Chromium cannot forget only one.
 
 ## HTTP sign-in
 
-A site or a proxy that asks with HTTP 401 or 407 gets a card over the window (`sign-in.ts`). Only the page on screen of the user asks, and only for its own site. An agent tab, a background tab, a tab an agent can use and an image or frame of another site get no card, and the page shows the answer of the server. To sign in on a shared tab, take it over and reload.
+A site or a proxy that asks with HTTP 401 or 407 gets a card over the window (`sign-in.ts`). Only the page on screen of the user asks, and only for its own site. An agent tab, a background tab, a tab an agent can use and an image or frame of another site get no card, and the page shows the answer of the server. To sign in on a shared tab, take it over and reload. After a Cancel or three wrong answers, that server gets no more cards until the user loads the page again.
 
 The answer goes to Chromium only, which keeps it for the session of the space until quit. So an agent tab of that space is then signed in too, as with a cookie.
 
@@ -128,7 +130,7 @@ A tab of the user sleeps after 10 idle minutes: its page closes and frees the me
 
 ## Closing and unsaved work
 
-A close by the user runs the page's `beforeunload`, and a page that objects gets the "Leave this site?" box. A tab behind comes to the front for the box, and after Leave the user is back where they were. Chromium gives up on a page that hangs after one second, but not while a debugger is attached, so snowy closes such a tab itself after 1.5 seconds. An agent's tab and a sleeping tab close with no question.
+A close by the user runs the page's `beforeunload`, and a page that objects gets a box that names its site. A tab behind comes to the front for the box, and after Leave the user is back where they were. A reload, a step back or forward and an address of the user get the same box, and so does a page in front that moves by itself. A page that moves by itself behind another tab or in a window without focus, and a page that an agent moves, get no box: the page stays, and a notice says so. An agent that only waits for the user moves nothing. Chromium gives up on a page that hangs after one second, but not while a debugger is attached, so snowy closes such a tab itself after 1.5 seconds. An agent's tab and a sleeping tab close with no question.
 
 Close Group, Delete space, Cmd+Q and the red window button ask their own question first. Only after a yes does snowy look for unsaved work, and if there is some, it asks a second time with the number of tabs. Only a close asks a page, so that look puts the tabs to sleep: a page that objects stays, and the others stay asleep if the user cancels. A logout or a kill signal asks nothing.
 

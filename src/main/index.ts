@@ -3,7 +3,7 @@ import {
   type LoadURLOptions, type NavigationEntry, type PostBody, type Rectangle, type Session, type Size, type WebContents, type WebPreferences
 } from 'electron'
 import { randomInt } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -48,6 +48,7 @@ import { LinkStatus } from './link-status'
 import { paletteOf } from '../shared/look'
 import { LookStore } from './look'
 import { Overlay } from './overlay'
+import { FullScreenNotice } from './fullscreen-notice'
 import { exitPage, PageFullScreen } from './page-fullscreen'
 import { pageMenu } from './page-menu'
 import { inspectElement, openOwnTools, showConsole, toggleTools } from './page-tools'
@@ -77,7 +78,7 @@ import { SpareTab } from './spare-tab'
 import { Suggestions } from './suggestions'
 import { CLOSED_LIMIT, TabStore } from './store'
 import { tabMenu, tabsBelow } from './tab-menu'
-import { Closing, refusesToClose, unsavedLine } from './unsaved'
+import { ANSWER_MS, Closing, refusesToClose, unsavedLine } from './unsaved'
 import { zoomPercent, zoomStep } from './zoom'
 
 /** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
@@ -268,7 +269,8 @@ const siteInfo = new SiteInfo({
   userPages: () => [...views].flatMap(([id, view]) => (store.get(id)?.owner === null && view.webContents ? [view.webContents] : [])),
   spaceName: (id) => store.snapshot().profiles.find((profile) => profile.id === id)?.name ?? id,
   confirmDelete: (message, detail) => confirmDelete(message, detail),
-  notify: (text) => notify(text)
+  notify: (text) => notify(text),
+  reloads: (wc) => markSent(wc)
 })
 
 // Every session passes here once, so each space gets the handlers before its first page loads.
@@ -352,6 +354,7 @@ const pageStar = new PageBookmark({
 })
 const frozen = new FrozenPages()
 const linkStatus = new LinkStatus({ window: () => win, area: pageArea, colors: () => paletteOf(look.get()) })
+const fullScreenNotice = new FullScreenNotice({ window: () => win, colors: () => paletteOf(look.get()) })
 
 let menuRecording = false
 let addressFocus = 0
@@ -440,8 +443,9 @@ function goToEntry(id: string, index: number): void {
   showActive()
 }
 
-/** One step back or forward. */
-function step(id: string, by: 1 | -1): void {
+/** One step back or forward, by the user. */
+function stepByUser(id: string, by: 1 | -1): void {
+  markSent(views.get(id)?.webContents)
   const history = views.get(id)?.webContents?.navigationHistory
   if (history) return by < 0 ? history.goBack() : history.goForward()
   const past = asleep.get(id)
@@ -456,6 +460,7 @@ function historyMenu(id: string, back: boolean): void {
   const items = historyChoices(past.entries, past.index, back)
   if (items.length === 0) return
   const pick = (index: number) => {
+    markSent(views.get(id)?.webContents)
     goToEntry(id, index)
     focusFront(id)
   }
@@ -600,20 +605,43 @@ const covered = (): boolean => homeOpen || devicesOpen
 const frontPage = (): WebContents | undefined =>
   covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
 
+/** True while an agent that can use this tab runs a step. One that only waits for the user moves nothing. */
+function agentWorksIn(id: string): boolean {
+  const busy = new Set(agentServer?.agents().filter((agent) => agent.working).map((agent) => agent.client))
+  return agentServer?.activeClients(id).some((client) => busy.has(client)) ?? false
+}
+
+const hostOf = (address: string): string => (URL.canParse(address) ? new URL(address).host : '')
+
 /**
  * Only the page the user looks at may take the window. An agent must never move it: not from its own
  * tab, and not with a click in a shared one. Without focus, the window would come over another app.
  */
 function fillsScreen(wc: WebContents): boolean {
   const id = store.activeId
-  if (!id || wc !== frontPage() || ownerOf(wc) !== null || !win.isFocused()) return false
-  const busy = new Set(agentServer?.agents().filter((agent) => agent.step).map((agent) => agent.client))
-  return !agentServer?.sharedWith(id).some((client) => busy.has(client))
+  return !!id && wc === frontPage() && ownerOf(wc) === null && win.isFocused() && !agentWorksIn(id)
+}
+
+/** When the user last sent a page somewhere, so unsaved work in it gets a question also behind another tab. */
+const sentByUser = new WeakMap<WebContents, number>()
+
+/** An open box stops main, so the time it takes is not time that a page had to answer. */
+let boxTime = 0
+const answerClock = () => Date.now() - boxTime
+
+const markSent = (wc: WebContents | undefined): void => void (wc && sentByUser.set(wc, answerClock()))
+
+/** True once, and only while the page can still answer. No event tells that a reload or a step did nothing. */
+function wasSent(wc: WebContents): boolean {
+  const at = sentByUser.get(wc)
+  sentByUser.delete(wc)
+  return at !== undefined && answerClock() - at < ANSWER_MS
 }
 
 /** A page that does not answer ignores a reload, so it gets a new process. */
 function reload(wc: WebContents | undefined, ignoringCache = false): void {
   if (!wc || frozen.end(wc)) return
+  markSent(wc)
   if (ignoringCache) wc.reloadIgnoringCache()
   else wc.reload()
 }
@@ -672,6 +700,7 @@ function layout(): void {
   }
   const front = frontPage()
   linkStatus.keep(pageFullScreen.holds(front) ? undefined : front, shown)
+  if (!pageFullScreen.holds(front)) fullScreenNotice.clear()
   placeOverlay()
   signIn.check()
 }
@@ -848,7 +877,13 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
   downloads.watch(wc)
   wc.on('context-menu', (_e, params) => {
     if (wc !== frontPage()) return
-    const items = pageMenu(wc, params, downloads.mediaMenu(wc, params), openUrlTab, (text) => clipboard.writeText(text))
+    const items = pageMenu(wc, params, {
+      save: downloads.mediaMenu(wc, params),
+      openTab: (url) => openUrlTab(url, false),
+      copyText: (text) => clipboard.writeText(text),
+      step: (by) => stepByUser(id, by),
+      reload: () => reload(wc)
+    })
     Menu.buildFromTemplate(items).popup({ window: win })
   })
   siteInfo.watch(wc)
@@ -872,6 +907,7 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     finder.end()
     pageFullScreen.enter(wc)
     layout()
+    fullScreenNotice.start(hostOf(wc.getURL()))
   })
   wc.on('leave-html-full-screen', () => {
     if (pageFullScreen.left(wc)) layout()
@@ -960,23 +996,31 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
   // A page with unsaved work asks to stay. Without this, Electron cancels the load and says nothing.
   wc.on('will-prevent-unload', (event) => {
     if (fallingAsleep.delete(id) || unanswered.delete(id)) return void lastActive.set(id, Date.now())
+    const closes = closing.settle(id)
+    if (store.get(id)?.owner !== null) return event.preventDefault()
+    const host = hostOf(wc.getURL())
+    const behind = covered() || store.activeId !== id
+    // Only what the user did takes them to the page. A page that moves by itself, or an agent that moves it,
+    // must not take the screen or open a window, so the page stays.
+    if (!wasSent(wc) && !closes && (behind || !win.isFocused() || agentWorksIn(id))) {
+      return notify(`${host || 'A page'} has unsaved changes, so it did not move on`)
+    }
     // The user must see the page that the question is about.
-    const behind = closing.settle(id) && (covered() || store.activeId !== id)
     const front = { id: store.activeId, home: homeOpen, devices: devicesOpen }
     if (behind) showTab(store.get(id))
-    const leave =
-      store.get(id)?.owner !== null ||
-      dialog.showMessageBoxSync(win, {
-        type: 'question',
-        message: 'Leave this site?',
-        detail: 'Changes you made may not be saved.',
-        buttons: ['Leave', 'Stay'],
-        defaultId: 1,
-        cancelId: 1
-      }) === 0
-    if (!leave) return
+    const opened = Date.now()
+    const response = dialog.showMessageBoxSync(win, {
+      type: 'question',
+      message: `Leave ${host || 'this page'}?`,
+      detail: 'Changes you made may not be saved.',
+      buttons: ['Leave', 'Stay'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    boxTime += Date.now() - opened
+    if (response !== 0) return
     event.preventDefault()
-    // The tab goes, so what the user was on before the question comes back.
+    // What the user was on before the question comes back.
     if (!behind) return
     if (front.id) store.activate(front.id)
     homeOpen = front.home
@@ -1304,6 +1348,13 @@ function reopen(profileId: string, count: number): void {
   if (store.reopen(profileId, count).length) showActive()
 }
 
+/** The address for typed text. Says so when snowy does not open it, such as `ftp://a.com`. */
+function typedUrl(input: string): string | null {
+  const url = toUrl(input)
+  if (!url && input.trim()) notify('snowy cannot open this address')
+  return url
+}
+
 /** Opens a tab next to the active one, in its space and group. */
 function openUrlTab(url: string, reuse = true): void {
   const profileId = store.activeProfileId()
@@ -1466,7 +1517,7 @@ async function loadRoots(): Promise<void> {
   fileRoots = await Promise.all(wanted.map((path) => realpath(path).catch(() => path)))
 }
 
-const saveRoots = () => writeFileSync(rootsFile(), JSON.stringify(fileRoots))
+const saveRoots = () => writeFileAtomic(rootsFile(), JSON.stringify(fileRoots))
 
 /** Opens what an agent mentioned, and its links, as tabs in its space. The first one comes to the front, unless all stay `behind`. */
 function openMention(mention: Mention, behind: boolean): void {
@@ -2122,7 +2173,7 @@ function wireIpc(): void {
   })
   onChrome('open', (input, profileId, groupId, reuse, behind) => {
     if (!isStr(input) || !isStr(profileId) || !isStr(groupId)) return
-    const url = toUrl(input)
+    const url = typedUrl(input)
     if (!url) return
     if (behind === true) openBehind(url, profileId, groupId)
     else openTab(url, profileId, groupId, reuse === true)
@@ -2145,7 +2196,7 @@ function wireIpc(): void {
   })
   onChrome('navigate', (id, input) => {
     if (!isStr(id) || !isStr(input)) return
-    const url = toUrl(input)
+    const url = typedUrl(input)
     // Activating comes first, so an address typed over Home or Devices opens on screen.
     if (!url || !store.activate(id)) return
     const wc = ensureView(id)?.webContents
@@ -2158,6 +2209,7 @@ function wireIpc(): void {
     }
     // The user asked for this address, also when it is the one a woken tab loads.
     reloading.delete(id)
+    markSent(wc)
     void wc?.loadURL(url).catch(() => undefined)
     showActive()
   })
@@ -2168,8 +2220,8 @@ function wireIpc(): void {
       act(id)
       focusFront(id)
     })
-  onPageButton('back', (id) => step(id, -1))
-  onPageButton('forward', (id) => step(id, 1))
+  onPageButton('back', (id) => stepByUser(id, -1))
+  onPageButton('forward', (id) => stepByUser(id, 1))
   onPageButton('reload', (id) => reload(page(id)))
   onChrome('history-menu', (id, back) => {
     if (isStr(id) && typeof back === 'boolean') historyMenu(id, back)
@@ -2264,7 +2316,8 @@ function buildMenu(): void {
           {
             label: 'Close Tab',
             accelerator: 'CmdOrCtrl+W',
-            click: () => store.activeId && closeByUser(store.activeId)
+            // Home and Devices hide the tab, and nobody closes a tab they cannot see.
+            click: () => store.activeId && !covered() && closeByUser(store.activeId)
           },
           {
             label: 'Reopen Closed Tab',
@@ -2319,8 +2372,8 @@ function buildMenu(): void {
       {
         label: 'Go',
         submenu: [
-          { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => frontPage()?.navigationHistory.goBack() },
-          { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => frontPage()?.navigationHistory.goForward() },
+          { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => store.activeId && !covered() && stepByUser(store.activeId, -1) },
+          { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => store.activeId && !covered() && stepByUser(store.activeId, 1) },
           { type: 'separator' },
           { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => pageStar.toggle() },
           { type: 'separator' },
@@ -2463,6 +2516,8 @@ function createWindow(): void {
   win.contentView.on('bounds-changed', layout)
   // The green button or Ctrl+Cmd+F. Electron does not tell the page views.
   win.on('leave-full-screen', leavePageFullScreen)
+  win.on('enter-full-screen', () => fullScreenNotice.show())
+  win.on('focus', () => fullScreenNotice.show())
   win.on('close', (event) => {
     // A quit, a logout and a kill signal go through before-quit first, so they never wait here.
     if (quitting) return
@@ -2628,7 +2683,7 @@ function askSecret(request: SecretRequest, gone: AbortSignal): Promise<string | 
 
 async function startAgent(): Promise<void> {
   const grants = new GrantStore(loadGrants())
-  const saveGrants = () => writeFileSync(grantsFile(), JSON.stringify(grants.list()), { mode: 0o600 })
+  const saveGrants = () => writeFileAtomic(grantsFile(), JSON.stringify(grants.list()))
   const stopsFile = join(app.getPath('userData'), 'stops.json')
   const stops = loadStops(stopsFile)
   // Before the server starts, so the window shows the stop even when the server cannot start.
@@ -2640,7 +2695,7 @@ async function startAgent(): Promise<void> {
       grants,
       saveGrants,
       stops,
-      saveStops: (next) => writeFileSync(stopsFile, JSON.stringify(next), { mode: 0o600 }),
+      saveStops: (next) => writeFileAtomic(stopsFile, JSON.stringify(next)),
       confirmConnect,
       confirmWrite,
       askSecret,

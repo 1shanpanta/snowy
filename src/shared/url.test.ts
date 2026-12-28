@@ -49,6 +49,9 @@ describe('toUrl', () => {
   it('searches for text with spaces', () => {
     expect(toUrl('snowy browser')).toBe('https://www.perplexity.ai/search?q=snowy%20browser')
   })
+  it('searches for text with half an emoji', () => {
+    expect(toUrl('\uD83D Ann \u{1F600}')).toBe('https://www.perplexity.ai/search?q=%EF%BF%BD%20Ann%20%F0%9F%98%80')
+  })
   it('returns null for empty input', () => {
     expect(toUrl('   ')).toBeNull()
   })

@@ -131,6 +131,14 @@ describe('HistoryPanel', () => {
     expect(rows(page.container)).toHaveLength(100)
   })
 
+  it('gives the search the keyboard again on a second Cmd+Y', async () => {
+    const page = await panel()
+    expect(document.activeElement).toBe(input(page.container))
+    byClass(page.container, 'panel')[0]!.focus()
+    await page.render(<HistoryPanel where={{ profileId: 'personal', groupId: 'personal-main' }} asked={1} />)
+    expect(document.activeElement).toBe(input(page.container))
+  })
+
   it('renames the days at midnight', async () => {
     visits = [visit(1)]
     const page = await panel()

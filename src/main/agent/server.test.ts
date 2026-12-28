@@ -645,6 +645,24 @@ describe('taking over a tab', () => {
     return live
   }
 
+  it.each([
+    ['ask_user', { question: 'Go?' }],
+    ['request_human', { tabId: 'one', instructions: 'Pay' }],
+    ['wait_for_signin', { tabId: 'one' }]
+  ])('works only while a call acts, and not while %s waits', async (tool, args) => {
+    const live = await twoTabs()
+    hasPassword = true
+    const working = () => agents.agents()[0]!.working
+    page.outlineDelay = 60
+    const reading = live.send('read_page', { tabId: 'two' })
+    // The wait comes last, so it is the step that Home shows.
+    void live.send(tool, args)
+    await tick()
+    expect([agents.agents()[0]!.step, working()]).toEqual([expect.stringMatching(/you/), true])
+    await reading
+    expect([agents.agents()[0]!.step, working()]).toEqual([expect.stringMatching(/you/), false])
+  })
+
   it('refuses reads and writes on that tab only, with no card and no input', async () => {
     const live = await twoTabs()
     expect(agents.setTaken('one', true)).toBe(true)

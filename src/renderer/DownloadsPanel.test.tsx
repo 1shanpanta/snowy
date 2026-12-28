@@ -6,10 +6,11 @@ import DownloadsPanel from './DownloadsPanel'
 const download = vi.fn()
 const clearDownloads = vi.fn()
 const close = vi.fn()
+const focusPage = vi.fn()
 
 beforeEach(() => {
   vi.clearAllMocks()
-  Object.assign(window, { snowy: { download, clearDownloads } })
+  Object.assign(window, { snowy: { download, clearDownloads, focusPage } })
 })
 
 const entry = (patch: Partial<DownloadEntry>): DownloadEntry => ({
@@ -52,4 +53,21 @@ it('closes on Escape and says when the list is empty', async () => {
   expect(close).not.toHaveBeenCalled()
   await act(() => propsOf(byClass(container, 'downloads')[0]!).onKeyDown(event({ key: 'Escape' })))
   expect(close).toHaveBeenCalledOnce()
+  expect(focusPage).toHaveBeenCalledOnce()
+})
+
+it('takes the keyboard when the row that had it goes, and leaves it anywhere else', async () => {
+  const { container, render } = await show(entry({ state: 'done' }))
+  const panel = byClass(container, 'downloads')[0]!
+  document.body.focus()
+  await render(<DownloadsPanel list={[]} onClose={close} />)
+  expect(document.activeElement).toBe(panel)
+  const field = document.createElement('input')
+  field.focus()
+  await render(<DownloadsPanel list={[entry({})]} onClose={close} />)
+  expect(document.activeElement).toBe(field)
+  // Only bytes arrived, so nothing took the keyboard from the text the user reads.
+  document.body.focus()
+  await render(<DownloadsPanel list={[entry({ received: 13_000_000 })]} onClose={close} />)
+  expect(document.activeElement).toBe(document.body)
 })

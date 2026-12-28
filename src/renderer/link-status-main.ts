@@ -1,6 +1,6 @@
 import './colors.css'
 import './link-status.css'
-import { fitAddress } from '../shared/link-status'
+import { fitAddress, fitSite } from '../shared/link-status'
 import type { LinkStatusData } from '../shared/types'
 import { colorVars } from './colors'
 
@@ -13,15 +13,16 @@ function draw(): void {
   if (!data) return
   for (const [name, value] of Object.entries(colorVars(data.colors))) status.style.setProperty(name, String(value))
   status.classList.toggle('right', data.right)
+  status.classList.toggle('notice', !!data.notice)
   status.hidden = false
   const put = (start: string, end: string): void => {
     site!.textContent = start
     rest!.textContent = end
   }
-  const cut = fitAddress(data, (address) => {
-    put('', address)
-    return text!.scrollWidth <= text!.clientWidth
-  })
+  const fits = () => text!.scrollWidth <= text!.clientWidth
+  const { rest: words } = data
+  if (data.notice) return put(fitSite(data.site, (start) => (put(start, words), fits())), words)
+  const cut = fitAddress(data, (address) => (put('', address), fits()))
   put(cut.site, cut.rest)
 }
 

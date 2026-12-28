@@ -39,6 +39,16 @@ describe('FilesPanel', () => {
     expect(byClass(page.container, 'file')).toHaveLength(1)
   })
 
+  it('opens a file with Enter on its row', async () => {
+    const openFile = vi.fn()
+    filesApi(['/d'], { filesList: async () => [file('/d/a.txt')], openFile })
+    const page = await mount(<FilesPanel />)
+    await page.act(() => propsOf(byClass(page.container, 'root-name')[0]!).onClick(event()))
+    const row = byClass(page.container, 'file')[0]!
+    await page.act(() => propsOf(row).onKeyDown(event({ key: 'Enter', target: row, currentTarget: row })))
+    expect([propsOf(row).tabIndex, openFile.mock.calls]).toEqual([0, [['/d/a.txt']]])
+  })
+
   it('says that a long folder is cut', async () => {
     filesApi(['/d'], { filesList: async () => Array.from({ length: 500 }, (_, i) => file(`/d/${i}`)) })
     const page = await mount(<FilesPanel />)
