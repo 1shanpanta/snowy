@@ -31,6 +31,8 @@ export type SiteInfoDeps = {
   spaceName(profileId: string): string
   confirmDelete(message: string, detail: string): Promise<boolean>
   notify(text: string): void
+  /** The page loads again because of what the user chose here. */
+  reloads(wc: WebContents): void
 }
 
 /** The page on screen, as the store has it. */
@@ -144,7 +146,9 @@ export class SiteInfo {
       const page = this.committed.get(wc)
       if (wc.session !== session || page === undefined) continue
       // A frame of the site can hold the camera inside a page of another one.
-      if (siteOf(page) === site || wc.mainFrame.framesInSubtree.some((frame) => siteOf(frame.url) === site)) loadAgain(wc, page)
+      if (siteOf(page) !== site && !wc.mainFrame.framesInSubtree.some((frame) => siteOf(frame.url) === site)) continue
+      this.deps.reloads(wc)
+      loadAgain(wc, page)
     }
   }
 

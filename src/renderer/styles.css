@@ -87,13 +87,14 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .root-name { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; padding: 4px 6px; border-radius: 6px; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .root-name:hover { background: rgba(255, 255, 255, 0.06); }
 .root .icon { opacity: 0; }
-.root:is(:hover, :focus-within) .icon { opacity: 1; }
+/* focus-visible and not focus-within: after a click with the mouse the button must go again. */
+.root:is(:hover, :has(:focus-visible)) .icon { opacity: 1; }
 .file { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: default; }
 .file:hover { background: rgba(255, 255, 255, 0.06); }
 .file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file .hint { max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 11.5px; }
 .file .reveal { opacity: 0; width: 22px; height: 22px; }
-.file:is(:hover, :focus-within) .reveal { opacity: 1; }
+.file:is(:hover, :focus-visible, :has(:focus-visible)) .reveal { opacity: 1; }
 .stopped { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 8px 10px; padding: 8px 10px; border-radius: 9px; background: var(--soft); border: 1px solid var(--edge); }
 .stopped span { flex: 1; }
 .stopped button { padding: 3px 10px; border-radius: 6px; color: var(--ink); background: var(--ice); font-weight: 600; }

@@ -2071,6 +2071,12 @@ describe('the site in the address field', () => {
     expect(loads.flatMap((spy) => spy.mock.calls)).toEqual([])
     choose('Camera: Allowed', 'Deny')
     expect(loads.map((spy) => spy.mock.calls)).toEqual([[[A]], [[`${A}two`]], []])
+    // The page behind has unsaved work. It must not keep the camera without a word.
+    fake.boxes.length = 0
+    fake.response = 0
+    const preventDefault = vi.fn()
+    second.emit('will-prevent-unload', { preventDefault })
+    expect([fake.boxes.length, preventDefault.mock.calls.length]).toEqual([1, 1])
   })
 
   // `reload` does nothing on a page that came from a form, and a load of an address with a fragment only scrolls.
@@ -2721,7 +2727,7 @@ describe('closing a tab with unsaved work', () => {
     ['is in front while the user is in another app', B, () => (main().isFocused = () => false)],
     ['is moved by an agent', B, () => {
       server.shared.set('b', ['bot'])
-      server.agents = [agent({ step: 'navigate' })]
+      server.agents = [agent({ working: true })]
     }]
   ])('keeps a page that %s, with a notice and no box, and the user stays where they are', async (_name, url, set) => {
     await open()
@@ -2739,8 +2745,8 @@ describe('closing a tab with unsaved work', () => {
   })
 
   it.each<[string, object, () => void]>([
-    ['the user took the tab over', { step: 'waiting on you: help' }, () => server.taken.add('b')],
-    ['the agent waits for an answer', { step: 'waiting on you: question', waiting: 'question' }, () => undefined]
+    ['the user took the tab over', { working: true }, () => server.taken.add('b')],
+    ['the agent only waits for an answer', { step: 'asking you a question', working: false }, () => undefined]
   ])('lets the user leave a shared page while %s', async (_name, work, set) => {
     await open()
     server.shared.set('b', ['bot'])
@@ -2749,6 +2755,30 @@ describe('closing a tab with unsaved work', () => {
     fake.response = LEAVE
     expect(moves(B)).toBe(true)
     expect(fake.boxes).toMatchObject([{ message: 'Leave b.com?' }])
+  })
+
+  it.each<[string, () => void]>([
+    ['Reload', () => ipc('reload', 'b')],
+    ['Back', () => ipc('back', 'b')],
+    ['a typed address', () => ipc('navigate', 'b', 'c.com')]
+  ])('asks for %s of the user also while an agent works in the tab, and only once', async (_name, act) => {
+    await open()
+    server.shared.set('b', ['bot'])
+    server.agents = [agent({ working: true })]
+    fake.response = STAY
+    act()
+    expect(moves(B)).toBe(false)
+    expect(fake.boxes).toHaveLength(1)
+    expect(moves(B)).toBe(false)
+    expect(fake.boxes).toHaveLength(1)
+  })
+
+  it.each(['did-stop-loading', 'did-navigate-in-page'])('forgets a reload of the user after %s', async (event) => {
+    await open()
+    ipc('reload', 'a')
+    page(A).emit(event, {}, A, true)
+    expect(moves(A)).toBe(false)
+    expect(fake.boxes).toEqual([])
   })
 
   it('brings a tab behind to the front before it asks', async () => {
@@ -5390,7 +5420,7 @@ describe('a page in full screen', () => {
     [
       'an agent that has the tab runs a step',
       () => {
-        server.agents = [agent({ step: 'Clicking' })]
+        server.agents = [agent({ working: true })]
         server.shared.set('a', ['bot'])
       }
     ]
@@ -5407,7 +5437,7 @@ describe('a page in full screen', () => {
 
   it('takes the window when the agent that has the tab is idle', async () => {
     const view = await watching()
-    server.agents = [agent({ step: null }), agent({ client: 'other', step: 'Clicking' })]
+    server.agents = [agent({ working: false }), agent({ client: 'other', working: true })]
     server.shared.set('a', ['bot'])
     view.webContents.emit('enter-html-full-screen')
     expect(view.bounds).toEqual(whole)

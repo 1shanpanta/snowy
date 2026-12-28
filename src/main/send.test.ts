@@ -17,6 +17,7 @@ const { sendToAgent } = await import('./send')
 
 const agent = (client: string, profiles: string[], stopped = false): AgentInfo => ({
   client,
+  working: false,
   profiles,
   connected: true,
   sessions: 1,

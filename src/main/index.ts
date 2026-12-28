@@ -269,7 +269,8 @@ const siteInfo = new SiteInfo({
   userPages: () => [...views].flatMap(([id, view]) => (store.get(id)?.owner === null && view.webContents ? [view.webContents] : [])),
   spaceName: (id) => store.snapshot().profiles.find((profile) => profile.id === id)?.name ?? id,
   confirmDelete: (message, detail) => confirmDelete(message, detail),
-  notify: (text) => notify(text)
+  notify: (text) => notify(text),
+  reloads: (wc) => markSent(wc)
 })
 
 // Every session passes here once, so each space gets the handlers before its first page loads.
@@ -458,6 +459,7 @@ function historyMenu(id: string, back: boolean): void {
   const items = historyChoices(past.entries, past.index, back)
   if (items.length === 0) return
   const pick = (index: number) => {
+    markSent(views.get(id)?.webContents)
     goToEntry(id, index)
     focusFront(id)
   }
@@ -602,9 +604,9 @@ const covered = (): boolean => homeOpen || devicesOpen
 const frontPage = (): WebContents | undefined =>
   covered() || !store.activeId ? undefined : views.get(store.activeId)?.webContents
 
-/** True while an agent that can use this tab runs a step. One that waits for the user moves nothing. */
+/** True while an agent that can use this tab runs a step. One that only waits for the user moves nothing. */
 function agentWorksIn(id: string): boolean {
-  const busy = new Set(agentServer?.agents().filter((agent) => agent.step && !agent.waiting).map((agent) => agent.client))
+  const busy = new Set(agentServer?.agents().filter((agent) => agent.working).map((agent) => agent.client))
   return agentServer?.activeClients(id).some((client) => busy.has(client)) ?? false
 }
 
@@ -619,9 +621,22 @@ function fillsScreen(wc: WebContents): boolean {
   return !!id && wc === frontPage() && ownerOf(wc) === null && win.isFocused() && !agentWorksIn(id)
 }
 
+/** Pages the user sent somewhere, so unsaved work in them gets a question also behind another tab. */
+const sentByUser = new WeakSet<WebContents>()
+
+function markSent(wc: WebContents | undefined): void {
+  if (!wc) return
+  sentByUser.add(wc)
+  const done = () => sentByUser.delete(wc)
+  wc.once('did-stop-loading', done)
+  // A step inside the same page loads nothing.
+  wc.once('did-navigate-in-page', done)
+}
+
 /** A page that does not answer ignores a reload, so it gets a new process. */
 function reload(wc: WebContents | undefined, ignoringCache = false): void {
   if (!wc || frozen.end(wc)) return
+  markSent(wc)
   if (ignoringCache) wc.reloadIgnoringCache()
   else wc.reload()
 }
@@ -974,9 +989,9 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     if (store.get(id)?.owner !== null) return event.preventDefault()
     const host = hostOf(wc.getURL())
     const behind = covered() || store.activeId !== id
-    // Only a close takes the user to its page. A page that moves by itself, or an agent that moves it, must
-    // not take the screen or open a window, so the page stays.
-    if (!closes && (behind || !win.isFocused() || agentWorksIn(id))) {
+    // Only what the user did takes them to the page. A page that moves by itself, or an agent that moves it,
+    // must not take the screen or open a window, so the page stays.
+    if (!sentByUser.delete(wc) && !closes && (behind || !win.isFocused() || agentWorksIn(id))) {
       return notify(`${host || 'A page'} has unsaved changes, so it did not move on`)
     }
     // The user must see the page that the question is about.
@@ -2181,6 +2196,7 @@ function wireIpc(): void {
     }
     // The user asked for this address, also when it is the one a woken tab loads.
     reloading.delete(id)
+    markSent(wc)
     void wc?.loadURL(url).catch(() => undefined)
     showActive()
   })
@@ -2188,6 +2204,7 @@ function wireIpc(): void {
   const onPageButton = (channel: string, act: (id: string) => void) =>
     onChrome(channel, (id) => {
       if (!isStr(id)) return
+      markSent(page(id))
       act(id)
       focusFront(id)
     })

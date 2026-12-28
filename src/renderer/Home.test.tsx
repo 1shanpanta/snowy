@@ -4,7 +4,7 @@ import type { AgentInfo, AppState } from '../shared/types'
 import Home from './Home'
 
 const agent = (client: string): AgentInfo => ({
-  client, profiles: ['personal'], connected: false, sessions: 0, step: null, tabs: 0, lastAt: 0, stopped: false, waiting: null, inbox: 0
+  client, profiles: ['personal'], connected: false, sessions: 0, step: null, working: false, tabs: 0, lastAt: 0, stopped: false, waiting: null, inbox: 0
 })
 const props = (agents: AgentInfo[]) => ({
   state: { profiles: [{ id: 'personal', name: 'Personal' }], groups: [{ id: 'g', profileId: 'personal', name: 'Main' }], activeProfileId: 'personal', tabs: [], questions: [], mentions: [], recipeRuns: [], agents } as unknown as AppState,

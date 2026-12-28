@@ -66,6 +66,8 @@ export type AgentInfo = {
   /** Session ids that are connected now. */
   sessions: number
   step: string | null
+  /** True while any call runs that does not only wait for the user. */
+  working: boolean
   tabs: number
   lastAt: number
   stopped: boolean

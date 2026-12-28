@@ -29,6 +29,13 @@ function largest(max: number, passes: (count: number) => boolean): number {
   return low
 }
 
+/** The site of a notice, cut at its start, so the words after it always fit. The end says whose site it is. */
+export function fitSite(site: string, fits: (site: string) => boolean): string {
+  if (fits(site)) return site
+  const end = (count: number) => `…${site.slice(site.length - count)}`
+  return end(Math.max(largest(site.length - 1, (count) => fits(end(count))), 0))
+}
+
 /**
  * Cuts an address to its box with one ellipsis. It takes the middle of the rest, so the start of the
  * path and the end stay. A host that is wider than the box loses its start, and then nothing follows it.
@@ -38,6 +45,5 @@ export function fitAddress({ site, rest }: LinkParts, fits: (text: string) => bo
   const cut = (keep: number) => `${rest.slice(0, Math.ceil(keep / 2))}…${rest.slice(rest.length - Math.floor(keep / 2))}`
   const keep = largest(rest.length - 1, (count) => fits(site + cut(count)))
   if (keep >= 0) return { site, rest: cut(keep) }
-  const end = (count: number) => `…${site.slice(site.length - count)}`
-  return { site: end(Math.max(largest(site.length - 1, (count) => fits(end(count))), 0)), rest: '' }
+  return { site: fitSite(site, fits), rest: '' }
 }

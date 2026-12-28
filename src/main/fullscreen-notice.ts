@@ -19,8 +19,7 @@ export class FullScreenNotice {
   constructor(private deps: Deps) {}
 
   start(host: string): void {
-    // The end of a long name says whose site it is.
-    this.due = host.length > 40 ? `…${host.slice(-39)}` : host || 'This page'
+    this.due = host || 'This page'
     this.show()
   }
 
