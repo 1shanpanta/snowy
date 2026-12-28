@@ -78,7 +78,7 @@ import { SpareTab } from './spare-tab'
 import { Suggestions } from './suggestions'
 import { CLOSED_LIMIT, TabStore } from './store'
 import { tabMenu, tabsBelow } from './tab-menu'
-import { Closing, refusesToClose, unsavedLine } from './unsaved'
+import { ANSWER_MS, Closing, refusesToClose, unsavedLine } from './unsaved'
 import { zoomPercent, zoomStep } from './zoom'
 
 /** The sidebar, the toolbar and the page are rounded tiles with a gap around each. The numbers match styles.css. */
@@ -443,8 +443,9 @@ function goToEntry(id: string, index: number): void {
   showActive()
 }
 
-/** One step back or forward. */
-function step(id: string, by: 1 | -1): void {
+/** One step back or forward, by the user. */
+function stepByUser(id: string, by: 1 | -1): void {
+  markSent(views.get(id)?.webContents)
   const history = views.get(id)?.webContents?.navigationHistory
   if (history) return by < 0 ? history.goBack() : history.goForward()
   const past = asleep.get(id)
@@ -621,16 +622,16 @@ function fillsScreen(wc: WebContents): boolean {
   return !!id && wc === frontPage() && ownerOf(wc) === null && win.isFocused() && !agentWorksIn(id)
 }
 
-/** Pages the user sent somewhere, so unsaved work in them gets a question also behind another tab. */
-const sentByUser = new WeakSet<WebContents>()
+/** When the user last sent a page somewhere, so unsaved work in it gets a question also behind another tab. */
+const sentByUser = new WeakMap<WebContents, number>()
 
-function markSent(wc: WebContents | undefined): void {
-  if (!wc) return
-  sentByUser.add(wc)
-  const done = () => sentByUser.delete(wc)
-  wc.once('did-stop-loading', done)
-  // A step inside the same page loads nothing.
-  wc.once('did-navigate-in-page', done)
+const markSent = (wc: WebContents | undefined): void => void (wc && sentByUser.set(wc, Date.now()))
+
+/** True once, and only while the page can still answer. No event tells that a reload or a step did nothing. */
+function wasSent(wc: WebContents): boolean {
+  const at = sentByUser.get(wc)
+  sentByUser.delete(wc)
+  return at !== undefined && Date.now() - at < ANSWER_MS
 }
 
 /** A page that does not answer ignores a reload, so it gets a new process. */
@@ -872,7 +873,13 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
   downloads.watch(wc)
   wc.on('context-menu', (_e, params) => {
     if (wc !== frontPage()) return
-    const items = pageMenu(wc, params, downloads.mediaMenu(wc, params), (url) => openUrlTab(url, false), (text) => clipboard.writeText(text))
+    const items = pageMenu(wc, params, {
+      save: downloads.mediaMenu(wc, params),
+      openTab: (url) => openUrlTab(url, false),
+      copyText: (text) => clipboard.writeText(text),
+      step: (by) => stepByUser(id, by),
+      reload: () => reload(wc)
+    })
     Menu.buildFromTemplate(items).popup({ window: win })
   })
   siteInfo.watch(wc)
@@ -991,7 +998,7 @@ function ensureView(id: string, fresh = false, popup?: Popup, behind = false): W
     const behind = covered() || store.activeId !== id
     // Only what the user did takes them to the page. A page that moves by itself, or an agent that moves it,
     // must not take the screen or open a window, so the page stays.
-    if (!sentByUser.delete(wc) && !closes && (behind || !win.isFocused() || agentWorksIn(id))) {
+    if (!wasSent(wc) && !closes && (behind || !win.isFocused() || agentWorksIn(id))) {
       return notify(`${host || 'A page'} has unsaved changes, so it did not move on`)
     }
     // The user must see the page that the question is about.
@@ -2204,12 +2211,11 @@ function wireIpc(): void {
   const onPageButton = (channel: string, act: (id: string) => void) =>
     onChrome(channel, (id) => {
       if (!isStr(id)) return
-      markSent(page(id))
       act(id)
       focusFront(id)
     })
-  onPageButton('back', (id) => step(id, -1))
-  onPageButton('forward', (id) => step(id, 1))
+  onPageButton('back', (id) => stepByUser(id, -1))
+  onPageButton('forward', (id) => stepByUser(id, 1))
   onPageButton('reload', (id) => reload(page(id)))
   onChrome('history-menu', (id, back) => {
     if (isStr(id) && typeof back === 'boolean') historyMenu(id, back)
@@ -2360,8 +2366,8 @@ function buildMenu(): void {
       {
         label: 'Go',
         submenu: [
-          { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => frontPage()?.navigationHistory.goBack() },
-          { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => frontPage()?.navigationHistory.goForward() },
+          { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => store.activeId && !covered() && stepByUser(store.activeId, -1) },
+          { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => store.activeId && !covered() && stepByUser(store.activeId, 1) },
           { type: 'separator' },
           { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => pageStar.toggle() },
           { type: 'separator' },

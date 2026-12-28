@@ -9,10 +9,9 @@ function rightClick(params: object, save: { label: string; click: () => void }[]
     copy: vi.fn(),
     cut: vi.fn(),
     paste: vi.fn(),
-    reload: vi.fn(),
     copyImageAt: vi.fn(),
     replaceMisspelling: vi.fn(),
-    navigationHistory: { canGoBack: () => true, canGoForward: () => false, goBack: vi.fn(), goForward: vi.fn() }
+    navigationHistory: { canGoBack: () => true, canGoForward: () => false }
   }
   const all = {
     x: 5,
@@ -28,19 +27,22 @@ function rightClick(params: object, save: { label: string; click: () => void }[]
   }
   const openTab = vi.fn()
   const copyText = vi.fn()
-  const items = pageMenu(page as never, all as never, save, openTab, copyText)
+  const step = vi.fn()
+  const reload = vi.fn()
+  const items = pageMenu(page as never, all as never, { save, openTab, copyText, step, reload })
   const click = (label: string) => (items.find((item) => item.label === label)!.click as () => void)()
-  return { page, items, openTab, copyText, click, labels: items.map((item) => item.label ?? '-') }
+  return { page, items, step, reload, openTab, copyText, click, labels: items.map((item) => item.label ?? '-') }
 }
 
 it('goes back, forward and reloads on an empty part of the page', () => {
-  const { page, items, labels, click } = rightClick({})
+  const { items, step, reload, labels, click } = rightClick({})
   expect(labels).toEqual(['Back', 'Forward', 'Reload'])
   expect(items.map((item) => item.enabled)).toEqual([true, false, undefined])
   click('Back')
+  click('Forward')
   click('Reload')
-  expect(page.navigationHistory.goBack).toHaveBeenCalledOnce()
-  expect(page.reload).toHaveBeenCalledOnce()
+  expect(step.mock.calls).toEqual([[-1], [1]])
+  expect(reload).toHaveBeenCalledOnce()
 })
 
 it('opens or copies a link, and only copies one that snowy cannot open', () => {
@@ -88,8 +90,8 @@ it('puts the link before the image when the image is a link', () => {
 })
 
 it('does nothing when the page closed while the menu was open', () => {
-  const { page, click } = rightClick({})
+  const { page, reload, click } = rightClick({})
   page.gone = true
   click('Reload')
-  expect(page.reload).not.toHaveBeenCalled()
+  expect(reload).not.toHaveBeenCalled()
 })

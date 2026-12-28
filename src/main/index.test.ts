@@ -2760,6 +2760,11 @@ describe('closing a tab with unsaved work', () => {
   it.each<[string, () => void]>([
     ['Reload', () => ipc('reload', 'b')],
     ['Back', () => ipc('back', 'b')],
+    ['Cmd+[', () => menuItem('Go', 'Back').click()],
+    ['Reload in the right-click menu', () => {
+      page(B).emit('context-menu', {}, { linkURL: '', selectionText: '', editFlags: {} })
+      fake.menus.at(-1).find((item: any) => item.label === 'Reload').click()
+    }],
     ['a typed address', () => ipc('navigate', 'b', 'c.com')]
   ])('asks for %s of the user also while an agent works in the tab, and only once', async (_name, act) => {
     await open()
@@ -2773,10 +2778,10 @@ describe('closing a tab with unsaved work', () => {
     expect(fake.boxes).toHaveLength(1)
   })
 
-  it.each(['did-stop-loading', 'did-navigate-in-page'])('forgets a reload of the user after %s', async (event) => {
+  it('forgets a reload of the user once the page had time to answer', async () => {
     await open()
     ipc('reload', 'a')
-    page(A).emit(event, {}, A, true)
+    vi.advanceTimersByTime(1500)
     expect(moves(A)).toBe(false)
     expect(fake.boxes).toEqual([])
   })

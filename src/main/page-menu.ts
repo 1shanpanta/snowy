@@ -14,13 +14,20 @@ function shorten(text: string): string {
   return (letters.length > SHOWN ? `${letters.slice(0, SHOWN).join('').trim()}...` : letters.join('')).replace(/&/g, '&&')
 }
 
-/** The right-click menu of a page. `save` holds the items that save the image or video under the pointer. */
+export type PageMenuActions = {
+  /** The items that save the image or video under the pointer. */
+  save: Item[]
+  openTab(url: string): void
+  copyText(text: string): void
+  step(by: 1 | -1): void
+  reload(): void
+}
+
+/** The right-click menu of a page. */
 export function pageMenu(
   wc: WebContents,
   params: ContextMenuParams,
-  save: Item[],
-  openTab: (url: string) => void,
-  copyText: (text: string) => void
+  { save, openTab, copyText, step, reload }: PageMenuActions
 ): MenuItemConstructorOptions[] {
   const { linkURL, mediaType, isEditable, editFlags, misspelledWord, dictionarySuggestions, x, y } = params
   const selected = params.selectionText.trim()
@@ -49,9 +56,9 @@ export function pageMenu(
   const groups: Item[][] = [link, media, spelling, text].filter((group) => group.length > 0)
   if (groups.length === 0) {
     groups.push([
-      { label: 'Back', enabled: history.canGoBack(), click: () => history.goBack() },
-      { label: 'Forward', enabled: history.canGoForward(), click: () => history.goForward() },
-      { label: 'Reload', click: () => wc.reload() }
+      { label: 'Back', enabled: history.canGoBack(), click: () => step(-1) },
+      { label: 'Forward', enabled: history.canGoForward(), click: () => step(1) },
+      { label: 'Reload', click: reload }
     ])
   }
   return groups.flatMap((group, at) => [
