@@ -1,0 +1,26 @@
+---
+const questions = [
+  ['Which Macs can run snowy?', 'The signed download is for Macs with Apple silicon. Open the disk image and drag snowy into Applications.'],
+  ['Do I need a coding agent?', 'No. Browse with vertical tabs, import your bookmarks and use the command bar without connecting an agent.'],
+  ['Can an agent see my other tabs?', 'An agent session sees the tabs it opens and the ones you share with it. Right-click a tab to share it with an agent.'],
+  ['How do I take over a tab?', 'Press Command + Shift + H to take control of an agent tab. Press the same keys again to hand it back.'],
+  ['Can I remove an agent?', 'Yes. Choose Revoke next to the agent on Home to end its access.'],
+  ['How much does snowy cost?', 'snowy is free and open source under the MIT license. You connect your own coding agent.']
+]
+---
+<section class="wrap chapter split" id="faq">
+  <h2>Common questions.</h2>
+  <div>
+    {questions.map(([question, answer]) => (
+      <details>
+        <summary>{question}</summary>
+        <p>{answer}</p>
+      </details>
+    ))}
+  </div>
+</section>
+
+<style>
+  section { align-items: start }
+  p { padding-bottom: 26px; color: var(--soft); font-size: 17px; max-width: 50ch }
+</style>

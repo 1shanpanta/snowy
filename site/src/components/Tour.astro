@@ -1,0 +1,87 @@
+---
+const chapters = [
+  ['Agent tabs', 'Codex checks the build in its own tabs. Your cursor stays where you left it.'],
+  ['Questions', 'Answer a question on Home when you’re ready to switch back.'],
+  ['Review', 'Open the pull request your agent finished, right from the review queue.']
+]
+---
+<div id="tour" aria-label="Product tour" role="region">
+  <div class="stage">
+    <div class="frame">
+      <picture>
+        <source media="(max-width: 700px)" srcset="/assets/compact.webp" width="1656" height="1288" />
+        <img src="/assets/question.webp" width="2360" height="1360" fetchpriority="high"
+          alt="The Studio space has two Codex tabs. On Home, Codex asks which layout to check first." />
+      </picture>
+      <picture class="question">
+        <source media="(max-width: 700px)" srcset="/assets/question-close.webp" />
+        <img src="/assets/question.webp" alt="" loading="lazy" />
+      </picture>
+      <picture class="review">
+        <source media="(max-width: 700px)" srcset="/assets/review-close.webp" />
+        <img src="/assets/review.webp" loading="lazy"
+          alt="A pull request from Codex is ready to open in the review queue." />
+      </picture>
+    </div>
+    <div class="caption">
+      <div class="choices">
+        {chapters.map(([title], i) => <button aria-pressed={i === 0}>{title}</button>)}
+      </div>
+      {chapters.map(([, caption], i) => <p hidden={i !== 0}>{caption}</p>)}
+    </div>
+  </div>
+</div>
+
+<script>
+  import '../scripts/tour'
+</script>
+
+<style>
+  #tour { scroll-margin-top: -16px }
+  .stage { padding: 0 0 26px }
+  .frame { position: relative; width: min(88%, 1180px); margin-inline: auto }
+  picture { display: block; transition: transform 780ms var(--ease), opacity 420ms }
+  picture + picture { position: absolute; inset: 0; opacity: 0 }
+  picture + picture img { height: 100% }
+  [data-step="2"] .review { opacity: 1 }
+  @media (min-width: 701px) {
+    .question { display: none }
+    [data-step="1"] picture { transform: translate(-14%, 9%) scale(1.44) }
+  }
+  .caption { margin-top: 24px; padding-inline: 16px }
+  .choices { display: none; justify-content: center; gap: clamp(15px, 3vw, 40px) }
+  [data-step] .choices { display: flex }
+  button {
+    position: relative;
+    min-height: 44px;
+    color: #c6d5e8;
+    font-size: 15px;
+    font-weight: 570;
+    letter-spacing: -.02em;
+  }
+  button::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: currentColor;
+    opacity: .24;
+  }
+  button:hover, button[aria-pressed=true] { color: white }
+  button[aria-pressed=true]::before { opacity: 1 }
+  p { text-wrap: balance; font-size: clamp(15px, 1.25vw, 19px); min-height: 3em }
+  @media (max-width: 700px) {
+    .frame { width: calc(100% - 32px) }
+    [data-step="1"] .question { opacity: 1 }
+    .caption { margin-top: 32px }
+  }
+  @media (prefers-reduced-motion: no-preference) and (min-height: 610px) {
+    #tour[data-step] .stage { position: sticky; top: max(var(--bar) + 18px, 50svh - 25.4vw - 50px) }
+    #tour[data-step]::after { content: ''; display: block; height: 145svh }
+    .frame { max-width: calc((100svh - 258px) * 1.735) }
+    @media (max-width: 700px) {
+      #tour[data-step] .stage { top: max(80px, 55svh - 39vw - 40px) }
+      .frame { max-width: calc((100svh - 258px) * 1.285) }
+    }
+  }
+</style>
