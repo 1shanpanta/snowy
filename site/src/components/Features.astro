@@ -1,54 +1,69 @@
 ---
-import Icon from './Icon.astro'
+import alpenglow from '../../../src/renderer/walls/alpenglow-small.webp'
+import mist from '../../../src/renderer/walls/mist-small.webp'
+import aurora from '../../../src/renderer/walls/aurora-small.webp'
+
+const looks = [
+  { name: 'Alpenglow', thumbnail: alpenglow },
+  { name: 'Mist', thumbnail: mist },
+  { name: 'Aurora', thumbnail: aurora }
+]
 ---
 
-<section class="features" id="features">
-  <h2>Features</h2>
-  <div class="feature">
-    <img src="/assets/window-home.webp" width="2400" height="1545" loading="lazy" alt="Home shows a question about submitting a release, the review queue, step 2 of a 4 step recipe and the agents list.">
-    <ul>
-      <li><Icon name="windows" />Keep typing. Your agent has its own tabs.</li>
-      <li><Icon name="home" />Find questions and reviews in Home.</li>
-      <li><Icon name="folder" />Name your spaces. Keep logins separate.</li>
-      <li><Icon name="sidebar" />Scan open tabs in the sidebar.</li>
-      <li><Icon name="command" />Open the command bar with Cmd+K.</li>
-      <li><Icon name="record" />Record what you do in a tab.</li>
-      <li><Icon name="clipboard" />Track recipe progress in Home.</li>
-    </ul>
+<section class="wrap chapter" id="features">
+  <h2>A different view of home.</h2>
+  <p>Pick a wallpaper and snowy takes its colors from the picture.<br /> Try a few of the built-in views.</p>
+  <fieldset>
+    <legend>Choose a wallpaper to preview</legend>
+    {looks.map(({ name, thumbnail }, i) => (
+      <label>
+        <input type="radio" name="wallpaper" checked={i === 0} />
+        <img src={thumbnail.src} width="60" height="40" loading="lazy" alt="" />
+        {name}
+      </label>
+    ))}
+    <div class="frame">
+      {looks.map(({ name }) => (
+        <img src={'/assets/' + name.toLowerCase() + '.webp'} width="2360" height="1360" loading="lazy"
+          alt={'Home with the ' + name + ' wallpaper and matching sidebar colors.'} />
+      ))}
+    </div>
+  </fieldset>
+  <div class="notes">
+    <p><strong>Keep logins separate.</strong> Give each project a space with its own tabs and cookies.</p>
+    <p><strong>Find a page with <kbd>⌘ K</kbd>.</strong> Search open tabs, bookmarks and history in the current space.</p>
   </div>
 </section>
 
 <style>
-  /* Account for the space below the window inside the exported image. */
-  section.features { margin-top: calc(var(--space) - 5%) }
-  h2 { margin-bottom: clamp(26px, 3vw, 48px) }
-  img {
-    width: 108.7%;
-    margin-inline: -4.35%;
+  section { text-align: center }
+  fieldset { border: 0; padding: 0; margin: 34px 0 0; min-width: 0 }
+  legend, input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+  label {
+    display: inline-grid;
+    justify-items: center;
+    width: clamp(86px, 12vw, 110px);
+    font-size: 14px;
+    font-weight: 540;
+    gap: 10px;
+    color: var(--soft);
+    cursor: pointer;
   }
-  .feature {
-    display: grid;
-    align-items: center;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: clamp(32px, 4vw, 64px);
-  }
-  .features li {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-height: clamp(52px, 4.1vw, 62px);
-    font-size: clamp(16px, 1.28vw, 19px);
-    letter-spacing: -.02em;
-  }
-  .features li + li { border-top: 1px solid #c7e3ff24 }
-  @media (max-width: 940px) {
-    .feature { display: flex; flex-direction: column; gap: 14px }
-    .features ul { width: 100% }
-  }
-  @media (max-width: 600px) {
-    .features li { --icon-size: 20px; gap: 10px; font-size: clamp(14px, 3.95vw, 17px) }
-  }
-  @media (max-width: 365px) {
-    .features li { font-size: 13px; gap: 8px }
+  label img { border-radius: 7px; width: 60px; height: 40px; object-fit: cover }
+  label:has(:checked), label:hover { color: white }
+  input:checked + img { outline: 2px solid var(--ice); outline-offset: 3px }
+  input:focus-visible + img { outline: 3px solid #66beff; outline-offset: 4px }
+  .frame { display: grid; margin: 40px auto 0 }
+  .frame img { grid-area: 1 / 1; opacity: 0; transition: opacity 400ms }
+  fieldset:has(label:first-of-type :checked) .frame img:first-child,
+  fieldset:has(label:nth-of-type(2) :checked) .frame img:nth-child(2),
+  fieldset:has(label:last-of-type :checked) .frame img:last-child { opacity: 1 }
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 8%; text-align: left; margin-top: 40px }
+  .notes p { color: var(--soft); font-size: clamp(17px, 1.46vw, 22px); text-wrap: pretty }
+  strong { color: white; font-weight: 540 }
+  @media (max-width: 700px) {
+    br { display: none }
+    .notes { grid-template-columns: 1fr; gap: 16px; margin-top: 28px }
+    .frame { margin-top: 26px }
   }
 </style>

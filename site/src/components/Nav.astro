@@ -1,101 +1,82 @@
 ---
 import DownloadButton from './DownloadButton.astro'
 import Icon from './Icon.astro'
----
 
+const links = [
+  ['tour', 'Tour'], ['features', 'Browser'], ['agents', 'Agents'], ['safety', 'Safety'], ['faq', 'FAQ']
+]
+---
 <header>
-  <div class="bar">
-    <a href="/" class="brand">
+  <div class="wrap">
+    <a class="brand" href="#top">
       <img src="/assets/logo.webp" alt="" width="40" height="40" />
       snowy
     </a>
     <nav aria-label="Main">
-      <a href="/#features">features</a>
-      <a href="/#agents">agents</a>
-      <a href="/#safety">safety</a>
-      <a href="/#download">download</a>
+      {links.map(([id, label]) => <a href={'#' + id}>{label}</a>)}
     </nav>
     <div class="actions">
-      <button id="snow-control" type="button" aria-label="Pause snowfall" title="Pause snowfall" disabled>
-        <span class="pause"><Icon name="pause" size={20} /></span>
-        <span class="play"><Icon name="play" size={20} /></span>
+      <button id="snow-control" aria-label="Pause snowfall" disabled>
+        <span class="pause"><Icon name="pause" size={15} /></span>
+        <span class="play"><Icon name="play" size={15} /></span>
       </button>
-      <DownloadButton label="Download" variant="compact" />
+      <DownloadButton compact />
+      <button class="menu" popovertarget="links" aria-label="Menu"><Icon name="menu" size={20} /></button>
     </div>
+    <nav id="links" popover aria-label="Mobile">
+      {links.map(([id, label]) => <a href={'#' + id}>{label}</a>)}
+    </nav>
   </div>
 </header>
 
+<script>
+  const menu = document.querySelector<HTMLElement>('#links')!
+  menu.addEventListener('click', () => menu.hidePopover())
+  const header = document.querySelector('header')!
+  const shade = () => header.classList.toggle('shaded', scrollY > 24)
+  addEventListener('scroll', shade, { passive: true })
+  shade()
+</script>
+
 <style>
   header {
-    position: sticky;
+    position: fixed;
     top: 0;
-    z-index: 3;
-    background: #07152aba;
-    -webkit-backdrop-filter: blur(24px);
-    backdrop-filter: blur(24px);
-    border-bottom: 1px solid #d0eaff1c;
+    width: 100%;
+    z-index: 5;
+    transition: background .3s, backdrop-filter .3s;
   }
-  .bar {
-    height: var(--bar);
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
+  .shaded, #links {
+    background: #080e19cd;
+    backdrop-filter: blur(22px) saturate(140%);
+    box-shadow: inset 0 -1px var(--line);
   }
-  .actions, nav, nav a {
-    display: flex;
-    align-items: center;
-  }
-  nav { gap: clamp(16px, 2.6vw, 44px) }
-  nav a {
-    min-height: 44px;
-    min-width: 44px;
-    width: fit-content;
-    position: relative;
-    justify-content: center;
-    font-size: 15px;
-    font-weight: 520;
-    color: var(--soft);
-  }
-  nav a[aria-current], nav a:hover { color: white }
-  nav a[aria-current]::after {
-    content: "";
-    position: absolute;
-    bottom: 2px;
-    inset-inline: 0;
-    height: 2px;
-    background: var(--ice);
-    border-radius: 2px;
-  }
-  .actions { justify-self: end; gap: 10px }
-  button {
-    --icon-color: currentColor;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: none;
-    border-radius: 50%;
-    padding: 0;
-    background: none;
-    color: var(--soft);
-    cursor: pointer;
-  }
-  button:hover { background: #e1f5ff12; color: white }
-  button:disabled, button .play, button.paused .pause { display: none }
-  button.paused .play { display: block }
-  @media (max-width: 940px) {
-    .bar { grid-template-columns: auto 1fr auto }
-    nav { justify-self: center }
-    .actions { gap: 4px }
-  }
-  @media (max-width: 760px) {
-    .bar { grid-template-columns: 1fr auto; grid-template-rows: 60px 46px }
-    nav { grid-column: 1 / -1; grid-row: 2; width: 100%; justify-content: space-between; gap: 0 }
-    nav a { font-size: 14px }
-  }
-  /* A phone gets one row. The footer holds the same section links. */
-  @media (max-width: 600px) {
-    .bar { grid-template-rows: 60px }
+  .wrap { display: grid; grid-template-columns: 1fr auto 1fr; height: var(--bar); align-items: center }
+  .brand { justify-self: start }
+  nav, .actions, button { display: flex; align-items: center }
+  nav { gap: clamp(20px, 2.7vw, 42px); font-size: 15px; font-weight: 500 }
+  nav a { padding-block: 12px; color: #eff7ff }
+  nav a:hover { text-decoration: underline; text-underline-offset: 5px }
+  .actions { justify-self: end; gap: 8px }
+  button { width: 44px; height: 44px; justify-content: center }
+  .menu, #links, button:disabled, .play, .paused .pause { display: none }
+  .paused .play { display: block }
+  @media (max-width: 800px) {
+    .wrap { grid-template-columns: 1fr auto }
     nav { display: none }
+    .menu { display: flex; margin-right: -10px }
+    .actions { gap: 2px }
+    #links:popover-open {
+      display: grid;
+      gap: 0;
+      position: fixed;
+      inset: var(--bar) 12px auto;
+      width: auto;
+      max-height: calc(100dvh - var(--bar) - 12px);
+      padding: 12px 24px;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+    }
+    #links a + a { border-top: 1px solid var(--line) }
   }
 </style>

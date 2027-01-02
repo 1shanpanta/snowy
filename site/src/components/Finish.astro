@@ -1,27 +1,22 @@
 ---
 import DownloadButton from './DownloadButton.astro'
+import { VERSION } from '../release'
 ---
-
-<section class="finish" id="download">
-  <h2>
-    <img src="/assets/logo.webp" alt="" width="112" height="112" loading="lazy" />
-    snowy
-  </h2>
-  <DownloadButton label="Download for Mac" variant="primary" />
+<section id="download">
+  <h2>Get snowy for Mac.</h2>
+  <DownloadButton />
+  <p>Apple silicon · v{VERSION}</p>
 </section>
 
 <style>
-  .finish { text-align: center; padding-block: 16px }
-  .finish h2 {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: .18em;
-    font-size: clamp(64px, 6.6vw, 108px);
-    margin-bottom: 30px;
+  section {
+    padding: 150px 20px clamp(170px, 18vw, 300px);
+    text-align: center;
+    background: linear-gradient(var(--night), transparent 45% 75%, var(--night)), url(/assets/valley.webp) center / cover;
   }
-  img {
-    width: clamp(96px, 7.8vw, 120px);
-    filter: drop-shadow(0 8px 14px #0004);
+  h2 { margin-bottom: 32px }
+  p { margin-top: 14px; font-size: 14px }
+  @media (max-width: 650px) {
+    section { background-size: 100% 100% }
   }
 </style>

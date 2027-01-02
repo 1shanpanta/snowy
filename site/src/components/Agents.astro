@@ -1,60 +1,36 @@
 ---
-import Icon from './Icon.astro'
+import { AGENT_KINDS, agentCommand } from '../../../src/shared/agents'
 ---
-
-<section class="agents" id="agents">
-  <h2>Claude in Chrome, for every agent.</h2>
-  <p>Claude Code, Codex, Gemini&nbsp;CLI and opencode all drive the same Mac browser the same way.</p>
-  <ul class="tools">
-    <li>
-      <Icon name="terminal" />
-      Claude Code
-    </li>
-    <li>
-      <Icon name="code" />
-      Codex
-    </li>
-    <li>
-      <Icon name="prompt" />
-      Gemini CLI
-    </li>
-    <li>
-      <Icon name="braces" />
-      opencode
-    </li>
-  </ul>
-  <p>Use the <code>snowy</code> command or the stdio MCP server over a private socket.</p>
+<section class="wrap chapter split" id="agents">
+  <div>
+    <h2>Connect your coding agent.</h2>
+    <p>Install the snowy command from the File menu. Choose your agent, then run these commands in your terminal.</p>
+  </div>
+  <div class="list">
+    {AGENT_KINDS.map(({ label, id }, index) => (
+      <details name="agent" open={index === 0}>
+        <summary>{label}</summary>
+        <ol>
+          <li>Request access to snowy.<code>{agentCommand(id, 'connect')}</code></li>
+          <li>Choose Allow in snowy, then add the MCP server.<code>{agentCommand(id, 'mcp')}</code></li>
+        </ol>
+      </details>
+    ))}
+  </div>
 </section>
 
 <style>
-  p {
-    color: var(--soft);
-    font-size: clamp(17px, 1.4vw, 21px);
-    letter-spacing: -.02em;
-    text-align: center;
-    text-wrap: balance;
-    margin-top: 20px;
-  }
-  .tools {
-    --icon-size: 42px;
-    display: grid;
-    gap: var(--gap);
-    grid-template-columns: repeat(4, 1fr);
-    margin: clamp(26px, 3vw, 44px) 0 26px;
-  }
-  .tools li {
+  .list { min-height: 31rem }
+  ol { color: var(--soft); padding-bottom: 14px }
+  code {
+    display: block;
+    margin-block: 10px 18px;
+    padding: 14px 16px;
     border: 1px solid var(--line);
-    border-radius: 16px;
-    background: #08193370;
-    display: grid;
-    justify-items: center;
-    gap: 20px;
-    padding: 34px 8px;
-    font: 610 clamp(18px, 1.6vw, 24px)/1.2 var(--round);
-    letter-spacing: -.03em;
-  }
-  @media (max-width: 760px) {
-    .tools { --icon-size: 36px; grid-template-columns: repeat(2, minmax(0, 1fr)) }
-    .tools li { padding: 24px 4px; gap: 14px }
+    background: #111a26;
+    color: #c5e4ff;
+    border-radius: 10px;
+    user-select: all;
+    overflow-wrap: anywhere;
   }
 </style>

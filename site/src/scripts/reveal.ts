@@ -7,12 +7,12 @@ if (!motion.matches && 'IntersectionObserver' in window) {
       reveal.unobserve(entry.target)
       if (!motion.matches && entry.boundingClientRect.top > 0) {
         entry.target.animate(
-          [{ opacity: 0, translate: '0 .15em' }, { opacity: 1, translate: '0 0' }],
-          { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+          [{ opacity: 0, translate: '0 22px' }, { opacity: 1, translate: '0 0' }],
+          { duration: 540, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
         )
       }
     }
   })
 
-  document.querySelectorAll('main section[id]').forEach(section => reveal.observe(section))
+  document.querySelectorAll('main .chapter').forEach(section => reveal.observe(section))
 }

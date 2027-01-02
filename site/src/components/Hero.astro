@@ -1,51 +1,94 @@
 ---
+import { REPOSITORY, VERSION } from '../release'
 import DownloadButton from './DownloadButton.astro'
+import Icon from './Icon.astro'
+import Tour from './Tour.astro'
 ---
 
 <section class="hero">
-  <h1><span>clean.</span> <span>agentic.</span> <span>fast.</span></h1>
-  <p class="tagline">a mac browser your coding agents can drive.</p>
-  <DownloadButton label="Download for Mac" variant="primary" />
-  <div class="stage">
-    <img src="/assets/window-agent.webp" width="2400" height="1572" fetchpriority="high" alt="The snowy window with an agent tab open to a releases page and one item waiting in Home.">
+  <div class="scene" aria-hidden="true">
+    <img src="/assets/valley.webp" width="1774" height="887" alt="" fetchpriority="high" />
+    <canvas id="snow"></canvas>
+  </div>
+  <div class="story">
+    <div class="intro-block wrap">
+      <h1>Your agent browses.<br /><span>You keep typing.</span></h1>
+      <p>snowy is a Mac browser that keeps coding agents in background tabs.</p>
+      <div class="actions">
+        <DownloadButton />
+        <a href={REPOSITORY}><Icon name="github" size={19} />View on GitHub</a>
+      </div>
+      <div class="requirements">Free for Apple silicon · v{VERSION}</div>
+    </div>
+    <Tour />
   </div>
 </section>
 
 <style>
-  .hero {
-    text-align: center;
-    padding-top: clamp(44px, 4.2vw, 78px);
+  .hero { display: grid; text-align: center; isolation: isolate }
+  .hero > div { grid-area: 1 / 1; min-width: 0 }
+  .scene {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+    z-index: -1;
+    overflow: hidden;
+    background: #07285a;
   }
-  h1 span {
-    display: inline-block;
-    word-spacing: normal;
+  .scene img {
+    height: 100%;
+    mask-image: linear-gradient(black 80%, transparent);
   }
-  .tagline {
-    font-size: clamp(19px, 1.76vw, 29px);
-    color: #d1e2fa;
-    line-height: 1.3;
-    letter-spacing: -.032em;
-    margin: clamp(16px, 1.55vw, 26px) 0 clamp(26px, 2.3vw, 40px);
+  canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+  .scene::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(transparent 70%, var(--night));
   }
-  /* The windows include transparent shadow space on both sides. */
-  .stage {
-    width: 108.7%;
-    margin-inline: -4.35%;
-    margin-top: clamp(16px, 1.4vw, 26px);
+  .intro-block { padding-block: clamp(108px, 16svh, 200px) clamp(48px, 8svh, 108px) }
+  h1 span { color: #c2e2ff }
+  p {
+    width: fit-content;
+    margin: 22px auto 0;
+    font-size: clamp(17px, 1.48vw, 23px);
+    line-height: 1.4;
+    text-wrap: balance;
+    letter-spacing: -.026em;
+  }
+  .actions { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 32px }
+  .actions > a {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 52px;
+    padding-inline: 22px;
+    gap: 9px;
+    border-radius: 99px;
+    background: #11397250;
+    backdrop-filter: blur(16px);
+    border: 1px solid #ffffff59;
+    font-weight: 550;
+    transition: background 180ms;
+  }
+  .actions > a:hover { background: #0e346980 }
+  .requirements { margin-top: 14px; font-size: 14px; font-weight: 500; text-shadow: 0 1px 5px #05224a }
+  @media (max-width: 1000px) {
+    .scene img { height: min(100%, 760px); margin-top: min(15svh, 100px); mask-image: linear-gradient(transparent, black 25% 70%, transparent) }
+    p { max-width: 28em }
   }
   @media (max-width: 600px) {
-    .hero { padding-top: clamp(32px, 5svh, 54px) }
-    h1 span { display: block }
-    .tagline { font-size: min(4.25vw, 20px); margin: 24px auto; text-wrap: balance }
-    .stage { margin-top: 28px }
-  }
-  @keyframes word {
-    from { opacity: 0; translate: 0 .15em }
-    to { opacity: 1; translate: 0 0 }
+    .scene img { position: absolute; height: 440px; top: 188px; margin: 0; width: 114%; left: -7% }
+    .scene::after { background: linear-gradient(transparent 360px, #061b394d 455px, var(--night) 660px) }
+    .intro-block { width: calc(100% - 26px); padding-block: clamp(106px, 15svh, 136px) 64px }
+    h1 { font-size: 10.1vw; line-height: 1.05 }
+    p { max-width: 21em; padding-inline: 5px; margin-top: 18px }
+    .actions { margin-top: 24px; flex-direction: column; gap: 10px }
+    .actions > a { min-height: 44px; font-size: 15px; background: #092c5b91 }
+    .requirements { font-size: 13px }
   }
   @media (prefers-reduced-motion: no-preference) {
-    h1 span { animation: word 180ms var(--ease) backwards }
-    h1 span:nth-child(2) { animation-delay: 180ms }
-    h1 span:nth-child(3) { animation-delay: 360ms }
+    .intro-block { animation: enter .7s var(--ease) backwards }
+    @keyframes enter { from { opacity: 0; transform: translateY(16px) } }
   }
 </style>

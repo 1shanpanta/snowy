@@ -16,7 +16,7 @@ function startSnowfall(ctx: CanvasRenderingContext2D, control: HTMLButtonElement
   ]
   let width: number, height: number
   let flakes: SnowDot[] = []
-  let paused = false
+  let paused = false, visible = false
   let frame = 0, last = 0, elapsed = 0
 
   function sizeScene() {
@@ -67,11 +67,11 @@ function startSnowfall(ctx: CanvasRenderingContext2D, control: HTMLButtonElement
 
   function sync() {
     cancelAnimationFrame(frame)
-    control.disabled = motion.matches
+    control.disabled = motion.matches || !visible
     control.classList.toggle('paused', paused)
     control.title = motion.matches ? 'Reduced motion' : paused ? 'Resume snowfall' : 'Pause snowfall'
     control.setAttribute('aria-label', control.title)
-    if (document.hidden || motion.matches || paused) return
+    if (document.hidden || control.disabled || paused) return
     last = performance.now()
     frame = requestAnimationFrame(tick)
   }
@@ -87,8 +87,11 @@ function startSnowfall(ctx: CanvasRenderingContext2D, control: HTMLButtonElement
   })
   document.addEventListener('visibilitychange', sync)
   motion.addEventListener('change', sync)
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting
+    sync()
+  }).observe(ctx.canvas)
   sizeScene()
-  sync()
 }
 
 const ctx = document.querySelector<HTMLCanvasElement>('#snow')?.getContext('2d')

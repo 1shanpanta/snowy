@@ -13,17 +13,16 @@ const description = 'A Mac browser your coding agents can drive. Agents work in 
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#071225" />
+    <meta name="theme-color" content="#082b5d" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/assets/logo.webp" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:image" content="/assets/window-agent.webp" />
+    <meta property="og:image" content="/assets/question.webp" />
   </head>
   <body id="top">
-    <canvas id="snow" aria-hidden="true"></canvas>
     <Nav />
     <main>
       <slot />
@@ -32,7 +31,6 @@ const description = 'A Mac browser your coding agents can drive. Agents work in 
     <script>
       import '../scripts/snowfall'
       import '../scripts/reveal'
-      import '../scripts/nav'
     </script>
   </body>
 </html>
